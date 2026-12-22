@@ -1026,7 +1026,11 @@ pub(crate) fn regenerate_lb_for_service(state: &AppState, service_id: &str) -> A
 ///
 /// A scaled service gets its load-balanced route back rather than a route to
 /// a single container, so a redeploy or a domain edit keeps every replica.
+/// A sleeping service keeps the route that wakes it.
 pub(crate) fn regenerate_for_service(state: &AppState, service_id: &str) -> AppResult<()> {
+    if crate::healing::sleep::write_route(state, service_id)? {
+        return Ok(());
+    }
     if regenerate_lb_for_service(state, service_id)? {
         return Ok(());
     }

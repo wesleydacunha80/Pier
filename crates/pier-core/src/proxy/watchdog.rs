@@ -108,7 +108,7 @@ async fn heal(state: &SharedState) -> anyhow::Result<String> {
     Ok(previous)
 }
 
-fn proxy_enabled(state: &SharedState) -> bool {
+pub(crate) fn proxy_enabled(state: &SharedState) -> bool {
     let Ok(db) = state.db.lock() else {
         return false;
     };

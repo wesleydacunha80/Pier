@@ -2903,6 +2903,7 @@ status_words:
   timeout: "超时"
   unreachable: "无法访问"
 state_labels:
+  sleeping: "休眠中"
   running: "运行中"
   stopped: "已停止"
   exited: "已退出"

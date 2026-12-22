@@ -16,7 +16,7 @@ use bollard::query_parameters::{
 use bollard::Docker;
 
 pub const DEFAULT_TRAEFIK_VERSION: &str = "v3.8.3";
-const TRAEFIK_CONTAINER: &str = "pier-traefik";
+pub(crate) const TRAEFIK_CONTAINER: &str = "pier-traefik";
 const PIER_NETWORK: &str = "pier-net";
 
 /// Serializes `deploy_traefik` / `stop_traefik` across callers. Without this,

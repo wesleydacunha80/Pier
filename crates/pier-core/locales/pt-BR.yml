@@ -646,6 +646,21 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  sleeping_hint: "Parado por falta de uso. A próxima visita o inicia."
+  auto_sleep: "Dormir quando ocioso"
+  auto_sleep_desc: "Para o contêiner após esse tempo sem tráfego; a próxima visita o inicia e espera por ele. Robôs e monitores de disponibilidade o acordam, e um formulário enviado enquanto ele dorme precisa ser reenviado. Não use em apps que trabalham em segundo plano."
+  auto_sleep_off: "Desligado"
+  auto_sleep_saved: "Salvo"
+  auto_sleep_blocked_remote: "Indisponível: o serviço roda em outro servidor."
+  auto_sleep_blocked_database: "Indisponível para bancos de dados."
+  auto_sleep_blocked_cluster: "Indisponível para clusters."
+  auto_sleep_blocked_scaled: "Indisponível enquanto o serviço tiver várias réplicas."
+  auto_sleep_blocked_multi_container: "Indisponível para serviços com vários contêineres."
+  auto_sleep_blocked_no_domain: "Precisa de um domínio ativo: só uma visita pode acordar o serviço."
+  auto_sleep_blocked_public_port: "Indisponível com porta pública: uma conexão nela não acordaria o serviço."
+  auto_sleep_blocked_dependency: "Indisponível: outro serviço depende deste."
+  auto_sleep_blocked_scheduled: "Indisponível: um agendamento usa este serviço."
+  auto_sleep_blocked_migrating: "Indisponível enquanto o serviço está sendo movido."
   page_title: Recurso
   rename_hint: Clique duas vezes para renomear
   save: Salvar
@@ -1723,6 +1738,37 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_auto_healing: "Autorrecuperação"
+  healing_title: "Autorrecuperação"
+  healing_desc: "Problemas que o Pier resolve sozinho."
+  healing_crash: "Reiniciar serviços que caíram"
+  healing_crash_desc: "O Docker já reinicia um contêiner que apenas caiu. O Pier assume quando ele fica reiniciando sem parar, nunca iniciou ou sumiu: até 5 tentativas e depois um alerta. Um contêiner que você parou não é tocado."
+  healing_unhealthy: "Reiniciar também contêineres com falha no health check (nunca bancos de dados)"
+  healing_disk: "Limpar o disco quando encher"
+  healing_disk_desc: "Remove imagens soltas e cache de build antigo, no máximo a cada 6 horas. Contêineres e volumes nunca são removidos."
+  healing_disk_threshold: "Limpar a partir deste uso"
+  healing_disk_orphans: "Remover também imagens com tag que nada usa"
+  healing_run_disk: "Limpar agora"
+  healing_ssl: "Tentar de novo certificados perto de vencer"
+  healing_ssl_desc: "O Traefik renova os certificados 30 dias antes. Se algum continuar sem renovar, o Pier reinicia o Traefik para ele tentar de novo: uma vez por dia, entre 3h e 5h, até 3 vezes. Os sites ficam fora do ar por alguns segundos."
+  healing_ssl_days: "Tentar quando faltarem menos de"
+  healing_days: "dias"
+  healing_run_ssl: "Tentar agora"
+  healing_confirm_ssl: "Se houver certificado perto de vencer, o Traefik será reiniciado e todos os sites ficarão fora do ar por alguns segundos. Continuar?"
+  healing_sleep: "Adormecer serviços ociosos"
+  healing_sleep_desc: "Escolhido em cada serviço, na página dele, em Avançado. Serviços dormindo agora:"
+  healing_problems: "Serviços com problema"
+  healing_gave_up: "desistiu"
+  healing_attempts: "%{count} tentativa(s)"
+  healing_events: "Atividade recente"
+  healing_no_events: "Nada ainda."
+  healing_running: "Executando…"
+  healing_nothing: "Nada a fazer."
+  healing_kind_crash: "Reinício"
+  healing_kind_disk: "Disco"
+  healing_kind_ssl: "Certificados"
+  healing_kind_sleep: "Adormeceu"
+  healing_kind_wake: "Acordou"
   page_title: Configurações
   heading: Configurações
   subheading: Configuração da aplicação
@@ -2479,7 +2525,38 @@ db_field:
 # API error messages (AppError). Framework-level errors are resolved in
 # error.rs; per-handler messages are wrapped with `i18n::te(..)` at the call
 # site. Interpolated values use `%{name}` placeholders filled by `te_args`.
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "Iniciando…"
+  starting: "Este site estava em repouso e está iniciando. A página recarrega sozinha."
+  failed: "Não foi possível iniciar este site. Tente de novo em um minuto."
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "reiniciando sem parar"
+  problem_exited: "parado"
+  problem_missing: "sem o contêiner"
+  problem_unhealthy: "falhando no health check"
+  crash_restarted: "Estava %{problem}. Reiniciado (tentativa %{attempt})."
+  crash_failed: "Estava %{problem}. A tentativa %{attempt} falhou: %{error}"
+  crash_gave_up: "Continua %{problem} após %{attempts} tentativas. O Pier só volta a tentar se ele se recuperar ou for alterado."
+  disk_cleaned: "O uso do disco foi de %{before} para %{after}. Liberados %{freed}."
+  disk_failed: "O uso do disco foi de %{before} para %{after}, com erros: %{error}"
+  ssl_retried: "Traefik reiniciado para renovar: %{domains}"
+  ssl_failed: "Não foi possível reiniciar o Traefik para renovar %{domains}: %{error}"
+  ssl_gave_up: "Ainda sem renovar após a última tentativa: %{domains}"
+  sleep_done: "Sem tráfego. O contêiner foi parado."
+  sleep_refused_port: "Não adormecido: tem porta aberta para outras máquinas ou usa a rede do servidor, e uma conexão nela não o acordaria."
+  sleep_refused_traefik: "Não adormecido: o Traefik não alcança o Pier, então uma visita não o acordaria."
+  wake_done: "Iniciado em %{seconds} s."
+  wake_failed: "Não foi possível iniciar: %{error}"
+  wake_silent: "Iniciado, mas nada responde na porta %{port}."
+
 errors:
+  healing:
+    invalid_disk_threshold: "O uso do disco deve ficar entre 50 e 98 por cento"
+    invalid_ssl_days: "Os dias devem ficar entre 3 e 25"
+    invalid_minutes: "Tempo ocioso não suportado"
   unauthorized: Não autorizado
   docker: Erro do Docker
   database: Erro de banco de dados
@@ -2954,6 +3031,7 @@ status_words:
   timeout: "tempo esgotado"
   unreachable: "inacessível"
 state_labels:
+  sleeping: "dormindo"
   running: "em execução"
   stopped: "parado"
   exited: "encerrado"
@@ -2987,6 +3065,11 @@ state_labels:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} estava fora do ar e o Pier está reiniciando"
+  healing_gave_up: "%{service} continua fora do ar após %{attempts} tentativas; o Pier parou de tentar"
+  healing_wake_failed: "%{service} estava dormindo e não pôde ser iniciado"
+  healing_disk_still_full: "O disco continua %{percent} cheio após a limpeza"
+  healing_ssl_gave_up: "Certificados ainda não renovados após 3 tentativas: %{domains}"
   resolved: "Resolvido"
   severity_info: "informação"
   severity_warning: "aviso"

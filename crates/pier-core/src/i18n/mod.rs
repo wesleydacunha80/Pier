@@ -146,6 +146,7 @@ const STATE_LABELS: &[&str] = &[
     "running",
     "stopped",
     "exited",
+    "sleeping",
     "created",
     "restarting",
     "paused",

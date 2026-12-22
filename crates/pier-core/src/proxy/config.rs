@@ -475,6 +475,16 @@ pub(crate) fn generate_dynamic_config_multi_target(
     service_id: &str,
     targets: &[DomainTarget],
 ) -> String {
+    generate_multi_target(service_id, targets, None)
+}
+
+/// [`generate_dynamic_config_multi_target`], optionally with a request header
+/// (name, value) that Traefik sets on everything it forwards.
+fn generate_multi_target(
+    service_id: &str,
+    targets: &[DomainTarget],
+    header: Option<(&str, &str)>,
+) -> String {
     use std::collections::BTreeMap;
 
     // Stable group key: None comes first, then sorted compose_service names.
@@ -489,6 +499,12 @@ pub(crate) fn generate_dynamic_config_multi_target(
     let mut services_yaml = String::new();
     let mut router_idx = 0usize;
     let mut any_insecure = false;
+    let header_mw = format!("header-pier-{service_id}");
+    if let Some((name, value)) = header {
+        middlewares.push_str(&format!(
+            "    {header_mw}:\n      headers:\n        customRequestHeaders:\n          {name}: \"{value}\"\n"
+        ));
+    }
     for (group_key, group) in &groups {
         let svc_suffix = if group_key.is_empty() {
             String::new()
@@ -554,6 +570,13 @@ pub(crate) fn generate_dynamic_config_multi_target(
                     String::new(),
                 ),
                 None => (format!("Host(`{hostname}`)"), String::new()),
+            };
+            let middleware_ref = match header {
+                Some(_) if middleware_ref.is_empty() => {
+                    format!("\n      middlewares:\n        - {header_mw}")
+                }
+                Some(_) => format!("{middleware_ref}\n        - {header_mw}"),
+                None => middleware_ref,
             };
             routers.push_str(&format!(
                 r#"    {router_name}:
@@ -627,6 +650,25 @@ pub fn regenerate_service_config_multi(
     }
     write_route_file(&file_path, &config)?;
     Ok(())
+}
+
+/// Write the route of a sleeping service: `targets` lead to Pier, and Traefik
+/// adds the `header` by which Pier knows the service (see `healing::wake`).
+/// Traefik sets it itself, so a value sent by the visitor is replaced.
+pub(crate) fn write_sleeping_config(
+    data_dir: &Path,
+    service_id: &str,
+    targets: &[DomainTarget],
+    header: &str,
+    value: &str,
+) -> Result<()> {
+    if targets.is_empty() {
+        return regenerate_service_config_multi(data_dir, service_id, targets);
+    }
+    let dynamic_dir = data_dir.join("traefik").join("dynamic");
+    std::fs::create_dir_all(&dynamic_dir)?;
+    let config = generate_multi_target(service_id, targets, Some((header, value)));
+    write_route_file(&dynamic_dir.join(format!("{service_id}.yml")), &config)
 }
 
 /// Regenerate Traefik config for a service with ALL its domains.
@@ -1237,5 +1279,115 @@ mod orphan_config_tests {
         let db = rusqlite::Connection::open_in_memory().unwrap();
         assert!(remove_orphan_service_configs(&db, dir.path()).is_empty());
         assert!(f.exists());
+    }
+}
+
+#[cfg(test)]
+mod sleeping_route_tests {
+    use super::*;
+
+    fn target(domain: &str, url: &str, strip_prefix: bool) -> DomainTarget {
+        DomainTarget {
+            domain: domain.to_string(),
+            use_tls: true,
+            compose_service: None,
+            target_url: url.to_string(),
+            strip_prefix,
+            extra_upstreams: Vec::new(),
+            sticky_cookie: None,
+        }
+    }
+
+    fn sleeping(targets: &[DomainTarget]) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        write_sleeping_config(dir.path(), "svc-1", targets, "x-pier-wake", "svc-1.abc").unwrap();
+        std::fs::read_to_string(dir.path().join("traefik/dynamic/svc-1.yml")).unwrap()
+    }
+
+    #[test]
+    fn every_router_of_a_sleeping_service_sets_the_header() {
+        let pier = "https://host.docker.internal:8443";
+        let yaml = sleeping(&[
+            target("a.example", pier, false),
+            target("b.example/app", pier, false),
+            target("c.example/old", pier, true),
+        ]);
+        let routers = yaml.matches("      rule: ").count();
+        assert_eq!(routers, 3);
+        assert_eq!(
+            yaml.matches("\n        - header-pier-svc-1\n").count(),
+            routers,
+            "{yaml}"
+        );
+        assert_eq!(
+            yaml.matches("    header-pier-svc-1:\n      headers:\n        customRequestHeaders:\n          x-pier-wake: \"svc-1.abc\"\n").count(),
+            1,
+            "{yaml}"
+        );
+        assert_eq!(yaml.matches("\n  middlewares:\n").count(), 1, "{yaml}");
+        // Pier's own certificate is self-signed.
+        assert!(yaml.contains("insecureSkipVerify: true"), "{yaml}");
+        assert!(yaml.contains("Host(`b.example`) && PathPrefix(`/app`)"));
+    }
+
+    #[test]
+    fn a_path_is_kept_unless_stripping_was_asked_for() {
+        let yaml = sleeping(&[target("b.example/app", "http://pier:8443", false)]);
+        assert!(!yaml.contains("stripPrefix"), "{yaml}");
+        assert!(!yaml.contains("serversTransport"), "{yaml}");
+    }
+
+    #[test]
+    fn without_domains_the_route_file_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("traefik/dynamic/svc-1.yml");
+        let t = [target("a.example", "http://pier:8443", false)];
+        write_sleeping_config(dir.path(), "svc-1", &t, "h", "v").unwrap();
+        assert!(file.exists());
+        write_sleeping_config(dir.path(), "svc-1", &[], "h", "v").unwrap();
+        assert!(!file.exists());
+    }
+
+    /// Byte for byte: a difference would rewrite every route on an update.
+    #[test]
+    fn the_route_of_a_service_that_is_awake_is_unchanged() {
+        let yaml = generate_dynamic_config_multi_target(
+            "svc-1",
+            &[
+                target("a.example", "http://pier-web:3000", false),
+                target("b.example/app", "http://pier-web:3000", true),
+            ],
+        );
+        let expected = r#"# Auto-generated by Pier for service svc-1
+http:
+  routers:
+    pier-svc-1:
+      rule: "Host(`a.example`)"
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      service: pier-svc-1
+    pier-svc-1-1:
+      rule: "Host(`b.example`) && PathPrefix(`/app`)"
+      entryPoints:
+        - websecure
+      tls:
+        certResolver: letsencrypt
+      middlewares:
+        - strip-pier-svc-1-1
+      service: pier-svc-1
+  middlewares:
+    strip-pier-svc-1-1:
+      stripPrefix:
+        prefixes:
+          - "/app"
+  services:
+    pier-svc-1:
+      loadBalancer:
+        servers:
+          - url: "http://pier-web:3000"
+"#;
+        assert_eq!(yaml, expected);
     }
 }

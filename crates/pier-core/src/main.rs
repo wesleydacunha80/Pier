@@ -13,6 +13,7 @@ mod error;
 mod export;
 mod federation;
 mod git;
+mod healing;
 mod i18n;
 mod network;
 mod proxy;
@@ -240,6 +241,10 @@ async fn main() -> Result<()> {
     // in the codebase moves such a row, so without this a crash or upgrade
     // mid-deploy pins the service until someone deletes it.
     docker::deploy_reconcile::run_on_boot(state.clone());
+
+    // Restart crashed services, clean a full disk, retry late certificates and
+    // put idle services to sleep.
+    healing::start(state.clone());
 
     // Unified cron scheduler. Owns the `task`, `backup`, and `cleanup`
     // action types — the per-feature loops that used to live here and
@@ -758,6 +763,11 @@ async fn main() -> Result<()> {
         // Method, matched route, status and latency of every request (see
         // `request_log` for why the raw path is never logged).
         .layer(axum::middleware::from_fn(request_log::log_requests))
+        // Requests for sleeping services end here; none reaches the panel.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            healing::wake::layer,
+        ))
         // Resolve the request locale (Accept-Language → compiled-in locales) and
         // bind it to a task-local for every downstream handler. Outermost layer
         // so the binding is live before auth middleware and page rendering run.
