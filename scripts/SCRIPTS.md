@@ -6,6 +6,7 @@
 |------|------------|
 | `build-from-source.sh` | Адаптивная сборка из исходников на сервере: подбирает профиль/jobs по RAM, гарантирует swap, затем вызывает install.sh |
 | `lib-swap.sh` | Общая идемпотентная функция `ensure_swap` (подключается через `source` из build-from-source.sh и install.sh) |
+| `lib-upgrade.sh` | Ожидание незавершённых деплоев перед обновлением и включение `live-restore` в Docker (подключается из install.sh). Переменные: `PIER_DEPLOY_WAIT`, `PIER_IGNORE_DEPLOYS=1`, `PIER_SKIP_LIVE_RESTORE=1` |
 | `install.sh` | Установка Pier как systemd-сервис (требует Docker) |
 | `pier.service` | Systemd unit file |
 | `pier-update.sh` | Самообновление из панели: ставится в `/usr/local/sbin/pier-update`, запускается от root через `pier-updater.service`/`.path` и повторяет путь `bootstrap.sh → install.sh` (без apt/Docker и без ufw) |
@@ -13,6 +14,7 @@
 | `pier-maintenance.sh` | Обновление Docker и пакетов ОС из панели: ставится в `/usr/local/sbin/pier-maintenance`, запускается от root с фиксированным действием (`docker`, `os-security`, `os-all`, `apt-refresh`). Содержимое файла-запроса не читает |
 | `pier-maintenance@.service`, `pier-docker-update.path`, `pier-os-security.path`, `pier-os-all.path`, `pier-apt-refresh.path` | Юниты этих действий: у каждого свой файл-запрос в `/opt/pier/data/`; статус и лог — `/var/lib/pier-updater/<действие>.json` и `.log` |
 | `tests/maintenance_test.sh` | Тесты `pier-maintenance.sh` на подставных командах, root не нужен |
+| `tests/upgrade_test.sh` | Тесты `lib-upgrade.sh` на подставных командах, root не нужен |
 | `pier.env.example` | Пример конфигурации |
 
 ---

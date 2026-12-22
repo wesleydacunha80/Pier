@@ -640,6 +640,26 @@ pub(crate) async fn refuse_if_busy() -> AppResult<()> {
 
 // ── Updates page: Pier, Traefik, Docker and the OS ──────────────────────────
 
+/// Services being deployed right now. Older rows are left out: a deploy ends
+/// within an hour, so those are stuck and must not block updates forever.
+/// Must match `DEPLOYS_SQL` in scripts/lib-upgrade.sh.
+const DEPLOYS_SQL: &str = "SELECT COUNT(*) FROM services WHERE status = 'deploying' AND updated_at > datetime('now', '-2 hours')";
+
+/// Updating restarts pier, which kills a deploy halfway.
+fn refuse_if_deploying(state: &SharedState) -> AppResult<()> {
+    let running: i64 = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?
+        .query_row(DEPLOYS_SQL, [], |row| row.get(0))?;
+    if running > 0 {
+        return Err(AppError::Conflict(crate::i18n::te(
+            "errors.system.deploy_in_progress",
+        )));
+    }
+    Ok(())
+}
+
 async fn updates_json(state: &SharedState) -> Json<serde_json::Value> {
     let snapshot = updates::snapshot();
     // Without the background check the snapshot may be weeks old, so the
@@ -873,9 +893,11 @@ pub async fn update_check() -> AppResult<impl IntoResponse> {
 /// With the root self-updater installed this only drops the request file and
 /// returns `mode: "updater"`; the panel then follows `update-status`. Without
 /// it, falls back to swapping the core binary through pier-net-helper.
-/// Refused with 403 while in-panel updates are turned off.
-pub async fn update_now() -> AppResult<impl IntoResponse> {
+/// Refused with 403 while in-panel updates are turned off, and with 409 while
+/// a service is being deployed.
+pub async fn update_now(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
     refuse_if_disabled()?;
+    refuse_if_deploying(&state)?;
     if updater_active().await {
         refuse_if_busy().await?;
         tokio::fs::write(UPDATE_REQUEST, chrono::Utc::now().to_rfc3339())
@@ -935,6 +957,9 @@ pub async fn update_now() -> AppResult<impl IntoResponse> {
         .bytes()
         .await
         .map_err(|e| anyhow::anyhow!("Read binary: {e}"))?;
+
+    // The download takes a while; a deploy may have started meanwhile.
+    refuse_if_deploying(&state)?;
 
     // Stage the binary in the data dir — the only writable spot under the
     // hardened unit (ProtectSystem=strict; /opt/pier/bin is read-only). The
@@ -1146,4 +1171,54 @@ pub async fn set_timezone(
         "timezone": body.timezone,
         "now": now_local,
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_current_deploys_block_an_update() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::schema::run_migrations(&db).unwrap();
+        let count = || -> i64 { db.query_row(DEPLOYS_SQL, [], |r| r.get(0)).unwrap() };
+        for (id, status, age) in [
+            ("s1", "running", "-1 minutes"),
+            ("s2", "deploying", "-3 hours"),
+        ] {
+            db.execute(
+                "INSERT INTO services (id, name, service_type, status, updated_at)
+                 VALUES (?1, ?1, 'compose', ?2, datetime('now', ?3))",
+                [id, status, age],
+            )
+            .unwrap();
+        }
+        assert_eq!(count(), 0);
+        db.execute("UPDATE services SET updated_at = datetime('now')", [])
+            .unwrap();
+        assert_eq!(count(), 1);
+    }
+
+    #[test]
+    fn installer_uses_the_same_deploy_check() {
+        let lib = include_str!("../../../../scripts/lib-upgrade.sh");
+        assert!(lib.contains(&format!("DEPLOYS_SQL=\"{DEPLOYS_SQL}\"\n")));
+    }
+
+    /// The shell tests of the installer, which need the tools of a Linux host.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn installer_upgrade_steps() {
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../scripts/tests/upgrade_test.sh"
+        );
+        let out = std::process::Command::new("bash")
+            .arg(script)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}\n{err}");
+    }
 }

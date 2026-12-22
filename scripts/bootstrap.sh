@@ -311,6 +311,13 @@ if ! fetch "https://raw.githubusercontent.com/${REPO}/${REF}/scripts/lib-swap.sh
     warn "Could not fetch lib-swap.sh; install.sh will skip swap setup."
 fi
 
+# Waits for running deployments and turns on Docker's live-restore.
+if ! fetch "https://raw.githubusercontent.com/${REPO}/${REF}/scripts/lib-upgrade.sh" \
+        "${WORK_DIR}/lib-upgrade.sh"; then
+    rm -f "${WORK_DIR}/lib-upgrade.sh"
+    warn "Could not fetch lib-upgrade.sh; install.sh will not check for running deployments."
+fi
+
 # ── Step 6: Run install.sh ───────────────────────────────────────────────────
 
 step "Running install.sh..."

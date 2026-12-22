@@ -494,6 +494,8 @@ async fn main() -> Result<()> {
                     })
                     .unwrap_or_default()
             };
+            // Unset on a fresh install, where the proxy is meant to come up.
+            let proxy_enabled = setting("proxy.enabled") != "false";
             let proxy_dashboard = setting("proxy.dashboard") == "true";
             let proxy_platform_domain = setting("proxy.platform_domain");
             let proxy_traefik_version = api::proxy::read_traefik_version(&proxy_state)
@@ -526,15 +528,25 @@ async fn main() -> Result<()> {
                 ));
                 proxy::acme_gc::domain_hosts(&db)
             });
-            let traefik_result = proxy::deploy_traefik(
-                &proxy_state.docker,
-                &proxy_data_dir,
-                &acme_email,
-                proxy_dashboard,
-                &proxy_traefik_version,
-                acme_keep,
-            )
-            .await;
+            // Not forced: a Traefik already running with this configuration
+            // stays untouched, so restarting or updating Pier does not
+            // interrupt the sites.
+            let traefik_result = if proxy_enabled {
+                proxy::deploy_traefik(
+                    &proxy_state.docker,
+                    &proxy_data_dir,
+                    &acme_email,
+                    proxy_dashboard,
+                    &proxy_traefik_version,
+                    acme_keep,
+                    false,
+                )
+                .await
+            } else {
+                tracing::info!("Proxy is turned off in the settings, not starting Traefik");
+                // Services are attached to this network with or without Traefik.
+                proxy::ensure_network(&proxy_state.docker).await
+            };
 
             // One-time migration: purges legacy `tcp-*.yml` files from
             // `traefik/dynamic/` and logs which services still carry
@@ -578,10 +590,14 @@ async fn main() -> Result<()> {
             // lose error visibility on a deploy failure.
             match traefik_result {
                 Ok(_) => {
-                    tracing::info!("Proxy auto-started (Traefik)");
+                    if proxy_enabled {
+                        tracing::info!("Proxy auto-started (Traefik)");
+                    }
                     if let Ok(db) = proxy_state.db.lock() {
+                        // OR IGNORE: only a fresh install has no value yet, and
+                        // the operator may have turned the proxy off meanwhile.
                         let _ = db.execute(
-                            "INSERT OR REPLACE INTO settings (key, value) VALUES ('proxy.enabled', 'true')",
+                            "INSERT OR IGNORE INTO settings (key, value) VALUES ('proxy.enabled', 'true')",
                             [],
                         );
                         // Clear any prior auto-start error so the /setup banner

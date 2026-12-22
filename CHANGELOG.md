@@ -9,8 +9,23 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Added
+- The installer and updates turn on Docker's `live-restore`, so containers keep
+  running while Docker itself restarts. Other settings in
+  `/etc/docker/daemon.json` are kept, and Docker is reloaded, not restarted.
+  `PIER_SKIP_LIVE_RESTORE=1` turns this off.
+
+### Changed
+- An update from the panel is refused while a service is being deployed, and
+  the installer waits up to 10 minutes for running deployments before it stops
+  Pier. `PIER_IGNORE_DEPLOYS=1` skips the wait.
+- Certificates of removed domains are cleaned up when Traefik is recreated or
+  restarted from the panel, no longer at every start of Pier.
+
 ### Fixed
-- The "Docker is older than 29.10" banner goes away as soon as Docker has been
+- Restarting or updating Pier no longer recreates a Traefik that already runs
+  with the right configuration, which took every site offline for a moment.
+- A proxy turned off in the settings stays off when Pier restarts.- The "Docker is older than 29.10" banner goes away as soon as Docker has been
   updated from the panel; it used to stay until the page was reloaded.
 
 ## [1.9.0] - 2026-12-22
