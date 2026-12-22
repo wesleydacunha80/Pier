@@ -18,6 +18,8 @@ Update a running panel from **Settings → Updates**.
 - Names and severities of the built-in alerts, progress of Pier, Docker and
   system updates, and the remaining API errors are translated in the panel
   (updates and API errors: Portuguese, English elsewhere).
+- The service catalog (descriptions and form fields) is translated to
+  Portuguese; other languages still show it in English.
 - Alerts show the comparison as `>` or `<` instead of `gt` or `lt`.
 
 ## [1.9.101] - 2026-12-22
