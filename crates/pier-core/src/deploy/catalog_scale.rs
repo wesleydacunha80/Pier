@@ -188,9 +188,8 @@ mod tests {
         let db = db_with_service(None);
         let catalog = crate::catalog::load_catalog();
         let env = HashMap::from([("image".to_string(), "nginx:latest".to_string())]);
-        let redeployed = |yaml: &str| {
-            with_missing_replicas(&db, &catalog, "svc", "web", &env, "pier-net", yaml)
-        };
+        let redeployed =
+            |yaml: &str| with_missing_replicas(&db, &catalog, "svc", "web", &env, "pier-net", yaml);
         let consistent = |yaml: &str| {
             let started: Vec<String> = crate::deploy::parse_compose_services(yaml, &env)
                 .into_iter()
