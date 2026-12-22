@@ -662,6 +662,13 @@ resources_detail:
   auto_sleep_desc: "Hält den Container nach dieser Zeit ohne Datenverkehr an; der nächste Besuch startet ihn und wartet darauf. Bots und Verfügbarkeitsmonitore wecken ihn, und ein Formular, das während des Schlafs gesendet wird, muss erneut gesendet werden. Nicht für Apps, die im Hintergrund arbeiten."
   auto_sleep_off: "Aus"
   auto_sleep_saved: "Gespeichert"
+  sleep_now: "Jetzt schlafen legen"
+  sleep_now_hint: "Legt den Dienst schlafen, ohne die Inaktivitätsdauer abzuwarten. Der nächste Besuch weckt ihn."
+  toast_sleeping: "Der Dienst schläft"
+  wake_now: "Jetzt aufwecken"
+  toast_waking: "Der Dienst wird geweckt"
+  auto_sleep_fast: "Schnelles Aufwecken"
+  auto_sleep_fast_desc: "Friert den ungenutzten Container ein, statt ihn anzuhalten. Er behält seinen Arbeitsspeicher, braucht keine CPU und läuft in Millisekunden weiter: Der Besuch, der ihn weckt, wird von der App beantwortet, ohne Warteseite."
   auto_sleep_blocked_remote: "Nicht verfügbar: Der Dienst läuft auf einem anderen Server."
   auto_sleep_blocked_database: "Für Datenbanken nicht verfügbar."
   auto_sleep_blocked_cluster: "Für Cluster nicht verfügbar."
@@ -2625,6 +2632,7 @@ healing_events:
   ssl_failed: "Traefik konnte nicht neu gestartet werden, um %{domains} zu erneuern: %{error}"
   ssl_gave_up: "Auch nach dem letzten Versuch nicht erneuert: %{domains}"
   sleep_done: "Kein Datenverkehr. Der Container wurde angehalten."
+  sleep_paused: "Kein Datenverkehr. Der Container wurde eingefroren."
   sleep_refused_port: "Nicht schlafen gelegt: Der Dienst hat einen für andere Rechner offenen Port oder nutzt das Netzwerk des Servers, und eine Verbindung dorthin könnte ihn nicht wecken."
   sleep_refused_traefik: "Nicht schlafen gelegt: Traefik erreicht Pier nicht, ein Besuch könnte den Dienst also nicht wecken."
   wake_done: "In %{seconds} s gestartet."
@@ -2639,6 +2647,8 @@ errors:
     invalid_disk_threshold: "Die Datenträgerbelegung muss zwischen 50 und 98 Prozent liegen"
     invalid_ssl_days: "Die Anzahl der Tage muss zwischen 3 und 25 liegen"
     invalid_minutes: "Nicht unterstützte Inaktivitätsdauer"
+    sleep_busy: "Der Dienst kann gerade nicht schlafen gelegt werden: Er läuft nicht, wird bereitgestellt oder wacht gerade auf."
+    sleep_off: "Aktivieren Sie zuerst Schlafen bei Inaktivität für diesen Dienst."
   unauthorized: Nicht autorisiert
   docker: Docker-Fehler
   database: Datenbankfehler

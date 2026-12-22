@@ -668,6 +668,13 @@ resources_detail:
   auto_sleep_desc: "Stops the container after this long without traffic; the next visit starts it and waits for it. Bots and uptime monitors wake it, and a form sent while it sleeps has to be sent again. Not for apps that work in the background."
   auto_sleep_off: "Off"
   auto_sleep_saved: "Saved"
+  sleep_now: "Sleep now"
+  sleep_now_hint: "Puts the service to sleep without waiting for its idle time. The next visit wakes it."
+  toast_sleeping: "The service is asleep"
+  wake_now: "Wake now"
+  toast_waking: "Waking the service"
+  auto_sleep_fast: "Fast wake"
+  auto_sleep_fast_desc: "Freezes the idle container where it would be stopped. It keeps its memory, uses no CPU and runs again in milliseconds: the visit that wakes it is answered by the app, with no waiting page."
   auto_sleep_blocked_remote: "Not available: the service runs on another server."
   auto_sleep_blocked_database: "Not available for databases."
   auto_sleep_blocked_cluster: "Not available for clusters."
@@ -2575,6 +2582,7 @@ healing_events:
   ssl_failed: "Could not restart Traefik to renew %{domains}: %{error}"
   ssl_gave_up: "Still not renewed after the last attempt: %{domains}"
   sleep_done: "No traffic. The container was stopped."
+  sleep_paused: "No traffic. The container was frozen."
   sleep_refused_port: "Not put to sleep: it has a port open to other machines or uses the server's network, and a connection there could not wake it."
   sleep_refused_traefik: "Not put to sleep: Traefik cannot reach Pier, so a visit could not wake it."
   wake_done: "Started in %{seconds} s."
@@ -2586,6 +2594,8 @@ errors:
     invalid_disk_threshold: "The disk usage must be between 50 and 98 percent"
     invalid_ssl_days: "The days must be between 3 and 25"
     invalid_minutes: "Unsupported idle time"
+    sleep_busy: "The service cannot be put to sleep right now: it is not running, is being deployed or is waking up."
+    sleep_off: "Turn on Sleep when idle for this service first."
   unauthorized: Unauthorized
   docker: Docker error
   database: Database error

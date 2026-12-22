@@ -663,6 +663,13 @@ resources_detail:
   auto_sleep_desc: "Arrête le conteneur après cette durée sans trafic ; la prochaine visite le démarre et attend qu’il soit prêt. Les robots et les outils de surveillance le réveillent, et un formulaire envoyé pendant la veille doit être renvoyé. Ne convient pas aux applications qui travaillent en arrière-plan."
   auto_sleep_off: "Désactivé"
   auto_sleep_saved: "Enregistré"
+  sleep_now: "Mettre en veille"
+  sleep_now_hint: "Met le service en veille sans attendre la durée d’inactivité. La prochaine visite le réveille."
+  toast_sleeping: "Le service est en veille"
+  wake_now: "Réveiller"
+  toast_waking: "Réveil du service en cours"
+  auto_sleep_fast: "Réveil rapide"
+  auto_sleep_fast_desc: "Fige le conteneur inactif au lieu de l’arrêter. Il garde sa mémoire, n’utilise pas de CPU et repart en quelques millisecondes : la visite qui le réveille reçoit la réponse de l’application, sans page d’attente."
   auto_sleep_blocked_remote: "Indisponible : le service tourne sur un autre serveur."
   auto_sleep_blocked_database: "Indisponible pour les bases de données."
   auto_sleep_blocked_cluster: "Indisponible pour les clusters."
@@ -2580,6 +2587,7 @@ healing_events:
   ssl_failed: "Impossible de redémarrer Traefik pour renouveler %{domains} : %{error}"
   ssl_gave_up: "Toujours pas renouvelés après la dernière tentative : %{domains}"
   sleep_done: "Aucun trafic. Le conteneur a été arrêté."
+  sleep_paused: "Aucun trafic. Le conteneur a été figé."
   sleep_refused_port: "Pas de mise en veille : il a un port ouvert à d’autres machines ou utilise le réseau du serveur, et une connexion par là ne pourrait pas le réveiller."
   sleep_refused_traefik: "Pas de mise en veille : Traefik ne peut pas joindre Pier, une visite ne pourrait donc pas le réveiller."
   wake_done: "Démarré en %{seconds} s."
@@ -2594,6 +2602,8 @@ errors:
     invalid_disk_threshold: "L’occupation du disque doit être comprise entre 50 et 98 pour cent"
     invalid_ssl_days: "Le nombre de jours doit être compris entre 3 et 25"
     invalid_minutes: "Durée d’inactivité non prise en charge"
+    sleep_busy: "Le service ne peut pas être mis en veille maintenant : il ne tourne pas, est en cours de déploiement ou se réveille."
+    sleep_off: "Activez d’abord la mise en veille en cas d’inactivité pour ce service."
   unauthorized: Non autorisé
   docker: Erreur Docker
   database: Erreur de base de données

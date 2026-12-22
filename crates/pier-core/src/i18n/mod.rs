@@ -439,6 +439,8 @@ mod tests {
             (
                 "resources_detail",
                 "sleeping_hint auto_sleep auto_sleep_desc auto_sleep_off auto_sleep_saved \
+                 auto_sleep_fast auto_sleep_fast_desc sleep_now sleep_now_hint toast_sleeping \
+                 wake_now toast_waking \
                  auto_sleep_blocked_remote auto_sleep_blocked_database auto_sleep_blocked_cluster \
                  auto_sleep_blocked_scaled auto_sleep_blocked_multi_container \
                  auto_sleep_blocked_no_domain auto_sleep_blocked_public_port \
@@ -461,12 +463,12 @@ mod tests {
                 "healing_events",
                 "problem_restarting problem_exited problem_missing problem_unhealthy \
                  crash_restarted crash_failed crash_gave_up disk_cleaned disk_failed ssl_retried \
-                 ssl_failed ssl_gave_up sleep_done sleep_refused_port sleep_refused_traefik \
-                 wake_done wake_failed wake_silent",
+                 ssl_failed ssl_gave_up sleep_done sleep_paused sleep_refused_port \
+                 sleep_refused_traefik wake_done wake_failed wake_silent",
             ),
             (
                 "errors.healing",
-                "invalid_disk_threshold invalid_ssl_days invalid_minutes",
+                "invalid_disk_threshold invalid_ssl_days invalid_minutes sleep_busy sleep_off",
             ),
             (
                 "alert_messages",

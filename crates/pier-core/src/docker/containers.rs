@@ -107,6 +107,18 @@ pub async fn stop_container(docker: &Docker, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Freeze every process of a container. It keeps its memory and uses no CPU.
+pub async fn pause_container(docker: &Docker, id: &str) -> Result<()> {
+    docker.pause_container(id).await?;
+    Ok(())
+}
+
+/// Let a frozen container run again.
+pub async fn unpause_container(docker: &Docker, id: &str) -> Result<()> {
+    docker.unpause_container(id).await?;
+    Ok(())
+}
+
 /// Restart a container.
 pub async fn restart_container(docker: &Docker, id: &str) -> Result<()> {
     docker

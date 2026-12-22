@@ -650,6 +650,13 @@ resources_detail:
   auto_sleep_desc: "この時間トラフィックがないとコンテナを停止します。次のアクセスで起動し、起動が終わるまで待たせます。ボットや死活監視のアクセスでも起動し、スリープ中に送信されたフォームは再送信が必要です。バックグラウンドで処理を行うアプリには使わないでください。"
   auto_sleep_off: "オフ"
   auto_sleep_saved: "保存しました"
+  sleep_now: "今すぐスリープ"
+  sleep_now_hint: "アイドル時間を待たずにサービスをスリープさせます。次のアクセスで起動します。"
+  toast_sleeping: "サービスはスリープ中です"
+  wake_now: "今すぐ起動"
+  toast_waking: "サービスを起動しています"
+  auto_sleep_fast: "高速起動"
+  auto_sleep_fast_desc: "アイドル状態のコンテナを停止せずに凍結します。メモリは保持したまま CPU を使わず、数ミリ秒で再開します。起動のきっかけとなったアクセスには、待機ページなしでアプリが応答します。"
   auto_sleep_blocked_remote: "利用できません: このサービスは別のサーバーで動いています。"
   auto_sleep_blocked_database: "データベースでは利用できません。"
   auto_sleep_blocked_cluster: "クラスタでは利用できません。"
@@ -2543,6 +2550,7 @@ healing_events:
   ssl_failed: "%{domains} を更新するための Traefik の再起動に失敗しました: %{error}"
   ssl_gave_up: "最後の試行後も更新されていません: %{domains}"
   sleep_done: "トラフィックがないため、コンテナを停止しました。"
+  sleep_paused: "トラフィックがないため、コンテナを凍結しました。"
   sleep_refused_port: "スリープしませんでした: 他のマシンに公開されたポートがあるか、サーバーのネットワークを使用しているため、そこへの接続ではサービスを起動できません。"
   sleep_refused_traefik: "スリープしませんでした: Traefik が Pier に到達できないため、アクセスしても起動できません。"
   wake_done: "%{seconds} 秒で起動しました。"
@@ -2557,6 +2565,8 @@ errors:
     invalid_disk_threshold: "ディスク使用率は50から98パーセントの範囲で指定してください"
     invalid_ssl_days: "日数は3から25の範囲で指定してください"
     invalid_minutes: "対応していないアイドル時間です"
+    sleep_busy: "今はスリープできません: サービスが実行中でないか、デプロイ中または起動中です。"
+    sleep_off: "先にこのサービスのアイドル時スリープを有効にしてください。"
   unauthorized: 認証されていません
   docker: Dockerエラー
   database: データベースエラー

@@ -143,6 +143,8 @@ pub(crate) async fn prepare_service_stack(
     stack_name: &str,
     yaml: &str,
 ) -> String {
+    // Compose is not asked to work on a container that auto-sleep froze.
+    crate::healing::sleep::thaw(state, service_id).await;
     crate::deploy::write_env_file(state, service_id, stack_name).await;
     let yaml = with_pier_networks(state, service_id, yaml);
     let yaml = with_pier_ports(state, service_id, &yaml);
