@@ -21,7 +21,7 @@ use crate::state::AppState;
 /// Label of a temporary container, holding its service's id. It does not carry
 /// `pier.service.id`: port sync, recreate and the Logs tab would take it for
 /// the service's own container.
-const TEMPORARY_LABEL: &str = "pier.temporary.for";
+pub(crate) const TEMPORARY_LABEL: &str = "pier.temporary.for";
 
 /// Compose file of the version being rolled out, beside `docker-compose.yml`.
 const NEXT_FILE: &str = "docker-compose.next.yml";

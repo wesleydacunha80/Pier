@@ -2590,6 +2590,8 @@ errors:
     github_app_requires_https: Для GitHub App нужен URL с HTTPS
     resource_not_found: Ресурс %{id} не найден
     service_has_databases: "Баз данных в сервисе: %{count}. Сначала удалите их."
+    service_is_deploying: "Сервис разворачивается. Дождитесь окончания развёртывания или отмените его, затем удалите сервис."
+    containers_not_removed: "Сервис не удалён: не удалось удалить все его контейнеры (%{reason}). Повторите попытку."
     no_compose_content: Содержимое Compose не найдено
     not_a_cluster: Ресурс не является кластером
     catalog_no_cluster_support: Шаблон каталога не найден или не поддерживает кластер

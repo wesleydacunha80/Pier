@@ -181,6 +181,7 @@ pub async fn delete_stack(
         )?
     };
 
+    crate::api::resources::remove_service_containers(&state, &id).await?;
     let _ = docker::compose::down_stack(&name, &state.config).await;
     let _ = docker::compose::remove_stack(&name, &state.config).await;
 

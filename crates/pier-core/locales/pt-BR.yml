@@ -2517,6 +2517,8 @@ errors:
     github_app_requires_https: O GitHub App requer uma URL HTTPS
     resource_not_found: Recurso %{id} não encontrado
     service_has_databases: "Bancos de dados neste serviço: %{count}. Exclua-os primeiro."
+    service_is_deploying: "O serviço está em deploy. Aguarde o deploy terminar, ou cancele-o, e depois exclua o serviço."
+    containers_not_removed: "O serviço não foi excluído: não foi possível remover todos os containers dele (%{reason}). Tente novamente."
     no_compose_content: Nenhum conteúdo de Compose encontrado
     not_a_cluster: O recurso não é um cluster
     catalog_no_cluster_support: Catálogo não encontrado ou sem suporte a cluster

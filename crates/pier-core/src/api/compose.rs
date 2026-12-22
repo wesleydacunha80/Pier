@@ -328,6 +328,8 @@ pub async fn remove(
         })?
     };
 
+    crate::api::resources::remove_service_containers(&state, &id).await?;
+
     // Drop the stack's Traefik router with it — left behind, Traefik keeps
     // routing the host and renewing its certificate forever.
     let _ = crate::proxy::config::remove_domain_config(&state.config.data_dir, &id);
