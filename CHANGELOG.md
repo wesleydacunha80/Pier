@@ -9,7 +9,14 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.100] - 2026-12-22
+
+Fork release on top of 1.9.0. Fork versions count from .100, above every 1.9.x
+and below 1.10.0 of the original project.
+
 ### Added
+- Binaries for ARM (`linux-arm64`); the installer and panel updates pick the
+  right one for the server.
 - **Redeploy without downtime**, off by default, for Docker Image services
   (service page, Advanced, or `zero_downtime` in `PUT /resources/{id}/settings`).
   Redeploy pulls the image again, starts it in a temporary container beside the
