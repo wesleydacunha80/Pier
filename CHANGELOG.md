@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.103] - 2026-12-22
+
 ### Added
 - **Certificates through a DNS record** (ACME DNS-01), in Settings → Proxy. The
   server no longer has to be reachable from the internet, so sites on a local
