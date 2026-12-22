@@ -1119,21 +1119,55 @@ async fn agent_file_op(
     Ok(())
 }
 
+/// Compose file of the Traefik on a remote server. With HTTP-01 it is the same
+/// text as ever, so `compose up` leaves the running container alone.
+fn agent_traefik_compose(
+    options: &crate::proxy::options::ProxyOptions,
+    static_cfg: &str,
+) -> String {
+    let dns = options.dns.as_ref().map_or_else(String::new, |_| {
+        use sha2::{Digest, Sha256};
+        // Traefik reads the static config only when it starts; a new label
+        // makes compose recreate the container when that file changed.
+        let mut out = format!(
+            "    labels:\n      pier.static-hash: \"{}\"\n",
+            hex::encode(Sha256::digest(static_cfg.as_bytes()))
+        );
+        let env = options.container_env().unwrap_or_default();
+        if !env.is_empty() {
+            out.push_str("    environment:\n");
+        }
+        for entry in env {
+            // A JSON string is a valid double-quoted YAML one. Compose expands
+            // `$` on top of that, `$$` is the literal.
+            let quoted = serde_json::Value::from(entry).to_string();
+            out.push_str(&format!("      - {}\n", quoted.replace('$', "$$")));
+        }
+        out
+    });
+    format!(
+        "services:\n  pier-traefik:\n    image: traefik:{ver}\n    container_name: pier-traefik\n    command: --configFile=/data/traefik/traefik.yml\n{dns}    ports:\n      - \"0.0.0.0:80:80\"\n      - \"0.0.0.0:443:443\"\n    volumes:\n      - {data}/traefik:/data/traefik\n    networks:\n      - pier-net\n    restart: unless-stopped\nnetworks:\n  pier-net:\n    external: true\n",
+        ver = crate::proxy::DEFAULT_TRAEFIK_VERSION,
+        data = "/var/lib/pier-agent",
+    )
+}
+
 /// Idempotently provision a Traefik instance on the agent: push the static
-/// config + (re)deploy the Traefik stack. Requires a `pier-net` docker network
+/// config + (re)deploy the Traefik stack. The ports there are always 80/443; the
+/// DNS challenge is used only if the operator extended it to remote servers. Requires a `pier-net` docker network
 /// on the agent (created by the installer).
 async fn ensure_agent_traefik(
     state: &SharedState,
     conn: &crate::api::servers::AgentConn,
 ) -> AppResult<()> {
-    let email = {
+    let options = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        crate::proxy::read_acme_email(&db)
+        crate::proxy::options::ProxyOptions::load(&db).for_remote()
     };
-    let static_cfg = config::generate_static_config(&email, false);
+    let static_cfg = config::generate_static_config(&options);
     agent_file_op(conn, "traefik/traefik.yml", &static_cfg, false).await?;
     // Traefik's file provider errors out (and won't watch) if its dynamic
     // directory is missing at startup — on a FRESH agent the dir doesn't exist
@@ -1141,11 +1175,7 @@ async fn ensure_agent_traefik(
     // launches), leaving routing dead until a restart. Create it up front.
     agent_file_op(conn, "traefik/dynamic/.keep", "", false).await?;
 
-    let compose = format!(
-        "services:\n  pier-traefik:\n    image: traefik:{ver}\n    container_name: pier-traefik\n    command: --configFile=/data/traefik/traefik.yml\n    ports:\n      - \"0.0.0.0:80:80\"\n      - \"0.0.0.0:443:443\"\n    volumes:\n      - {data}/traefik:/data/traefik\n    networks:\n      - pier-net\n    restart: unless-stopped\nnetworks:\n  pier-net:\n    external: true\n",
-        ver = crate::proxy::DEFAULT_TRAEFIK_VERSION,
-        data = "/var/lib/pier-agent",
-    );
+    let compose = agent_traefik_compose(&options, &static_cfg);
     let url = format!(
         "https://{}/api/v1/agent/deploy",
         crate::network::address::authority(&conn.host, conn.port)
@@ -1298,6 +1328,33 @@ mod route_port_tests {
 
     fn ports(list: &[(&str, u16)]) -> Vec<(String, u16)> {
         list.iter().map(|(n, p)| (n.to_string(), *p)).collect()
+    }
+
+    #[test]
+    fn agent_compose_changes_only_with_the_dns_challenge() {
+        use super::agent_traefik_compose;
+        use crate::proxy::options::{DnsChallenge, ProxyOptions};
+        let mut options = ProxyOptions::new("a@example.com", false);
+        let plain = agent_traefik_compose(&options, "a");
+        // What every version so far deployed, to the byte.
+        assert_eq!(
+            plain,
+            format!(
+                "services:\n  pier-traefik:\n    image: traefik:{}\n    container_name: pier-traefik\n    command: --configFile=/data/traefik/traefik.yml\n    ports:\n      - \"0.0.0.0:80:80\"\n      - \"0.0.0.0:443:443\"\n    volumes:\n      - /var/lib/pier-agent/traefik:/data/traefik\n    networks:\n      - pier-net\n    restart: unless-stopped\nnetworks:\n  pier-net:\n    external: true\n",
+                crate::proxy::DEFAULT_TRAEFIK_VERSION
+            )
+        );
+        assert_eq!(plain, agent_traefik_compose(&options, "b"));
+
+        options.dns = Some(DnsChallenge {
+            provider: "cloudflare".into(),
+            env: [("TOKEN".to_string(), "a$b\"c\\d: #".to_string())].into(),
+            remote: true,
+            ..Default::default()
+        });
+        let dns = agent_traefik_compose(&options, "a");
+        assert!(dns.contains("      - \"TOKEN=a$$b\\\"c\\\\d: #\"\n"), "{dns}");
+        assert_ne!(dns, agent_traefik_compose(&options, "b"));
     }
 
     #[test]

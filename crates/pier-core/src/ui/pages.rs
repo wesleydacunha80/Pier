@@ -16,8 +16,12 @@ fn render(state: &SharedState, template: &str, ctx: minijinja::Value) -> PageRes
         .templates
         .get_template(template)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("Template '{template}': {e}")))?;
+    // Links to the sites need it when it is not 443.
+    let https_port = state.db.lock().map_or(443, |db| {
+        crate::proxy::options::https_port(&db)
+    });
     let html = tmpl
-        .render(ctx)
+        .render(minijinja::context! { https_port, ..ctx })
         .map_err(|e| AppError::Internal(anyhow::anyhow!("Render '{template}': {e}")))?;
     Ok(Html(html).into_response())
 }

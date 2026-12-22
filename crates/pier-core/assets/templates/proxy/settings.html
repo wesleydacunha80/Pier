@@ -112,6 +112,75 @@
                        class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
                 <p class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.wildcard_domain_note') }}</p>
             </div>
+            <div>
+                <label for="acme-challenge" class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.challenge_label') }}</label>
+                <select id="acme-challenge" x-model="settings.acme_challenge" class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                    <option value="http">{{ t('proxy_settings.challenge_http') }}</option>
+                    <option value="dns">{{ t('proxy_settings.challenge_dns') }}</option>
+                </select>
+                <p x-show="settings.acme_challenge !== 'dns'" class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.challenge_http_note') }}</p>
+                <p x-show="settings.acme_challenge === 'dns'" x-cloak class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.challenge_dns_note') }}</p>
+            </div>
+            <div x-show="settings.acme_challenge === 'dns'" x-cloak class="space-y-4 border border-gray-200 dark:border-gray-700 rounded-lg p-4">
+                <div>
+                    <label for="dns-provider" class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.dns_provider_label') }}</label>
+                    <input id="dns-provider" type="text" list="dns-providers" x-model="settings.dns_provider" placeholder="cloudflare" autocomplete="off" class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                    <datalist id="dns-providers">
+                        <template x-for="p in dnsProviders" :key="p.code"><option :value="p.code" x-text="p.name"></option></template>
+                    </datalist>
+                    <p class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.dns_provider_note') }}
+                        <a :href="providerDocs()" target="_blank" rel="noopener" class="text-blue-600 dark:text-blue-400 hover:underline">go-acme.github.io/lego/dns</a>
+                    </p>
+                </div>
+                <div>
+                    <span class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.dns_env_label') }}</span>
+                    <div class="space-y-2">
+                        <template x-for="(row, i) in dnsEnv" :key="row.key">
+                            <div class="flex items-center gap-2">
+                                <input type="text" x-model="row.name" :readonly="row.saved" placeholder="CF_DNS_API_TOKEN" aria-label="{{ t('proxy_settings.dns_env_name') }}" autocomplete="off" spellcheck="false" class="w-full px-3 py-2 text-sm font-mono bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                                <input type="password" x-model="row.value" :placeholder="row.saved ? '••••••••' : ''" aria-label="{{ t('proxy_settings.dns_env_value') }}" autocomplete="new-password" class="w-full px-3 py-2 text-sm font-mono bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                                <button type="button" @click="dnsEnv.splice(i, 1)" class="px-3 py-1.5 text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">{{ t('proxy_settings.dns_env_remove') }}</button>
+                            </div>
+                        </template>
+                    </div>
+                    <button type="button" @click="addEnv()" class="mt-2 px-3 py-1.5 text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">{{ t('proxy_settings.dns_env_add') }}</button>
+                    <p class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.dns_env_note') }}</p>
+                </div>
+                <div>
+                    <label for="dns-resolvers" class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.dns_resolvers_label') }}</label>
+                    <input id="dns-resolvers" type="text" x-model="settings.dns_resolvers" placeholder="1.1.1.1:53, 8.8.8.8:53" class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                    <p class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.dns_resolvers_note') }}</p>
+                </div>
+                <div>
+                    <label for="dns-delay" class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.dns_delay_label') }}</label>
+                    <input id="dns-delay" type="number" min="0" max="3600" x-model.number="settings.dns_delay" class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                </div>
+                <label class="flex items-center gap-2 text-sm text-gray-900 dark:text-white">
+                    <input type="checkbox" x-model="settings.dns_skip_checks">
+                    <span>{{ t('proxy_settings.dns_skip_checks_label') }}</span>
+                </label>
+                <div>
+                    <label class="flex items-center gap-2 text-sm text-gray-900 dark:text-white">
+                        <input type="checkbox" x-model="settings.dns_remote">
+                        <span>{{ t('proxy_settings.dns_remote_label') }}</span>
+                    </label>
+                    <p class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.dns_remote_note') }}</p>
+                </div>
+            </div>
+            <div>
+                <div class="flex gap-3">
+                    <div class="flex-1">
+                        <label for="http-port" class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.http_port_label') }}</label>
+                        <input id="http-port" type="number" min="1" max="65535" x-model.number="settings.http_port" class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                    </div>
+                    <div class="flex-1">
+                        <label for="https-port" class="block text-sm text-gray-600 dark:text-gray-400 mb-1">{{ t('proxy_settings.https_port_label') }}</label>
+                        <input id="https-port" type="number" min="1" max="65535" x-model.number="settings.https_port" class="w-full px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent dark:text-white">
+                    </div>
+                </div>
+                <p class="text-xs text-gray-400 mt-1">{{ t('proxy_settings.ports_note') }}</p>
+                <p x-show="settings.acme_challenge !== 'dns' && Number(settings.http_port) !== 80" x-cloak class="text-xs text-amber-600 dark:text-amber-400 mt-1">{{ t('proxy_settings.ports_http_warning') }}</p>
+            </div>
             <div class="flex items-center gap-3">
                 <label class="relative inline-flex items-center cursor-pointer">
                     <input type="checkbox" x-model="settings.dashboard" class="sr-only peer">
@@ -121,6 +190,10 @@
                     <p class="text-sm text-gray-900 dark:text-white">{{ t('proxy_settings.dashboard_label') }}</p>
                     <p class="text-xs text-gray-400">{{ t('proxy_settings.dashboard_note') }}</p>
                 </div>
+            </div>
+            <div x-show="status.settings_error" x-cloak role="alert" class="text-sm text-red-600 dark:text-red-400">
+                <p>{{ t('proxy_settings.settings_error') }}</p>
+                <p class="text-xs font-mono mt-1 break-all" x-text="status.settings_error"></p>
             </div>
             <div class="pt-2">
                 <button @click="saveSettings()" :disabled="busy"
@@ -143,7 +216,23 @@
 function proxySettings() {
     return {
         status: {},
-        settings: { acme_email: '', wildcard_domain: '', platform_domain: '', dashboard: false },
+        settings: { acme_email: '', wildcard_domain: '', platform_domain: '', dashboard: false,
+                    acme_challenge: 'http', dns_provider: '', dns_resolvers: '', dns_delay: 0,
+                    dns_skip_checks: false, dns_remote: false, http_port: 80, https_port: 443 },
+        dnsEnv: [],
+        envKey: 0,
+        // Suggestions only; any provider code of lego works.
+        dnsProviders: [
+            { code: 'cloudflare', name: 'Cloudflare', env: ['CF_DNS_API_TOKEN'] },
+            { code: 'route53', name: 'Amazon Route 53', env: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_REGION'] },
+            { code: 'digitalocean', name: 'DigitalOcean', env: ['DO_AUTH_TOKEN'] },
+            { code: 'hetzner', name: 'Hetzner', env: ['HETZNER_API_TOKEN'] },
+            { code: 'ovh', name: 'OVH', env: ['OVH_ENDPOINT', 'OVH_APPLICATION_KEY', 'OVH_APPLICATION_SECRET', 'OVH_CONSUMER_KEY'] },
+            { code: 'godaddy', name: 'GoDaddy', env: ['GODADDY_API_KEY', 'GODADDY_API_SECRET'] },
+            { code: 'hostinger', name: 'Hostinger', env: ['HOSTINGER_API_TOKEN'] },
+            { code: 'oraclecloud', name: 'Oracle Cloud', env: ['OCI_AUTH_TYPE', 'OCI_COMPARTMENT_OCID'] },
+            { code: 'duckdns', name: 'Duck DNS', env: ['DUCKDNS_TOKEN'] },
+        ],
         version: { current: '', latest: '', update_available: false },
         loading: true,
         busy: false,
@@ -151,6 +240,28 @@ function proxySettings() {
         updatingVersion: false,
         toast: '',
         toastType: 'success',
+
+        init() {
+            // Offer the variables of a known provider while none is filled in.
+            this.$watch('settings.dns_provider', code => {
+                if (this.dnsEnv.some(r => r.saved || r.value)) return;
+                const known = this.dnsProviders.find(p => p.code === code);
+                if (known) this.dnsEnv = known.env.map(name => this.envRow(name, false));
+            });
+        },
+
+        envRow(name, saved) {
+            return { key: ++this.envKey, name, value: '', saved };
+        },
+
+        addEnv() {
+            this.dnsEnv.push(this.envRow('', false));
+        },
+
+        providerDocs() {
+            const known = this.dnsProviders.find(p => p.code === this.settings.dns_provider);
+            return 'https://go-acme.github.io/lego/dns/' + (known ? known.code + '/' : '');
+        },
 
         async load() {
             try {
@@ -160,6 +271,11 @@ function proxySettings() {
                 this.settings.wildcard_domain = this.status.wildcard_domain || '';
                 this.settings.platform_domain = this.status.platform_domain || '';
                 this.settings.dashboard = this.status.traefik?.dashboard || false;
+                this.dnsEnv = (this.status.dns_env_names || []).map(name => this.envRow(name, true));
+                for (const key of ['acme_challenge', 'dns_provider', 'dns_resolvers', 'dns_delay',
+                                   'dns_skip_checks', 'dns_remote', 'http_port', 'https_port']) {
+                    if (this.status[key] !== undefined) this.settings[key] = this.status[key];
+                }
             } catch (e) {
                 this.showToast('{{ t('proxy_settings.load_failed') }}', 'error');
             }
@@ -236,20 +352,61 @@ function proxySettings() {
             this.busy = false;
         },
 
+        // null keeps the saved value, which never reaches the browser.
+        envToSave() {
+            const env = {};
+            for (const row of this.dnsEnv) {
+                const name = row.name.trim();
+                if (name) env[name] = row.value ? row.value : (row.saved ? null : '');
+            }
+            // Untouched suggestions while HTTP is in use are not worth an error.
+            if (this.settings.acme_challenge !== 'dns') {
+                for (const name in env) if (env[name] === '') delete env[name];
+            }
+            return env;
+        },
+
+        // Traefik is being recreated, and requests through it fail meanwhile.
+        async waitApplied() {
+            this.showToast('{{ t('proxy_settings.applying') }}');
+            const deadline = Date.now() + 180000;
+            while (Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 2000));
+                try {
+                    const res = await fetch('/api/v1/proxy/status');
+                    if (res.ok && !(await res.json()).applying) return true;
+                } catch (e) { /* still restarting */ }
+            }
+            this.showToast('{{ t('proxy_settings.restart_timeout') }}', 'error');
+            return false;
+        },
+
         async saveSettings() {
             this.busy = true;
             try {
                 const res = await fetch('/api/v1/proxy/settings', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(this.settings),
+                    body: JSON.stringify({
+                        ...this.settings,
+                        dns_delay: Number(this.settings.dns_delay) || 0,
+                        http_port: Number(this.settings.http_port) || 0,
+                        https_port: Number(this.settings.https_port) || 0,
+                        dns_env: this.envToSave(),
+                    }),
                 });
                 const data = await res.json();
                 if (data.ok) {
-                    this.showToast('{{ t('proxy_settings.save_success') }}');
+                    if (data.redeploying && !await this.waitApplied()) {
+                        this.busy = false;
+                        return;
+                    }
                     await this.load();
+                    if (!this.status.settings_error) {
+                        this.showToast('{{ t('proxy_settings.save_success') }}');
+                    }
                 } else {
-                    this.showToast('{{ t('proxy_settings.save_failed') }}', 'error');
+                    this.showToast(data.error || '{{ t('proxy_settings.save_failed') }}', 'error');
                 }
             } catch (e) {
                 this.showToast('{{ t('proxy_settings.error_prefix') }}'.replace('%{message}', e.message), 'error');

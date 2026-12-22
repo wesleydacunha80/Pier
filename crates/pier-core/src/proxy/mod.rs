@@ -2,6 +2,7 @@ pub mod acme_gc;
 pub mod config;
 mod container;
 pub mod dns_check;
+pub mod options;
 pub mod ssl_monitor;
 pub mod watchdog;
 
@@ -14,6 +15,7 @@ use bollard::query_parameters::{
     CreateContainerOptions, CreateImageOptions, RemoveContainerOptions, StartContainerOptions,
 };
 use bollard::Docker;
+use options::ProxyOptions;
 
 pub const DEFAULT_TRAEFIK_VERSION: &str = "v3.8.3";
 const TRAEFIK_CONTAINER: &str = "pier-traefik";
@@ -79,22 +81,20 @@ pub fn read_acme_email(db: &rusqlite::Connection) -> String {
 pub async fn deploy_traefik(
     docker: &Docker,
     data_dir: &Path,
-    acme_email: &str,
-    dashboard: bool,
+    options: &ProxyOptions,
     version: &str,
     acme_keep: Option<Vec<String>>,
     force: bool,
 ) -> Result<()> {
     let docker = docker.clone();
     let data_dir = data_dir.to_path_buf();
-    let acme_email = acme_email.to_string();
+    let options = options.clone();
     let version = version.to_string();
     tokio::spawn(async move {
         deploy_traefik_inner(
             &docker,
             &data_dir,
-            &acme_email,
-            dashboard,
+            &options,
             &version,
             acme_keep,
             force,
@@ -105,37 +105,28 @@ pub async fn deploy_traefik(
     .map_err(|e| anyhow::anyhow!("Traefik deploy task failed: {e}"))?
 }
 
-/// Redeploy Traefik at `version`, reading the ACME contact, dashboard flag and
-/// the certificate keep-list fresh from the database. Always recreates the
+/// Redeploy Traefik at `version`, reading the proxy options and the
+/// certificate keep-list fresh from the database. Always recreates the
 /// container: every caller either changed something or was asked to restart it.
 pub async fn redeploy_from_settings(
     state: &crate::state::SharedState,
     version: &str,
 ) -> Result<()> {
-    let (acme_email, dashboard, acme_keep) = {
+    let (options, acme_keep) = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        let dashboard = db
-            .query_row(
-                "SELECT value FROM settings WHERE key = 'proxy.dashboard'",
-                [],
-                |row| row.get::<_, String>(0),
-            )
-            .unwrap_or_else(|_| "false".to_string())
-            == "true";
         log_orphans_removed(&config::remove_orphan_service_configs(
             &db,
             &state.config.data_dir,
         ));
-        (read_acme_email(&db), dashboard, acme_gc::domain_hosts(&db))
+        (ProxyOptions::load(&db), acme_gc::domain_hosts(&db))
     };
     deploy_traefik(
         &state.docker,
         &state.config.data_dir,
-        &acme_email,
-        dashboard,
+        &options,
         version,
         acme_keep,
         true,
@@ -163,8 +154,7 @@ pub fn deploy_in_progress() -> bool {
 async fn deploy_traefik_inner(
     docker: &Docker,
     data_dir: &Path,
-    acme_email: &str,
-    dashboard: bool,
+    options: &ProxyOptions,
     version: &str,
     acme_keep: Option<Vec<String>>,
     force: bool,
@@ -181,8 +171,8 @@ async fn deploy_traefik_inner(
     // Ensure pier-net network exists
     ensure_network(docker).await?;
 
-    let mut body = container::body(&traefik_image(version), &data_volume, dashboard);
-    let static_config = config::generate_static_config(acme_email, dashboard);
+    let mut body = container::body(&traefik_image(version), &data_volume, options);
+    let static_config = config::generate_static_config(options);
     let hash = container::config_hash(&body, &static_config);
 
     if !force {
@@ -193,12 +183,12 @@ async fn deploy_traefik_inner(
         let same_static = on_disk.as_deref() == Some(static_config.as_str());
         match container::decide(existing.as_ref(), &body, &hash, same_static) {
             container::Action::Keep => {
-                config::write_static_config(data_dir, acme_email, dashboard)?;
+                config::write_static_config(data_dir, options)?;
                 tracing::info!("Traefik is already running with this configuration, left as is");
                 return Ok(());
             }
             container::Action::Start => {
-                config::write_static_config(data_dir, acme_email, dashboard)?;
+                config::write_static_config(data_dir, options)?;
                 // Stopped, so the store can be edited.
                 prune_acme(data_dir, acme_keep.as_deref());
                 match start_and_verify(docker).await {
@@ -214,7 +204,7 @@ async fn deploy_traefik_inner(
     pull_traefik_image(docker, version).await?;
 
     // After the pull: should that fail, the file still matches the container.
-    config::write_static_config(data_dir, acme_email, dashboard)?;
+    config::write_static_config(data_dir, options)?;
 
     // Remove old container if exists. Log at debug — errors are usually
     // just "no such container" on first deploy, but capturing them helps
@@ -311,7 +301,7 @@ async fn start_and_verify(docker: &Docker) -> Result<()> {
         ));
     }
 
-    tracing::info!("Traefik proxy started on ports 80/443");
+    tracing::info!("Traefik proxy started");
     Ok(())
 }
 

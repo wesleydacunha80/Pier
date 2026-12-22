@@ -32,7 +32,7 @@ pub fn docker_protocols(protocol: &str) -> &'static [&'static str] {
 ///
 /// `PermissionDenied` counts as free: it means the port is privileged and
 /// *we* may not bind it, but docker-proxy runs as root and still can.
-fn host_port_free(port: u16) -> bool {
+pub(crate) fn host_port_free(port: u16) -> bool {
     use std::net::{Ipv4Addr, TcpListener};
 
     for addr in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {

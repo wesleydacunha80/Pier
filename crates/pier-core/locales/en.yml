@@ -1552,6 +1552,31 @@ proxy_settings:
   acme_email_note: Email for Let's Encrypt certificate notifications
   wildcard_domain_label: Wildcard Domain
   wildcard_domain_note: Optional wildcard domain for auto-generated subdomains
+  challenge_label: "Certificate validation"
+  challenge_http: "HTTP (port 80)"
+  challenge_dns: "DNS record"
+  challenge_http_note: "Let's Encrypt connects to this server on port 80, which must be reachable from the internet."
+  challenge_dns_note: "Traefik proves the domain with a DNS record, through the API of the DNS provider. The server does not have to be reachable from the internet."
+  dns_provider_label: "DNS provider"
+  dns_provider_note: "Code of the provider. Codes and variables:"
+  dns_env_label: "Provider credentials"
+  dns_env_name: "Variable name"
+  dns_env_value: "Value"
+  dns_env_add: "Add variable"
+  dns_env_remove: "Remove"
+  dns_env_note: "Stored encrypted and never shown again. Leave a saved value empty to keep it. Use a token that can only edit the DNS of these domains."
+  dns_resolvers_label: "DNS servers for the check"
+  dns_resolvers_note: "Optional, separated by commas. Useful when the local network answers these domains with its own DNS."
+  dns_delay_label: "Wait before checking the record (seconds)"
+  dns_skip_checks_label: "Do not check the record, only wait"
+  dns_remote_label: "Also use it on remote servers"
+  dns_remote_note: "The credentials are then stored on those servers too. Each one changes the next time one of its domains is added or edited."
+  http_port_label: "HTTP port"
+  https_port_label: "HTTPS port"
+  ports_note: "Ports of this server that Traefik uses, 80 and 443 by default. Use the same numbers visitors type in the address. Remote servers keep 80 and 443."
+  ports_http_warning: "Validation over HTTP only works if port 80 on the internet leads to this port."
+  applying: "Applying the settings, the sites are offline for a moment…"
+  settings_error: "The last change was undone because Traefik did not start with it:"
   dashboard_label: Traefik Dashboard
   dashboard_note: Expose Traefik dashboard on port 8080
   save_settings: Save Settings

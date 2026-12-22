@@ -81,7 +81,7 @@ fn generate_self_signed(cfg: &PierConfig, cert_path: &Path, key_path: &Path) -> 
     Ok(())
 }
 
-fn primary_outbound_ip_v4() -> Option<IpAddr> {
+pub(crate) fn primary_outbound_ip_v4() -> Option<IpAddr> {
     let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
     sock.connect("1.1.1.1:80").ok()?;
     sock.local_addr().ok().map(|a| a.ip())
