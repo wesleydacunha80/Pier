@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.101] - 2026-12-22
+
 ### Fixed
 - Redeploying a service that was scaled and went back to one container no longer
   logs a port registration error (`UNIQUE constraint failed`). The port it
