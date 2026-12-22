@@ -454,7 +454,9 @@ async fn service_secrets_stay_hidden_unless_an_editor_asks() {
     let args = |service: &str, reveal: bool| json!({ "service_id": service, "reveal": reveal });
 
     for token in [&edu, &vera, &reader] {
-        let (ok, text) = p.call(token, "pier_get_service", args("svc-a", false)).await;
+        let (ok, text) = p
+            .call(token, "pier_get_service", args("svc-a", false))
+            .await;
         assert!(ok && !text.contains("hunter2"), "{text}");
     }
     let (ok, text) = p.call(&edu, "pier_get_service", args("svc-a", true)).await;
