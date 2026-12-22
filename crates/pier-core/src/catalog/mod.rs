@@ -224,7 +224,7 @@ pub fn load_catalog() -> Vec<CatalogItem> {
             match std::str::from_utf8(file.data.as_ref()) {
                 Ok(content) => match toml::from_str::<CatalogItem>(content) {
                     Ok(item) => {
-                        tracing::info!("Loaded catalog template: {} ({})", item.meta.id, path);
+                        tracing::debug!("Loaded catalog template: {} ({})", item.meta.id, path);
                         items.push(item);
                     }
                     Err(e) => {

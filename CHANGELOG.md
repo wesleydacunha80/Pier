@@ -23,6 +23,34 @@ Update a running panel from **Settings → Updates**.
 ### Changed
 - A sleeping service that is started is asked for an answer every 50 ms at
   first, where it was every 500 ms, so its visitors wait less.
+- Pier uses less of the server it runs on:
+  - **Network.** Pages, scripts, styles and API answers are sent gzip-compressed
+    (about a fifth of the bytes). htmx, which no page used, is no longer shipped,
+    and uPlot is loaded on the architecture page only. A tab in the background
+    stops polling until it is looked at again. The deploy badge no longer polls:
+    the server tells the page when a deploy starts or ends
+    (`GET /api/v1/events/deploys`, a WebSocket; `/sse` after it for proxies
+    that stop WebSocket), and the dashboard reads
+    Docker's counts again when a container starts or stops. Both fall back to
+    polling when the socket cannot be opened.
+  - **CPU and memory.** Reading host metrics no longer walks the process table
+    twice per request, alert rules and the CPU sampler no longer load it at
+    all, and the sampler runs every 2 s. Static files are served without a copy
+    per request. The systemd unit and the Docker image cap glibc's memory
+    arenas (`MALLOC_ARENA_MAX=2`).
+  - **Disk.** A running build writes its log to the database every 1.5 s, where
+    it rewrote the whole log every three lines, and the SQLite write-ahead log
+    is cut back to 4 MB after a checkpoint. Build logs, task and schedule
+    output older than 90 days are emptied once a day (the deployments and runs
+    stay listed), and alert events and SQL runner history of that age are
+    deleted; the setting `history.retention_days` changes the age and `0` keeps
+    everything. A newly created Traefik container keeps at most 30 MB of
+    Docker log; one that already exists is not recreated for it.
+- The panel has a current-page marker in the sidebar, one keyboard focus ring,
+  and a little depth on cards and primary buttons. All of it lives in the cached
+  stylesheet, and each page is about 7 KB smaller before compression.
+- Styles and scripts carry the version in their address, so an update is seen
+  without clearing the browser cache.
 
 ## [1.9.105] - 2026-12-22
 

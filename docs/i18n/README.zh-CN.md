@@ -299,7 +299,7 @@ npm install left-pad         # 从 npmjs.org 代理 + 缓存
 | Database | [SQLite](https://github.com/rusqlite/rusqlite) | 内嵌持久化存储 |
 | Proxy | [Traefik](https://traefik.io) | 自动路由 + Let's Encrypt |
 | Templates | [MiniJinja](https://github.com/mitsuhiko/minijinja) | 服务端渲染 |
-| Frontend | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | 极简 JS、实时交互 |
+| Frontend | [Alpine.js](https://alpinejs.dev) | 极简 JS、实时交互 |
 | Styling | [Tailwind CSS](https://tailwindcss.com) | 暗色模式、响应式 |
 | Runtime | [Tokio](https://tokio.rs) | 异步 I/O |
 | Storage | [AWS S3](https://crates.io/crates/aws-sdk-s3) | 备份存储 |

@@ -10,8 +10,9 @@ use crate::updates::{self, actions, actions::Action};
 
 /// GET /api/v1/system/metrics
 pub async fn metrics() -> AppResult<impl IntoResponse> {
-    let mut sys = System::new_all().expect("sysinfo supports this OS");
-    sys.refresh_all();
+    // `new_all` has already read everything once; a `refresh_all` on top of
+    // it walked every process a second time for each poll of the dashboard.
+    let sys = System::new_all().expect("sysinfo supports this OS");
 
     let total_memory = sys.total_memory();
     let used_memory = sys.used_memory();

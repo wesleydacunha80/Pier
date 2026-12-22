@@ -15,6 +15,12 @@ use anyhow::Result;
 use crate::docker;
 use crate::state::AppState;
 
+/// How often a running build writes its log to the database. Each write stores
+/// the whole log so far and is one fsync: doing it every few lines made the
+/// bytes written grow with the square of the log length. The page polls every
+/// 5s, and both streaming loops write once more when the output ends.
+const LOG_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// Information about the commit that triggered the deploy.
 #[derive(Debug, Clone)]
 pub struct CommitInfo {
@@ -513,16 +519,16 @@ pub async fn run_pipeline_with_id(
 
                             if let Some(out) = proc.stdout.take() {
                                 let mut reader = BufReader::new(out).lines();
-                                let mut line_count = 0u32;
+                                let mut last_flush = Instant::now();
                                 while let Ok(Some(line)) = reader.next_line().await {
                                     if quiet && docker::pull::is_layer_noise(&line) {
                                         continue;
                                     }
                                     log.push_str(&line);
                                     log.push('\n');
-                                    line_count += 1;
-                                    if line_count.is_multiple_of(3) {
+                                    if last_flush.elapsed() >= LOG_FLUSH_INTERVAL {
                                         flush_log(&state, &deploy_id, &log);
+                                        last_flush = Instant::now();
                                     }
                                 }
                             }
@@ -643,10 +649,10 @@ pub async fn run_pipeline_with_id(
             let env_vars = build::parse_kv_lines(svc.build_env_vars.as_deref());
             let start_cmd = svc.start_cmd.as_deref();
 
-            // Stream railpack output into `log`, flushing every 3 lines so the
+            // Stream railpack output into `log`, flushing on a timer so the
             // deployment page renders progress live — same cadence as the
             // docker-compose branch above.
-            let mut line_count: u32 = 0;
+            let mut last_flush = Instant::now();
             let previous = rolling::built_previous(&state, &service_id, &stack_name).await;
             let build_result = build::railpack_build(
                 &context_dir,
@@ -657,9 +663,9 @@ pub async fn run_pipeline_with_id(
                 |line| {
                     log.push_str(line);
                     log.push('\n');
-                    line_count += 1;
-                    if line_count.is_multiple_of(3) {
+                    if last_flush.elapsed() >= LOG_FLUSH_INTERVAL {
                         flush_log(&state, &deploy_id, &log);
+                        last_flush = Instant::now();
                     }
                 },
             )

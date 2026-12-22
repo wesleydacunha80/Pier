@@ -299,7 +299,7 @@ npm install left-pad         # проксируется с npmjs.org + кеши�
 | Database | [SQLite](https://github.com/rusqlite/rusqlite) | Embedded persistence |
 | Proxy | [Traefik](https://traefik.io) | Auto-routing + Let's Encrypt |
 | Templates | [MiniJinja](https://github.com/mitsuhiko/minijinja) | Server-side rendering |
-| Frontend | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | Minimal JS, real-time |
+| Frontend | [Alpine.js](https://alpinejs.dev) | Minimal JS, real-time |
 | Styling | [Tailwind CSS](https://tailwindcss.com) | Dark mode, responsive |
 | Runtime | [Tokio](https://tokio.rs) | Async I/O |
 | Storage | [AWS S3](https://crates.io/crates/aws-sdk-s3) | Backup storage |

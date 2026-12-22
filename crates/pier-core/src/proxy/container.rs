@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, HashMap};
 
 use bollard::models::{
-    ContainerCreateBody, ContainerInspectResponse, HostConfig, PortBinding, RestartPolicy,
-    RestartPolicyNameEnum,
+    ContainerCreateBody, ContainerInspectResponse, HostConfig, HostConfigLogConfig, PortBinding,
+    RestartPolicy, RestartPolicyNameEnum,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -67,6 +67,7 @@ pub fn body(image: &str, data_volume: &str, options: &ProxyOptions) -> Container
                 ..Default::default()
             }),
             extra_hosts: Some(vec!["host.docker.internal:host-gateway".to_string()]),
+            log_config: log_limit(),
             ..Default::default()
         }),
         labels: Some(HashMap::from([
@@ -77,11 +78,31 @@ pub fn body(image: &str, data_volume: &str, options: &ProxyOptions) -> Container
     }
 }
 
+/// Docker's json-file log of the proxy, kept to three files of 10 MB. Without
+/// a limit it grows for as long as the container lives, and Traefik is the
+/// one container that sees every request.
+fn log_limit() -> Option<HostConfigLogConfig> {
+    serde_json::from_value(serde_json::json!({
+        "Type": "json-file",
+        "Config": {"max-size": "10m", "max-file": "3"},
+    }))
+    .ok()
+}
+
 /// Hash of everything that defines the container, including the static config:
 /// Traefik reads that file only when it starts.
+///
+/// The log limit is left out: it changes nothing about how the proxy serves,
+/// and counting it would take every site offline once, on the update that
+/// introduced it, only to cap a log. A proxy created before keeps its log as
+/// it was until something else recreates it.
 pub fn config_hash(body: &ContainerCreateBody, static_config: &str) -> String {
+    let mut value = serde_json::to_value(body).unwrap_or_default();
+    if let Some(host) = value.get_mut("HostConfig").and_then(Value::as_object_mut) {
+        host.remove("LogConfig");
+    }
     let mut text = String::new();
-    canonical(&serde_json::to_value(body).unwrap_or_default(), &mut text);
+    canonical(&value, &mut text);
     let mut hasher = Sha256::new();
     hasher.update(text.as_bytes());
     hasher.update([0]);
@@ -236,6 +257,20 @@ mod tests {
         for _ in 0..50 {
             assert_eq!(config_hash(&wanted(), STATIC), hash);
         }
+    }
+
+    #[test]
+    fn log_limit_is_set_and_stays_out_of_the_hash() {
+        let with = wanted();
+        let host = with.host_config.as_ref().unwrap();
+        let limit = serde_json::to_value(&host.log_config).unwrap();
+        assert_eq!(limit["Config"]["max-size"], "10m");
+        assert_eq!(limit["Config"]["max-file"], "3");
+
+        // A proxy created before the limit existed is not recreated for it.
+        let mut without = wanted();
+        without.host_config.as_mut().unwrap().log_config = None;
+        assert_eq!(config_hash(&with, STATIC), config_hash(&without, STATIC));
     }
 
     #[test]

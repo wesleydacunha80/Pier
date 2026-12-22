@@ -18,3 +18,70 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ── Panel look ────────────────────────────────────────────────────────────
+ * Shared by every page, so it is paid for once (this file is cached for a
+ * year) instead of being repeated in the HTML of each response. Rules that
+ * restyle existing utility combinations sit inside :where(), which has no
+ * specificity: any utility a template sets still wins. */
+@layer base {
+  body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  :where(h2, h3) { letter-spacing: -0.011em; }
+  /* One focus ring for keyboard users, on everything that can take focus. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
+  }
+  :where(input, select, textarea) { transition: border-color .15s, box-shadow .15s; }
+  ::selection { background: rgb(59 130 246 / 0.3); }
+}
+
+@layer components {
+  /* Sidebar entry; the current page is the one carrying aria-current. */
+  .nav-link {
+    @apply relative flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors text-gray-600 dark:text-gray-400;
+  }
+  .nav-link:hover { @apply bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-gray-200; }
+  .nav-link[aria-current],
+  .nav-link[aria-current]:hover {
+    @apply bg-blue-50 text-blue-600 font-medium dark:bg-blue-500/15 dark:text-blue-400;
+  }
+  .nav-link[aria-current]::before {
+    content: "";
+    position: absolute;
+    left: -0.75rem;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: currentColor;
+  }
+  /* Sidebar group heading (Integrations, Networking, System). */
+  .nav-group {
+    @apply w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest transition-colors text-gray-500 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-300 dark:hover:bg-gray-800/50;
+  }
+
+  /* Cards: a hairline of depth instead of a flat box. */
+  :where(.rounded-xl.border) { box-shadow: 0 1px 2px rgb(15 23 42 / 0.05); }
+  :where(.dark .rounded-xl.border) {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035), 0 1px 2px rgb(0 0 0 / 0.3);
+  }
+  /* Primary buttons: lit from above, and they give a little when pressed. */
+  :where(button, a).bg-blue-600 {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(37 99 235 / 0.35);
+  }
+  :where(button, a[class*="rounded"]):active { transform: translateY(0.5px); }
+  :where(button):disabled { cursor: not-allowed; }
+  /* The page area: a faint glow at the top so it does not read as a void. */
+  main {
+    background-image: radial-gradient(60rem 18rem at 50% -8rem, rgb(59 130 246 / 0.07), transparent);
+    background-repeat: no-repeat;
+  }
+  /* Live status dots get a soft halo. */
+  :where(.rounded-full.bg-green-500) { box-shadow: 0 0 0 3px rgb(34 197 94 / 0.15); }
+  :where(.rounded-full.bg-red-500) { box-shadow: 0 0 0 3px rgb(239 68 68 / 0.15); }
+}

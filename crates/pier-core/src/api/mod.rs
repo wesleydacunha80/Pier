@@ -266,6 +266,8 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route("/catalog/{id}", get(catalog::get))
         // Resources
         .route("/resources", get(resources::list).post(resources::create))
+        .route("/events/deploys", get(events::deploys_ws))
+        .route("/events/deploys/sse", get(events::deploys_sse))
         .route(
             "/resources/{id}",
             get(resources::get).delete(resources::remove),

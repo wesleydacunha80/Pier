@@ -299,7 +299,7 @@ Für Projekte, die Overrides brauchen, legen Sie eine [`railpack.json`](https://
 | Datenbank | [SQLite](https://github.com/rusqlite/rusqlite) | Eingebettete Persistenz |
 | Proxy | [Traefik](https://traefik.io) | Auto-Routing + Let's Encrypt |
 | Templates | [MiniJinja](https://github.com/mitsuhiko/minijinja) | Serverseitiges Rendering |
-| Frontend | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | Minimales JS, Echtzeit |
+| Frontend | [Alpine.js](https://alpinejs.dev) | Minimales JS, Echtzeit |
 | Styling | [Tailwind CSS](https://tailwindcss.com) | Dark Mode, responsiv |
 | Laufzeit | [Tokio](https://tokio.rs) | Asynchrone I/O |
 | Speicher | [AWS S3](https://crates.io/crates/aws-sdk-s3) | Backup-Speicher |

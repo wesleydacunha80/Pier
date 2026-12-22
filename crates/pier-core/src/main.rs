@@ -722,11 +722,19 @@ async fn main() -> Result<()> {
                             "audit retention: pruned {n} normal + {ns} sensitive auth_events rows"
                         );
                     }
+                    // Old build logs, task output and alert history, same day.
+                    let pruned = s.db.lock().map_or(0, |conn| db::prune_history(&conn));
+                    if pruned > 0 {
+                        tracing::info!("history retention: cleared {pruned} old rows");
+                    }
                     tokio::time::sleep(std::time::Duration::from_secs(86400)).await;
                 }
             }
         });
     }
+
+    // Tells open pages when a deploy starts or ends, in place of their polling.
+    api::events::spawn_deploy_watch(state.clone());
 
     // Peer-core heartbeat: refresh status for every registered federated core.
     api::servers::spawn_heartbeat_task(state.clone());
@@ -754,6 +762,15 @@ async fn main() -> Result<()> {
 
     let app = ui::ui_router(state.clone())
         .merge(api::api_router(state.clone()))
+        // gzip for the panel's pages, scripts, styles and JSON (about a fifth
+        // of the bytes). Added before the registry is nested, which has its
+        // own layer, and inside the wake layer, so tarballs and traffic passed
+        // on to a woken service are left as they are.
+        .layer(
+            tower_http::compression::CompressionLayer::new()
+                .gzip(true)
+                .compress_when(panel_text),
+        )
         // Embedded npm-compatible registry. Lives outside `/api/v1/` because
         // npm clients expect `<registry-url>/{package}` to be the canonical
         // packument path — they don't accept extra prefixes.
@@ -1040,6 +1057,38 @@ fn restore_cli(archive: &str) -> Result<()> {
          (see \"Restoring Pier\" in INSTALL.md)."
     );
     Ok(())
+}
+
+/// What the panel compresses: text it renders or polls. Downloads (zip, gzip,
+/// octet-stream), images, event streams and bodies known to be tiny are sent
+/// as they are.
+fn panel_text(
+    _: axum::http::StatusCode,
+    _: axum::http::Version,
+    headers: &axum::http::HeaderMap,
+    _: &axum::http::Extensions,
+) -> bool {
+    use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
+
+    let kind = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let text = [
+        "text/html",
+        "text/css",
+        "application/javascript",
+        "application/json",
+        "image/svg+xml",
+    ]
+    .iter()
+    .any(|t| kind.starts_with(*t));
+    let tiny = headers
+        .get(CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .is_some_and(|n| n < 512);
+    text && !tiny
 }
 
 /// Detect server geolocation from public IP using ip-api.com (free, no API key).

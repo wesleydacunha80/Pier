@@ -299,7 +299,7 @@ Si tu proyecto necesita anular el comportamiento por defecto, deja un [`railpack
 | Base de datos | [SQLite](https://github.com/rusqlite/rusqlite) | Persistencia integrada |
 | Proxy | [Traefik](https://traefik.io) | Enrutamiento automático + Let's Encrypt |
 | Plantillas | [MiniJinja](https://github.com/mitsuhiko/minijinja) | Renderizado del lado del servidor |
-| Frontend | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | JS mínimo, tiempo real |
+| Frontend | [Alpine.js](https://alpinejs.dev) | JS mínimo, tiempo real |
 | Estilos | [Tailwind CSS](https://tailwindcss.com) | Modo oscuro, responsive |
 | Runtime | [Tokio](https://tokio.rs) | E/S asíncrona |
 | Almacenamiento | [AWS S3](https://crates.io/crates/aws-sdk-s3) | Almacenamiento de respaldos |

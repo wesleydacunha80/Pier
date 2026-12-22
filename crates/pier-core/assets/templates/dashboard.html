@@ -328,7 +328,15 @@ function dashboardData() {
             } catch { this.diskUsage = {}; }
             this.diskUsageLoading = false;
         },
+        _live: false,
+        _dockerStale: false,
+        listenDocker() {
+            pierSocket('/api/v1/events/ws', ev => {
+                if (/"(lagged|action":"(start|stop|die|destroy|create))/.test(ev.data)) this._dockerStale = true;
+            }, up => { this._live = up; });
+        },
         async init() {
+            this.listenDocker();
             await this.refresh();
             setInterval(() => {
                 this.refreshMetrics();
@@ -346,10 +354,14 @@ function dashboardData() {
         },
         async refreshMetrics() {
             try {
-                // Docker's counts move slowly: asked once in six rounds (30s).
+                // Docker's counts are read again when a container starts or
+                // stops (listenDocker), and otherwise every 5 minutes; every
+                // 30s when the event socket is not there (not an admin).
+                const askDocker = this._dockerStale || this.ticks % (this._live ? 60 : 6) === 0;
+                this._dockerStale = false;
                 const [m, d] = await Promise.all([
                     fetch('/api/v1/system/metrics').then(r => r.json()),
-                    this.ticks % 6 === 0 ? fetch('/api/v1/system/docker').then(r => r.json()) : this.docker,
+                    askDocker ? fetch('/api/v1/system/docker').then(r => r.json()) : this.docker,
                 ]);
                 this.metrics = m;
                 this.docker = d;
