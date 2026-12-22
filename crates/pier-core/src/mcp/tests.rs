@@ -586,7 +586,10 @@ async fn refresh_tokens_rotate_and_reuse_drops_the_connection() {
     assert_eq!(r.status, 200, "{}", r.text);
     let access = r.json()["access_token"].as_str().unwrap().to_string();
     let tools = p.tools(&access).await;
-    assert!(!tools.contains(&"pier_deploy".to_string()), "still read-only");
+    assert!(
+        !tools.contains(&"pier_deploy".to_string()),
+        "still read-only"
+    );
 
     // A client that lost the answer may repeat it shortly after.
     let r = p.refresh(&client, &first).await;

@@ -10,6 +10,12 @@ Update a running panel from **Settings → Updates**.
 ## [Unreleased]
 
 ### Added
+- Claude and other AI clients can connect to the panel itself, as a connector,
+  at `https://<platform domain>/mcp` (**Settings → AI assistants**). Off by
+  default; an administrator turns it on, and it needs a platform domain. Each
+  person signs in with their own Pier user, sees what the AI will be able to do,
+  can limit it to viewing, and can disconnect it. Their roles apply on every
+  call, and changes made by an AI are in the audit log as `mcp.action`.
 - MCP server (`mcp/`) to operate Pier from Claude and other AI clients. It uses
   the person's own API token, so their global and project roles apply.
 - **Auto-healing** (**Settings → Auto-healing**). On by default:

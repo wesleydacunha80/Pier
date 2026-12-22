@@ -158,7 +158,8 @@ fn resource_ok(resource: Option<&String>, base: &str) -> bool {
 }
 
 async fn resource_metadata(State(state): State<SharedState>) -> Result<Json<Value>, OAuthError> {
-    let base = base(&super::lock(&state)?)?;
+    let db = super::lock(&state)?;
+    let base = base(&db)?;
     Ok(Json(json!({
         "resource": format!("{base}/mcp"),
         "resource_name": "Pier",
@@ -169,7 +170,8 @@ async fn resource_metadata(State(state): State<SharedState>) -> Result<Json<Valu
 }
 
 async fn server_metadata(State(state): State<SharedState>) -> Result<Json<Value>, OAuthError> {
-    let base = base(&super::lock(&state)?)?;
+    let db = super::lock(&state)?;
+    let base = base(&db)?;
     Ok(Json(json!({
         "issuer": base,
         "authorization_endpoint": format!("{base}/oauth/authorize"),
@@ -188,11 +190,7 @@ async fn server_metadata(State(state): State<SharedState>) -> Result<Json<Value>
 // ── Client registration ─────────────────────────────────────────────
 
 fn is_loopback(url: &url::Url) -> bool {
-    url.scheme() == "http"
-        && matches!(
-            url.host_str(),
-            Some("localhost" | "127.0.0.1" | "[::1]")
-        )
+    url.scheme() == "http" && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
 }
 
 /// HTTPS, a server on the person's own machine, or the Cursor app.
@@ -267,11 +265,9 @@ async fn register(
         "DELETE FROM mcp_clients WHERE used = 0 AND created_at < ?1",
         [now - UNUSED_CLIENT_TTL],
     )?;
-    let unused: i64 = db.query_row(
-        "SELECT COUNT(*) FROM mcp_clients WHERE used = 0",
-        [],
-        |r| r.get(0),
-    )?;
+    let unused: i64 = db.query_row("SELECT COUNT(*) FROM mcp_clients WHERE used = 0", [], |r| {
+        r.get(0)
+    })?;
     if unused >= MAX_UNUSED_CLIENTS {
         return Err(OAuthError(
             StatusCode::TOO_MANY_REQUESTS,
@@ -406,8 +402,7 @@ pub async fn consent_page(
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        let Some((client, redirect_uri)) =
-            request.filter(|_| super::active_url(&db).is_some())
+        let Some((client, redirect_uri)) = request.filter(|_| super::active_url(&db).is_some())
         else {
             return Err(AppError::NotFound(te("mcp.err_request_expired")));
         };
@@ -583,10 +578,7 @@ fn pkce_ok(verifier: &str, challenge: &str) -> bool {
     computed.as_bytes().ct_eq(challenge.as_bytes()).into()
 }
 
-fn exchange_code(
-    db: &mut Connection,
-    form: &HashMap<String, String>,
-) -> Result<Value, OAuthError> {
+fn exchange_code(db: &mut Connection, form: &HashMap<String, String>) -> Result<Value, OAuthError> {
     let invalid = || OAuthError::bad("invalid_grant", "the code is invalid or has expired");
     let client_id = field(form, "client_id")?;
     let code = hash(field(form, "code")?);
@@ -709,10 +701,7 @@ fn refresh(db: &Connection, form: &HashMap<String, String>) -> Result<Value, OAu
 }
 
 /// The person behind an access token, and whether they granted reading only.
-pub(super) fn lookup(
-    db: &Connection,
-    token: &str,
-) -> rusqlite::Result<Option<(AuthUser, bool)>> {
+pub(super) fn lookup(db: &Connection, token: &str) -> rusqlite::Result<Option<(AuthUser, bool)>> {
     let now = now();
     let found = db
         .query_row(
@@ -828,10 +817,17 @@ mod unit {
     #[test]
     fn resource_must_be_this_server() {
         let base = "https://p.example";
-        for ok in ["https://p.example/mcp", "https://p.example/", "https://p.example/mcp/"] {
+        for ok in [
+            "https://p.example/mcp",
+            "https://p.example/",
+            "https://p.example/mcp/",
+        ] {
             assert!(resource_ok(Some(&ok.to_string()), base), "{ok}");
         }
         assert!(resource_ok(None, base));
-        assert!(!resource_ok(Some(&"https://p.example.evil/mcp".into()), base));
+        assert!(!resource_ok(
+            Some(&"https://p.example.evil/mcp".into()),
+            base
+        ));
     }
 }

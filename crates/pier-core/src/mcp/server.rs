@@ -87,7 +87,8 @@ impl Caller {
             .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
             .map_err(|_| "Parâmetro inválido".to_string())?;
         req.extensions_mut().insert(ConnectInfo(self.addr));
-        req.extensions_mut().insert(InternalCaller(self.user.clone()));
+        req.extensions_mut()
+            .insert(InternalCaller(self.user.clone()));
 
         // In a task of its own: a client that gives up must not stop an action
         // halfway through.

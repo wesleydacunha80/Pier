@@ -834,9 +834,7 @@ async fn list_containers(c: &Caller, a: &Args<'_>) -> Result<Value, String> {
             // Catalog services carry no pier.service.id label; match by name.
             match found["labels"]["pier.service.id"].as_str() {
                 Some(id) => a.opt("service_id") == Some(id),
-                None => {
-                    found["name"].is_string() && found["name"] == service["container_name"]
-                }
+                None => found["name"].is_string() && found["name"] == service["container_name"],
             }
         })
         .map(|found| without(found, "labels"))
