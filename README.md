@@ -131,6 +131,7 @@ Re-running the one-liner is always safe — it is the same update, done by hand.
 - 🌐 Reverse proxy via Traefik with automatic HTTPS
 - 🔒 Let's Encrypt SSL certificates (auto-provisioned)
 - 🔗 Custom domains with auto-generated service URLs
+- 🩹 Auto-healing: restarts crashed services, cleans a full disk, retries expiring certificates and puts idle services to sleep
 
 **Infrastructure**
 - 🖥 Multi-server management with remote agents

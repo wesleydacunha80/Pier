@@ -1211,6 +1211,10 @@ fn finish_deployment(
         }
     }
 
+    if status == "success" {
+        crate::healing::sleep::mark_awake(state, service_id);
+    }
+
     // Fire alert on deployment failure or success
     if status == "failed" || status == "success" {
         let s = state.clone();

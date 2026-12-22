@@ -663,6 +663,21 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  sleeping_hint: "Stopped for lack of use. The next visit starts it."
+  auto_sleep: "Sleep when idle"
+  auto_sleep_desc: "Stops the container after this long without traffic; the next visit starts it and waits for it. Bots and uptime monitors wake it, and a form sent while it sleeps has to be sent again. Not for apps that work in the background."
+  auto_sleep_off: "Off"
+  auto_sleep_saved: "Saved"
+  auto_sleep_blocked_remote: "Not available: the service runs on another server."
+  auto_sleep_blocked_database: "Not available for databases."
+  auto_sleep_blocked_cluster: "Not available for clusters."
+  auto_sleep_blocked_scaled: "Not available while the service has several replicas."
+  auto_sleep_blocked_multi_container: "Not available for services with several containers."
+  auto_sleep_blocked_no_domain: "Needs an active domain: only a visit can wake the service."
+  auto_sleep_blocked_public_port: "Not available with a public port: a connection to it could not wake the service."
+  auto_sleep_blocked_dependency: "Not available: another service depends on this one."
+  auto_sleep_blocked_scheduled: "Not available: a schedule uses this service."
+  auto_sleep_blocked_migrating: "Not available while the service is being moved."
   page_title: Resource
   rename_hint: Double-click to rename
   save: Save
@@ -1564,6 +1579,31 @@ proxy_settings:
   acme_email_note: Email for Let's Encrypt certificate notifications
   wildcard_domain_label: Wildcard Domain
   wildcard_domain_note: Optional wildcard domain for auto-generated subdomains
+  challenge_label: "Certificate validation"
+  challenge_http: "HTTP (port 80)"
+  challenge_dns: "DNS record"
+  challenge_http_note: "Let's Encrypt connects to this server on port 80, which must be reachable from the internet."
+  challenge_dns_note: "Traefik proves the domain with a DNS record, through the API of the DNS provider. The server does not have to be reachable from the internet."
+  dns_provider_label: "DNS provider"
+  dns_provider_note: "Code of the provider. Codes and variables:"
+  dns_env_label: "Provider credentials"
+  dns_env_name: "Variable name"
+  dns_env_value: "Value"
+  dns_env_add: "Add variable"
+  dns_env_remove: "Remove"
+  dns_env_note: "Stored encrypted and never shown again. Leave a saved value empty to keep it. Use a token that can only edit the DNS of these domains."
+  dns_resolvers_label: "DNS servers for the check"
+  dns_resolvers_note: "Optional, separated by commas. Useful when the local network answers these domains with its own DNS."
+  dns_delay_label: "Wait before checking the record (seconds)"
+  dns_skip_checks_label: "Do not check the record, only wait"
+  dns_remote_label: "Also use it on remote servers"
+  dns_remote_note: "The credentials are then stored on those servers too. Each one changes the next time one of its domains is added or edited."
+  http_port_label: "HTTP port"
+  https_port_label: "HTTPS port"
+  ports_note: "Ports of this server that Traefik uses, 80 and 443 by default. Use the same numbers visitors type in the address. Remote servers keep 80 and 443."
+  ports_http_warning: "Validation over HTTP only works if port 80 on the internet leads to this port."
+  applying: "Applying the settings, the sites are offline for a moment…"
+  settings_error: "The last change was undone because Traefik did not start with it:"
   dashboard_label: Traefik Dashboard
   dashboard_note: Expose Traefik dashboard on port 8080
   save_settings: Save Settings
@@ -1740,6 +1780,37 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_auto_healing: "Auto-healing"
+  healing_title: "Auto-healing"
+  healing_desc: "Problems Pier fixes on its own."
+  healing_crash: "Restart crashed services"
+  healing_crash_desc: "Docker restarts a container that simply crashes. Pier takes over when it stays in a restart loop, never started or is gone: up to 5 attempts, then one alert. A container you stopped is left alone."
+  healing_unhealthy: "Also restart containers whose health check fails (never databases)"
+  healing_disk: "Clean the disk when it fills up"
+  healing_disk_desc: "Removes dangling images and old build cache, at most every 6 hours. Containers and volumes are never removed."
+  healing_disk_threshold: "Clean from this usage"
+  healing_disk_orphans: "Also remove tagged images that nothing uses"
+  healing_run_disk: "Clean now"
+  healing_ssl: "Retry expiring certificates"
+  healing_ssl_desc: "Traefik renews certificates 30 days ahead. If one is still not renewed, Pier restarts Traefik so it tries again: once a day between 3 and 5 am, up to 3 times. Sites are down for a few seconds."
+  healing_ssl_days: "Retry with fewer days left than"
+  healing_days: "days"
+  healing_run_ssl: "Retry now"
+  healing_confirm_ssl: "If a certificate is about to expire, Traefik restarts and all sites are down for a few seconds. Continue?"
+  healing_sleep: "Put idle services to sleep"
+  healing_sleep_desc: "Chosen for each service on its page, under Advanced. The services sleeping now:"
+  healing_problems: "Services in trouble"
+  healing_gave_up: "gave up"
+  healing_attempts: "%{count} attempt(s)"
+  healing_events: "Recent activity"
+  healing_no_events: "Nothing yet."
+  healing_running: "Working…"
+  healing_nothing: "Nothing to do."
+  healing_kind_crash: "Restart"
+  healing_kind_disk: "Disk"
+  healing_kind_ssl: "Certificates"
+  healing_kind_sleep: "Sleep"
+  healing_kind_wake: "Wake"
   page_title: Settings
   heading: Settings
   subheading: Application configuration
@@ -2483,7 +2554,38 @@ support_modal:
 # API error messages (AppError). Framework-level errors are resolved in
 # error.rs; per-handler messages are wrapped with `i18n::te(..)` at the call
 # site. Interpolated values use `%{name}` placeholders filled by `te_args`.
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "Starting…"
+  starting: "This site was resting and is starting. The page reloads by itself."
+  failed: "This site could not be started. Please try again in a minute."
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "restarting in a loop"
+  problem_exited: "stopped"
+  problem_missing: "without its container"
+  problem_unhealthy: "failing its health check"
+  crash_restarted: "It was %{problem}. Restarted (attempt %{attempt})."
+  crash_failed: "It was %{problem}. Attempt %{attempt} failed: %{error}"
+  crash_gave_up: "Still %{problem} after %{attempts} attempts. Pier will not try again until it recovers or you change it."
+  disk_cleaned: "Disk usage went from %{before} to %{after}. Freed %{freed}."
+  disk_failed: "Disk usage went from %{before} to %{after}, with errors: %{error}"
+  ssl_retried: "Restarted Traefik to renew: %{domains}"
+  ssl_failed: "Could not restart Traefik to renew %{domains}: %{error}"
+  ssl_gave_up: "Still not renewed after the last attempt: %{domains}"
+  sleep_done: "No traffic. The container was stopped."
+  sleep_refused_port: "Not put to sleep: it has a port open to other machines or uses the server's network, and a connection there could not wake it."
+  sleep_refused_traefik: "Not put to sleep: Traefik cannot reach Pier, so a visit could not wake it."
+  wake_done: "Started in %{seconds} s."
+  wake_failed: "Could not be started: %{error}"
+  wake_silent: "Started, but nothing answers on port %{port}."
+
 errors:
+  healing:
+    invalid_disk_threshold: "The disk usage must be between 50 and 98 percent"
+    invalid_ssl_days: "The days must be between 3 and 25"
+    invalid_minutes: "Unsupported idle time"
   unauthorized: Unauthorized
   docker: Docker error
   database: Database error
@@ -2527,6 +2629,8 @@ errors:
     github_app_requires_https: GitHub App requires HTTPS URL
     resource_not_found: Resource %{id} not found
     service_has_databases: Service has %{count} database(s). Delete them first.
+    service_is_deploying: "The service is being deployed. Wait for the deployment to finish, or cancel it, and delete the service then."
+    containers_not_removed: "The service was not deleted: some of its containers could not be removed (%{reason}). Try again."
     no_compose_content: No compose content found
     not_a_cluster: Resource is not a cluster
     catalog_no_cluster_support: Catalog not found or no cluster support
@@ -2979,6 +3083,7 @@ status_words:
 # Short labels for raw state and category values shown as badges
 # (stateLabel() in base.html; keys listed in i18n::STATE_LABELS).
 state_labels:
+  sleeping: "sleeping"
   running: "running"
   stopped: "stopped"
   exited: "exited"
@@ -3012,6 +3117,11 @@ state_labels:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} was down and Pier is restarting it"
+  healing_gave_up: "%{service} is still down after %{attempts} attempts; Pier stopped trying"
+  healing_wake_failed: "%{service} was asleep and could not be started"
+  healing_disk_still_full: "The disk is still %{percent} full after a cleanup"
+  healing_ssl_gave_up: "Certificates still not renewed after 3 attempts: %{domains}"
   resolved: "Resolved"
   severity_info: "info"
   severity_warning: "warning"

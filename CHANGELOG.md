@@ -12,6 +12,55 @@ Update a running panel from **Settings → Updates**.
 ### Added
 - MCP server (`mcp/`) to operate Pier from Claude and other AI clients. It uses
   the person's own API token, so their global and project roles apply.
+- **Auto-healing** (**Settings → Auto-healing**). On by default:
+  - Services stuck in a restart loop, never started or without their container
+    are brought back: up to 5 attempts, then one alert. Containers stopped by
+    hand are left alone. Restarting containers whose health check fails is
+    optional.
+  - The disk is cleaned when it is 85 % full, at most every 6 hours.
+  - Traefik is restarted at night to retry certificates with less than 14 days
+    left, up to 3 times.
+- **Sleep when idle**, off by default, for each service (service page, Advanced,
+  or `auto_sleep_minutes` in `PUT /resources/{id}/settings`). The container
+  stops after the chosen time without traffic and the next visit starts it,
+  showing a waiting page meanwhile. Only for services with one container, a
+  domain and no public port; not for databases.
+- The built-in alerts "container down" and "container restarts" are now sent;
+  nothing triggered them before.
+
+### Fixed
+- A domain shown as "expiring" or "expired" stayed that way after its
+  certificate was renewed, and the expiry of most certificates was not read.
+- Starting or restarting a service with an image from a private registry sends
+  the registry credentials of its project.
+
+## [1.9.103] - 2026-12-22
+
+### Added
+- **Certificates through a DNS record** (ACME DNS-01), in Settings → Proxy. The
+  server no longer has to be reachable from the internet, so sites on a local
+  network can have HTTPS too. Any DNS provider of
+  [lego](https://go-acme.github.io/lego/dns/) works; its credentials are stored
+  encrypted and passed to the Traefik container as environment variables. HTTP
+  on port 80 stays the default. Remote servers use it only when that is turned
+  on, and then keep a copy of the credentials.
+- **HTTP and HTTPS ports of the proxy** can be changed on the server the panel
+  runs on. Redirects and links in the panel follow the HTTPS port. Links to
+  sites on remote servers get that port too, although those stay on 443.
+- When Traefik does not start with new proxy settings, the previous ones come
+  back and the reason is shown on the page.
+
+### Changed
+- Changing the proxy settings while the proxy is turned off no longer starts it.
+
+### Fixed
+- Deleting a service removes every container it has: all replicas, including
+  those on other servers, the temporary one of a redeploy without downtime and
+  leftovers of a failed deploy. When one cannot be removed the service is kept
+  and the panel says which, instead of leaving it running unseen.
+- A service can no longer be deleted in the middle of a deploy, which could
+  bring its containers back.
+- Backups chosen for deletion are only deleted once the containers are gone.
 
 ## [1.9.102] - 2026-12-22
 

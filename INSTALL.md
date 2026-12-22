@@ -224,6 +224,8 @@ Credentials are stored in Pier's database (encrypted), per-project or global. Th
 | 8443 | Pier dashboard |
 | 10000+ | Auto-allocated container ports |
 
+The two Traefik ports can be changed in *Settings → Proxy*. Port 80 has to be reachable from the internet only while certificates are validated over HTTP; with validation through a DNS record it does not.
+
 ---
 
 ## Updating Pier

@@ -1529,6 +1529,31 @@ proxy_settings:
   acme_email_note: Let's Encryptの証明書に関する通知を受け取るメールアドレス
   wildcard_domain_label: ワイルドカードドメイン
   wildcard_domain_note: 自動生成されるサブドメイン用のワイルドカードドメイン（任意）
+  challenge_label: "証明書の検証方法"
+  challenge_http: "HTTP(ポート 80)"
+  challenge_dns: "DNS レコード"
+  challenge_http_note: "Let's Encrypt がポート 80 でこのサーバーに接続します。インターネットから到達できる必要があります。"
+  challenge_dns_note: "Traefik が DNS プロバイダーの API で DNS レコードを作成し、ドメインを証明します。サーバーをインターネットに公開する必要はありません。"
+  dns_provider_label: "DNS プロバイダー"
+  dns_provider_note: "プロバイダーのコード。コードと変数の一覧:"
+  dns_env_label: "プロバイダーの認証情報"
+  dns_env_name: "変数名"
+  dns_env_value: "値"
+  dns_env_add: "変数を追加"
+  dns_env_remove: "削除"
+  dns_env_note: "暗号化して保存され、再表示されません。保存済みの値を維持するには空のままにします。対象ドメインの DNS だけを編集できるトークンを使ってください。"
+  dns_resolvers_label: "確認に使う DNS サーバー"
+  dns_resolvers_note: "任意、カンマ区切り。ローカルネットワークが独自の DNS でこれらのドメインに応答する場合に便利です。"
+  dns_delay_label: "レコード確認までの待ち時間(秒)"
+  dns_skip_checks_label: "レコードを確認せず、待つだけにする"
+  dns_remote_label: "リモートサーバーでも使用する"
+  dns_remote_note: "認証情報はそれらのサーバーにも保存されます。各サーバーは、次にドメインが追加または編集されたときに切り替わります。"
+  http_port_label: "HTTP ポート"
+  https_port_label: "HTTPS ポート"
+  ports_note: "Traefik が使うこのサーバーのポート。既定は 80 と 443。訪問者がアドレスに入力する番号と同じにしてください。リモートサーバーは 80 と 443 のままです。"
+  ports_http_warning: "HTTP での検証は、インターネット側のポート 80 がこのポートにつながる場合にのみ機能します。"
+  applying: "設定を適用しています。サイトは少しの間オフラインになります…"
+  settings_error: "Traefik が起動しなかったため、直前の変更を元に戻しました:"
   dashboard_label: Traefikダッシュボード
   dashboard_note: Traefikダッシュボードをポート8080で公開
   save_settings: 設定を保存
@@ -2498,6 +2523,8 @@ errors:
     github_app_requires_https: GitHub AppにはHTTPSのURLが必要です
     resource_not_found: リソース%{id}が見つかりません
     service_has_databases: このサービスには%{count}個のデータベースがあります。先に削除してください。
+    service_is_deploying: "サービスはデプロイ中です。デプロイの完了を待つか、キャンセルしてから削除してください。"
+    containers_not_removed: "サービスは削除されませんでした。一部のコンテナを削除できませんでした（%{reason}）。もう一度お試しください。"
     no_compose_content: Composeの内容が見つかりません
     not_a_cluster: このリソースはクラスターではありません
     catalog_no_cluster_support: カタログが見つからないか、クラスターに対応していません
@@ -2929,6 +2956,7 @@ status_words:
   timeout: "タイムアウト"
   unreachable: "到達不能"
 state_labels:
+  sleeping: "スリープ中"
   running: "実行中"
   stopped: "停止"
   exited: "終了"

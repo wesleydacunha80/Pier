@@ -13,6 +13,7 @@ mod error;
 mod export;
 mod federation;
 mod git;
+mod healing;
 mod i18n;
 mod network;
 mod proxy;
@@ -240,6 +241,10 @@ async fn main() -> Result<()> {
     // in the codebase moves such a row, so without this a crash or upgrade
     // mid-deploy pins the service until someone deletes it.
     docker::deploy_reconcile::run_on_boot(state.clone());
+
+    // Restart crashed services, clean a full disk, retry late certificates and
+    // put idle services to sleep.
+    healing::start(state.clone());
 
     // Unified cron scheduler. Owns the `task`, `backup`, and `cleanup`
     // action types — the per-feature loops that used to live here and
@@ -496,7 +501,6 @@ async fn main() -> Result<()> {
             };
             // Unset on a fresh install, where the proxy is meant to come up.
             let proxy_enabled = setting("proxy.enabled") != "false";
-            let proxy_dashboard = setting("proxy.dashboard") == "true";
             let proxy_platform_domain = setting("proxy.platform_domain");
             let proxy_traefik_version = api::proxy::read_traefik_version(&proxy_state)
                 .unwrap_or_else(|_| proxy::DEFAULT_TRAEFIK_VERSION.to_string());
@@ -504,12 +508,12 @@ async fn main() -> Result<()> {
             // Resolve ACME email at auto-start time (not at process start) so a
             // `/setup` that completes after Pier boots still gives Let's Encrypt
             // a valid contact instead of the hardcoded `admin@pier.local`.
-            let acme_email = proxy_state
+            let proxy_options = proxy_state
                 .db
                 .lock()
                 .ok()
-                .map(|db| proxy::read_acme_email(&db))
-                .unwrap_or_else(|| "admin@pier.local".to_string());
+                .map(|db| proxy::options::ProxyOptions::load(&db))
+                .unwrap_or_else(|| proxy::options::ProxyOptions::new("admin@pier.local", false));
 
             // Deploy Traefik FIRST so the new (port-less) static config takes
             // over: this releases host TCP ports (e.g. :5432) that the old
@@ -535,8 +539,7 @@ async fn main() -> Result<()> {
                 proxy::deploy_traefik(
                     &proxy_state.docker,
                     &proxy_data_dir,
-                    &acme_email,
-                    proxy_dashboard,
+                    &proxy_options,
                     &proxy_traefik_version,
                     acme_keep,
                     false,
@@ -758,6 +761,11 @@ async fn main() -> Result<()> {
         // Method, matched route, status and latency of every request (see
         // `request_log` for why the raw path is never logged).
         .layer(axum::middleware::from_fn(request_log::log_requests))
+        // Requests for sleeping services end here; none reaches the panel.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            healing::wake::layer,
+        ))
         // Resolve the request locale (Accept-Language → compiled-in locales) and
         // bind it to a task-local for every downstream handler. Outermost layer
         // so the binding is live before auth middleware and page rendering run.

@@ -1618,6 +1618,31 @@ proxy_settings:
   acme_email_note: Email для уведомлений Let's Encrypt о сертификатах
   wildcard_domain_label: Wildcard-домен
   wildcard_domain_note: Необязательный wildcard-домен для автоматически создаваемых поддоменов
+  challenge_label: "Проверка для сертификата"
+  challenge_http: "HTTP (порт 80)"
+  challenge_dns: "DNS-запись"
+  challenge_http_note: "Let's Encrypt подключается к этому серверу по порту 80, который должен быть доступен из интернета."
+  challenge_dns_note: "Traefik подтверждает домен DNS-записью через API DNS-провайдера. Сервер не обязан быть доступен из интернета."
+  dns_provider_label: "DNS-провайдер"
+  dns_provider_note: "Код провайдера. Коды и переменные:"
+  dns_env_label: "Учётные данные провайдера"
+  dns_env_name: "Имя переменной"
+  dns_env_value: "Значение"
+  dns_env_add: "Добавить переменную"
+  dns_env_remove: "Удалить"
+  dns_env_note: "Хранятся в зашифрованном виде и больше не показываются. Оставьте сохранённое значение пустым, чтобы не менять его. Используйте токен, который может изменять только DNS этих доменов."
+  dns_resolvers_label: "DNS-серверы для проверки"
+  dns_resolvers_note: "Необязательно, через запятую. Полезно, если локальная сеть отвечает за эти домены своим DNS."
+  dns_delay_label: "Ожидание перед проверкой записи (секунды)"
+  dns_skip_checks_label: "Не проверять запись, только ждать"
+  dns_remote_label: "Использовать и на удалённых серверах"
+  dns_remote_note: "Тогда учётные данные хранятся и на этих серверах. Каждый перейдёт на DNS, когда один из его доменов будет добавлен или изменён."
+  http_port_label: "Порт HTTP"
+  https_port_label: "Порт HTTPS"
+  ports_note: "Порты этого сервера для Traefik, по умолчанию 80 и 443. Укажите те же номера, что посетители вводят в адресе. Удалённые серверы сохраняют 80 и 443."
+  ports_http_warning: "Проверка по HTTP работает, только если порт 80 в интернете ведёт на этот порт."
+  applying: "Настройки применяются, сайты ненадолго недоступны…"
+  settings_error: "Последнее изменение отменено, потому что Traefik с ним не запустился:"
   dashboard_label: Дашборд Traefik
   dashboard_note: Открыть дашборд Traefik на порту 8080
   save_settings: Сохранить настройки
@@ -2608,6 +2633,8 @@ errors:
     github_app_requires_https: Для GitHub App нужен URL с HTTPS
     resource_not_found: Ресурс %{id} не найден
     service_has_databases: "Баз данных в сервисе: %{count}. Сначала удалите их."
+    service_is_deploying: "Сервис разворачивается. Дождитесь окончания развёртывания или отмените его, затем удалите сервис."
+    containers_not_removed: "Сервис не удалён: не удалось удалить все его контейнеры (%{reason}). Повторите попытку."
     no_compose_content: Содержимое Compose не найдено
     not_a_cluster: Ресурс не является кластером
     catalog_no_cluster_support: Шаблон каталога не найден или не поддерживает кластер
@@ -3039,6 +3066,7 @@ status_words:
   timeout: "превышено время"
   unreachable: "недоступно"
 state_labels:
+  sleeping: "спит"
   running: "работает"
   stopped: "остановлен"
   exited: "завершён"

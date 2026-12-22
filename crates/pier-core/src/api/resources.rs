@@ -2837,6 +2837,10 @@ pub(crate) async fn live_container_problems(state: &SharedState) -> HashMap<Stri
                 }
             }
         }
+        // Stopped by auto-sleep: nothing is wrong with these.
+        for id in crate::healing::sleep::asleep_ids(&db) {
+            problems.insert(id, "sleeping");
+        }
     }
     problems
 }
@@ -3059,6 +3063,10 @@ pub async fn get(
                     "force_https": row.get::<_, Option<bool>>(17)?.unwrap_or(true),
                     "inject_init": row.get::<_, Option<bool>>(18)?.unwrap_or(true),
                     "zero_downtime": crate::deploy::start_first::is_enabled(&db, &id),
+                    "auto_sleep_minutes": crate::healing::sleep::minutes(&db, &id),
+                    "auto_sleep_blocked": crate::healing::sleep::facts(&db, &id)
+                        .ok()
+                        .and_then(|f| crate::healing::sleep::blocked(&f)),
                     "stored_container_name": row.get::<_, Option<String>>(19)?,
                     "env_dirty": row.get::<_, i64>(20)? == 1,
                     // The page decides whether a service can be deployed at all
@@ -3311,7 +3319,53 @@ async fn agent_teardown(
         .await;
 }
 
+/// Whether a deploy of the service is running. Same two hours as the updates
+/// page: an older row is stuck, and must not keep the service forever.
+fn is_deploying(db: &rusqlite::Connection, service_id: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT COUNT(*) FROM services
+         WHERE id = ?1 AND status = 'deploying' AND updated_at > datetime('now', '-2 hours')",
+        [service_id],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+}
+
+/// Servers other than the service's own where its load balancer put replicas.
+fn replica_servers(db: &rusqlite::Connection, service_id: &str) -> Vec<String> {
+    let Ok(mut stmt) = db.prepare(
+        "SELECT DISTINCT server_id FROM service_replicas
+         WHERE service_id = ?1 AND COALESCE(server_id, '') <> ''",
+    ) else {
+        return Vec::new();
+    };
+    stmt.query_map([service_id], |row| row.get::<_, String>(0))
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+}
+
+/// Remove every container of the service from this server, or say which ones
+/// are still there. The caller keeps the service then: a container without one
+/// would run on with nothing in the panel to stop it.
+pub(crate) async fn remove_service_containers(
+    state: &SharedState,
+    service_id: &str,
+) -> AppResult<()> {
+    docker::service_containers::remove_all(&state.docker, service_id)
+        .await
+        .map_err(|e| {
+            tracing::error!("Service {service_id} not deleted, containers left: {e}");
+            AppError::OperationFailed(crate::i18n::te_args(
+                "errors.resources.containers_not_removed",
+                &[("reason", &e.to_string())],
+            ))
+        })
+}
+
 /// DELETE /api/v1/resources/{id} — stop and remove a resource.
+///
+/// Every container of the service goes with it, replicas included. When one
+/// cannot be removed the service stays, so the deletion can be tried again.
 ///
 /// Refuses to proceed if the service still owns user-created databases
 /// (tracked in `database_credentials`); the user must drop those through the
@@ -3327,6 +3381,7 @@ pub async fn remove(
     Json(body): Json<DeleteRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Admin)?;
+    let _guard = crate::healing::guard::lock(&id).await;
     let name = {
         let db = state
             .db
@@ -3376,6 +3431,13 @@ pub async fn remove(
 
         security::verify_delete_password(&db, &user.id, body.password.as_deref())?;
 
+        // The deploy would bring the containers back after they are removed.
+        if is_deploying(&db, &id)? {
+            return Err(AppError::Conflict(crate::i18n::te(
+                "errors.resources.service_is_deploying",
+            )));
+        }
+
         if delete_backups {
             let mut stmt =
                 db.prepare("SELECT s3_storage_id, s3_key FROM backups WHERE service_id = ?1")?;
@@ -3390,13 +3452,6 @@ pub async fn remove(
             Vec::new()
         }
     };
-
-    if delete_backups && !backup_blobs.is_empty() {
-        // Best-effort: log failures and keep going. The SQL CASCADE below
-        // will still drop the rows; we'd rather end up with a few orphan
-        // blobs than half a deletion.
-        purge_backup_blobs(&state, &backup_blobs).await;
-    }
 
     tracing::info!(
         "Deleting resource '{name}' (id={id}, stack={stack_name}, delete_volumes={delete_volumes}, delete_backups={delete_backups})"
@@ -3447,6 +3502,7 @@ pub async fn remove(
                     .unwrap_or_else(|| "local".to_string()),
             );
         }
+        set.extend(replica_servers(&db, &id));
         set.into_iter().collect()
     };
 
@@ -3481,6 +3537,10 @@ pub async fn remove(
             Some(c) => agent_teardown(&c, &stack_name, &id, delete_volumes).await,
             None => {
                 had_local = true;
+                // Before `down`, which only knows the containers in the
+                // current compose file and cannot remove a volume or network
+                // that another one still uses.
+                remove_service_containers(&state, &id).await?;
                 let result = if delete_volumes {
                     docker::compose::down_stack_with_volumes(&stack_name, &state.config).await
                 } else {
@@ -3492,6 +3552,15 @@ pub async fn remove(
                 }
             }
         }
+    }
+
+    // Only now: a deletion that failed above keeps the service, and with it its
+    // backups.
+    if delete_backups && !backup_blobs.is_empty() {
+        // Best-effort: log failures and keep going. The SQL CASCADE below
+        // will still drop the rows; we'd rather end up with a few orphan
+        // blobs than half a deletion.
+        purge_backup_blobs(&state, &backup_blobs).await;
     }
 
     // Remove the local stack directory if a local node existed (agents drop
@@ -3538,6 +3607,7 @@ pub async fn remove(
 
     db.execute("DELETE FROM services WHERE id = ?1", [&id])?;
     let _ = crate::deploy::start_first::set_enabled(&db, &id, false);
+    crate::healing::forget_service(&db, &id);
 
     tracing::info!("Resource '{name}' ({id}) fully removed");
     Ok(Json(serde_json::json!({"ok": true})))
@@ -3550,6 +3620,7 @@ pub async fn stop(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let _guard = crate::healing::guard::lock_briefly(&id).await;
     let name = {
         let db = state
             .db
@@ -3569,6 +3640,10 @@ pub async fn stop(
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
     crate::deploy::start_first::discard(&id, &stack_name).await;
     let result = docker::compose::down_stack(&stack_name, &state.config).await;
+    if result.is_ok() {
+        // Stopped on purpose: visitors must not wake it.
+        crate::healing::sleep::mark_awake(&state, &id);
+    }
 
     let db = state
         .db
@@ -3595,6 +3670,27 @@ pub async fn stop(
     Ok(Json(serde_json::json!({"ok": true, "status": "stopped"})))
 }
 
+/// Bring a service's stack up from its compose file, with the registry
+/// credentials of its project.
+pub(crate) async fn start_stack(
+    state: &SharedState,
+    id: &str,
+    name: &str,
+    yaml: &str,
+) -> anyhow::Result<String> {
+    let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    // Services scaled before their replicas were stored with them.
+    let restored = crate::deploy::catalog_scale::restore_replicas(state, id, name, yaml);
+    let auth = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| docker::auth::auth_map_for_service(&db, id).ok())
+        .filter(|auth| !auth.is_empty());
+    let yaml = restored.as_deref().unwrap_or(yaml);
+    docker::deploy_service_stack(state, id, &stack_name, yaml, auth).await
+}
+
 /// POST /api/v1/resources/{id}/start
 pub async fn start(
     State(state): State<SharedState>,
@@ -3602,6 +3698,7 @@ pub async fn start(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let _guard = crate::healing::guard::lock(&id).await;
     let (name, yaml) = {
         let db = state
             .db
@@ -3623,13 +3720,12 @@ pub async fn start(
     let yaml = yaml.ok_or_else(|| {
         AppError::BadRequest(crate::i18n::te("errors.resources.no_compose_content"))
     })?;
-    let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
-    // Services scaled before their replicas were stored with them.
-    let yaml =
-        crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml).unwrap_or(yaml);
 
-    let result = docker::deploy_service_stack(&state, &id, &stack_name, &yaml, None).await;
+    let result = start_stack(&state, &id, &name, &yaml).await;
 
+    if result.is_ok() {
+        crate::healing::sleep::mark_awake(&state, &id);
+    }
     let status = if result.is_ok() { "running" } else { "failed" };
     let db = state
         .db
@@ -3667,6 +3763,7 @@ pub async fn restart(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let _guard = crate::healing::guard::lock(&id).await;
     let (name, yaml) = {
         let db = state
             .db
@@ -3689,13 +3786,12 @@ pub async fn restart(
         AppError::BadRequest(crate::i18n::te("errors.resources.no_compose_content"))
     })?;
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
-    // Services scaled before their replicas were stored with them.
-    let yaml =
-        crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml).unwrap_or(yaml);
-
     let _ = docker::compose::down_stack(&stack_name, &state.config).await;
-    let result = docker::deploy_service_stack(&state, &id, &stack_name, &yaml, None).await;
+    let result = start_stack(&state, &id, &name, &yaml).await;
 
+    if result.is_ok() {
+        crate::healing::sleep::mark_awake(&state, &id);
+    }
     let status = if result.is_ok() { "running" } else { "failed" };
     let db = state
         .db
@@ -3852,6 +3948,7 @@ async fn redeploy_catalog_stack(
     yaml: String,
     no_cache: bool,
 ) {
+    let _guard = crate::healing::guard::lock(&id).await;
     // Registry auth scoped to this service's project.
     let auth_map = state
         .db
@@ -3892,6 +3989,11 @@ async fn redeploy_catalog_stack(
         }
     };
 
+    // Stop does not wait for a long redeploy; what it asked for still holds.
+    if crate::healing::undo_if_stopped(&state, &id, &stack_name).await {
+        return;
+    }
+
     let status = if result.is_ok() { "running" } else { "failed" };
     let log_output = match &result {
         Ok(o) => o.clone(),
@@ -3924,6 +4026,7 @@ async fn redeploy_catalog_stack(
         // never did, so a stack redeployed from before the compose-level
         // injection stayed on whatever networks it came up with.
         crate::proxy::reconcile_service_networks(&state, &id).await;
+        crate::healing::sleep::mark_awake(&state, &id);
         // Rebuild the domain routes from the domains table, as the git
         // pipeline does after every deploy, so a route left pointing at a
         // stale port (the AmneziaWG VPN port) is corrected by a redeploy.
@@ -5536,6 +5639,7 @@ pub async fn set_port_public(
     Json(body): Json<SetPortPublicRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let _guard = crate::healing::guard::lock(&id).await;
     let ui_public_port = body.public_port.unwrap_or(0) as u16;
 
     // Reconcile DB <-> Docker reality SYNCHRONOUSLY before we read the port
@@ -5967,6 +6071,7 @@ pub async fn set_port_protocol(
     Json(body): Json<SetPortProtocolRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let _guard = crate::healing::guard::lock(&id).await;
     let protocol = body.protocol.trim().to_ascii_lowercase();
     if !matches!(protocol.as_str(), "tcp" | "udp" | "both") {
         return Err(AppError::BadRequest(crate::i18n::te(
@@ -6522,6 +6627,9 @@ pub struct UpdateSettingsRequest {
     pub inject_init: Option<bool>,
     /// Redeploy without downtime (see `deploy::start_first`). Off by default.
     pub zero_downtime: Option<bool>,
+    /// Minutes without traffic after which the service sleeps, 0 for never
+    /// (see `healing::sleep`). Off by default.
+    pub auto_sleep_minutes: Option<u32>,
 }
 
 /// PUT /api/v1/resources/{id}/settings — update advanced settings.
@@ -6532,10 +6640,48 @@ pub async fn update_settings(
     Json(body): Json<UpdateSettingsRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
-    let db = state
-        .db
-        .lock()
-        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    // Its own scope: the guard must be gone before a service is woken below.
+    let wake = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        apply_settings(&db, &id, &body)?
+    };
+    if wake {
+        crate::healing::wake::begin(&state, &id);
+    }
+
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
+/// Store the settings present in `body`. Returns whether the service sleeps and
+/// no longer may.
+fn apply_settings(
+    db: &rusqlite::Connection,
+    id: &str,
+    body: &UpdateSettingsRequest,
+) -> AppResult<bool> {
+    // Checked first, so a refused value changes nothing.
+    if let Some(minutes) = body.auto_sleep_minutes.filter(|m| *m != 0) {
+        if !crate::healing::sleep::MINUTES.contains(&minutes) {
+            return Err(AppError::BadRequest(crate::i18n::te(
+                "errors.healing.invalid_minutes",
+            )));
+        }
+        let facts = crate::healing::sleep::facts(db, id).map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => AppError::NotFound(crate::i18n::te_args(
+                "errors.resources.resource_not_found",
+                &[("id", id)],
+            )),
+            e => e.into(),
+        })?;
+        if let Some(reason) = crate::healing::sleep::blocked(&facts) {
+            return Err(AppError::BadRequest(crate::i18n::te(&format!(
+                "resources_detail.auto_sleep_blocked_{reason}"
+            ))));
+        }
+    }
 
     if let Some(auto_deploy) = body.auto_deploy {
         db.execute(
@@ -6556,10 +6702,14 @@ pub async fn update_settings(
         )?;
     }
     if let Some(zero_downtime) = body.zero_downtime {
-        crate::deploy::start_first::set_enabled(&db, &id, zero_downtime)?;
+        crate::deploy::start_first::set_enabled(db, id, zero_downtime)?;
+    }
+    if let Some(minutes) = body.auto_sleep_minutes {
+        crate::healing::sleep::set_minutes(db, id, minutes)?;
+        return Ok(minutes == 0 && crate::healing::sleep::asleep(db, id).is_some());
     }
 
-    Ok(Json(serde_json::json!({"ok": true})))
+    Ok(false)
 }
 
 #[derive(Deserialize)]
@@ -6575,6 +6725,7 @@ pub async fn rename(
     Json(body): Json<RenameRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let _guard = crate::healing::guard::lock(&id).await;
     let new_name = body.name.trim().to_lowercase().replace(' ', "-");
 
     if new_name.is_empty()
@@ -6687,6 +6838,60 @@ pub async fn rename(
 
 #[cfg(test)]
 mod tests {
+
+    // ─── deleting a service ──────────────────────────────────────────────
+
+    fn services_db() -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::schema::run_migrations(&db).unwrap();
+        db.execute(
+            "INSERT INTO services (id, name, service_type) VALUES ('svc', 'api', 'compose')",
+            [],
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn only_a_recent_deploy_blocks_the_deletion() {
+        let db = services_db();
+        assert!(!super::is_deploying(&db, "svc").unwrap());
+
+        db.execute(
+            "UPDATE services SET status = 'deploying', updated_at = datetime('now')",
+            [],
+        )
+        .unwrap();
+        assert!(super::is_deploying(&db, "svc").unwrap());
+        assert!(!super::is_deploying(&db, "other").unwrap());
+
+        db.execute(
+            "UPDATE services SET updated_at = datetime('now', '-3 hours')",
+            [],
+        )
+        .unwrap();
+        assert!(!super::is_deploying(&db, "svc").unwrap());
+    }
+
+    #[test]
+    fn replica_servers_lists_each_server_once() {
+        let db = services_db();
+        db.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        for (id, server, idx) in [
+            ("r1", Some("arm"), 1),
+            ("r2", Some("arm"), 2),
+            ("r3", None, 3),
+        ] {
+            db.execute(
+                "INSERT INTO service_replicas (id, service_id, server_id, replica_idx, host_port)
+                 VALUES (?1, 'svc', ?2, ?3, ?3)",
+                rusqlite::params![id, server, idx],
+            )
+            .unwrap();
+        }
+        assert_eq!(super::replica_servers(&db, "svc"), ["arm"]);
+        assert!(super::replica_servers(&db, "other").is_empty());
+    }
 
     // ─── compose_networks_blocks ─────────────────────────────────────────
     //

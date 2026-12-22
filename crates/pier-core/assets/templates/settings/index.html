@@ -217,6 +217,120 @@
         </div>
     </div>
 
+    <!-- ── Tab: Auto-healing ─────────────────────────────────── -->
+    <div x-show="tab === 'auto-healing'" x-cloak x-data="healingApp()" x-init="load()"
+         class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
+        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('settings_index.healing_title') }}</h3>
+        <p class="text-xs text-gray-500">{{ t('settings_index.healing_desc') }}</p>
+        <div x-show="loaded" x-cloak class="mt-2">
+            <div class="flex items-center justify-between gap-4 py-3">
+                <div>
+                    <p class="text-sm text-gray-900 dark:text-white">{{ t('settings_index.healing_crash') }}</p>
+                    <p class="text-xs text-gray-500">{{ t('settings_index.healing_crash_desc') }}</p>
+                </div>
+                <label class="relative cursor-pointer shrink-0">
+                    <input type="checkbox" x-model="settings.crash_enabled" @change="save('crash_enabled')" class="sr-only peer">
+                    <div class="w-9 h-5 bg-gray-300 dark:bg-gray-700 rounded-full peer-checked:bg-blue-500 transition-colors"></div>
+                    <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                </label>
+            </div>
+            <div x-show="settings.crash_enabled" class="space-y-2 mb-3">
+                <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                    <input type="checkbox" x-model="settings.crash_unhealthy" @change="save('crash_unhealthy')" class="rounded border-gray-300 dark:border-gray-600 text-blue-500">
+                    {{ t('settings_index.healing_unhealthy') }}
+                </label>
+            </div>
+            <div class="border-t border-gray-100 dark:border-gray-800"></div>
+            <div class="flex items-center justify-between gap-4 py-3">
+                <div>
+                    <p class="text-sm text-gray-900 dark:text-white">{{ t('settings_index.healing_disk') }}</p>
+                    <p class="text-xs text-gray-500">{{ t('settings_index.healing_disk_desc') }}</p>
+                </div>
+                <label class="relative cursor-pointer shrink-0">
+                    <input type="checkbox" x-model="settings.disk_enabled" @change="save('disk_enabled')" class="sr-only peer">
+                    <div class="w-9 h-5 bg-gray-300 dark:bg-gray-700 rounded-full peer-checked:bg-blue-500 transition-colors"></div>
+                    <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                </label>
+            </div>
+            <div class="space-y-2 mb-3">
+                <label class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-400">
+                    <span>{{ t('settings_index.healing_disk_threshold') }}</span>
+                    <span class="flex items-center gap-2">
+                        <input type="number" min="50" max="98" x-model.number="settings.disk_threshold" @change="save('disk_threshold')"
+                               class="w-20 text-xs bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2 py-1 text-gray-900 dark:text-gray-100">
+                        <span class="text-xs text-gray-500">%</span>
+                    </span>
+                </label>
+                <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+                    <input type="checkbox" x-model="settings.disk_orphan_images" @change="save('disk_orphan_images')" class="rounded border-gray-300 dark:border-gray-600 text-blue-500">
+                    {{ t('settings_index.healing_disk_orphans') }}
+                </label>
+                <button @click="run('disk')" :disabled="running"
+                        class="px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors disabled:opacity-50">{{ t('settings_index.healing_run_disk') }}</button>
+            </div>
+            <div class="border-t border-gray-100 dark:border-gray-800"></div>
+            <div class="flex items-center justify-between gap-4 py-3">
+                <div>
+                    <p class="text-sm text-gray-900 dark:text-white">{{ t('settings_index.healing_ssl') }}</p>
+                    <p class="text-xs text-gray-500">{{ t('settings_index.healing_ssl_desc') }}</p>
+                </div>
+                <label class="relative cursor-pointer shrink-0">
+                    <input type="checkbox" x-model="settings.ssl_enabled" @change="save('ssl_enabled')" class="sr-only peer">
+                    <div class="w-9 h-5 bg-gray-300 dark:bg-gray-700 rounded-full peer-checked:bg-blue-500 transition-colors"></div>
+                    <div class="absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full transition-transform peer-checked:translate-x-4"></div>
+                </label>
+            </div>
+            <div class="space-y-2 mb-3">
+                <label class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-400">
+                    <span>{{ t('settings_index.healing_ssl_days') }}</span>
+                    <span class="flex items-center gap-2">
+                        <input type="number" min="3" max="25" x-model.number="settings.ssl_days" @change="save('ssl_days')"
+                               class="w-20 text-xs bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2 py-1 text-gray-900 dark:text-gray-100">
+                        <span class="text-xs text-gray-500">{{ t('settings_index.healing_days') }}</span>
+                    </span>
+                </label>
+                <button @click="run('ssl')" :disabled="running"
+                        class="px-2 py-1 text-xs font-medium bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700 rounded transition-colors disabled:opacity-50">{{ t('settings_index.healing_run_ssl') }}</button>
+            </div>
+            <div class="border-t border-gray-100 dark:border-gray-800"></div>
+            <div class="py-3">
+                <p class="text-sm text-gray-900 dark:text-white">{{ t('settings_index.healing_sleep') }}</p>
+                <p class="text-xs text-gray-500">{{ t('settings_index.healing_sleep_desc') }}</p>
+                <template x-for="s in sleeping" :key="s.service_id">
+                    <a :href="'/resources/' + s.service_id" class="block mt-2 text-xs text-blue-600 dark:text-blue-400" x-text="s.service + ' · ' + when(s.since)"></a>
+                </template>
+            </div>
+            <p class="text-xs" :class="failed ? 'text-red-500' : 'text-gray-500'" x-text="message"></p>
+        </div>
+
+        <div x-show="problems.length" x-cloak class="border-t border-gray-200 dark:border-gray-800 pt-4 mt-4">
+            <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">{{ t('settings_index.healing_problems') }}</h4>
+            <template x-for="p in problems" :key="p.service_id">
+                <a :href="'/resources/' + p.service_id" class="flex items-center justify-between py-1 text-sm">
+                    <span class="text-gray-900 dark:text-white" x-text="p.service"></span>
+                    <span class="text-xs" :class="p.gave_up ? 'text-red-500' : 'text-yellow-500'"
+                          x-text="p.gave_up ? '{{ t('settings_index.healing_gave_up') }}' : '{{ t('settings_index.healing_attempts') }}'.replace('%{count}', p.attempts)"></span>
+                </a>
+            </template>
+        </div>
+
+        <div class="border-t border-gray-200 dark:border-gray-800 pt-4 mt-4">
+            <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">{{ t('settings_index.healing_events') }}</h4>
+            <p x-show="!events.length" class="text-xs text-gray-500">{{ t('settings_index.healing_no_events') }}</p>
+            <ul class="space-y-2 max-h-96 overflow-y-auto pr-1">
+                <template x-for="(e, i) in events" :key="i">
+                    <li class="text-xs">
+                        <span class="inline-block w-2 h-2 rounded-full" :class="e.ok ? 'bg-green-500' : 'bg-red-500'"></span>
+                        <span class="text-gray-500" x-text="when(e.at)"></span>
+                        <span class="font-medium text-gray-700 dark:text-gray-300" x-text="kinds[e.kind] || e.kind"></span>
+                        <span class="text-gray-900 dark:text-white" x-text="e.service || ''"></span>
+                        <p class="text-gray-500 break-all" x-text="e.detail"></p>
+                    </li>
+                </template>
+            </ul>
+        </div>
+    </div>
+
     <!-- ── Tab: Auto-build (Railpack) ───────────────────────── -->
     <div x-show="tab === 'railpack'" x-cloak x-data="railpackSettings()" x-init="load()"
          class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 space-y-5">
@@ -541,6 +655,7 @@ function settingsPage() {
         tabs: [
             { id: 'general',         label: '{{ t('settings_index.tab_general') }}' },
             { id: 'cleanup',         label: '{{ t('settings_index.tab_cleanup') }}' },
+            { id: 'auto-healing',    label: '{{ t('settings_index.tab_auto_healing') }}' },
             { id: 'railpack',        label: '{{ t('settings_index.tab_railpack') }}' },
             { id: 'external-access', label: '{{ t('settings_index.tab_external_access') }}' },
             { id: 'account',         label: '{{ t('settings_index.tab_account') }}' },
@@ -750,6 +865,53 @@ function cleanupApp() {
             } finally {
                 this.cleaning = false;
             }
+        },
+    };
+}
+
+function healingApp() {
+    return {
+        loaded: false, running: false, message: '', failed: false,
+        settings: {}, events: [], sleeping: [], problems: [],
+        kinds: {
+            crash: '{{ t('settings_index.healing_kind_crash') }}',
+            disk: '{{ t('settings_index.healing_kind_disk') }}',
+            ssl: '{{ t('settings_index.healing_kind_ssl') }}',
+            sleep: '{{ t('settings_index.healing_kind_sleep') }}',
+            wake: '{{ t('settings_index.healing_kind_wake') }}',
+        },
+        when(at) { return new Date(at).toLocaleString(); },
+        async load() {
+            try {
+                Object.assign(this, await api('/api/v1/system/auto-healing'));
+                this.loaded = true;
+            } catch (e) { this.message = e.message; this.failed = true; }
+        },
+        async save(key) {
+            this.failed = false;
+            if (typeof this.settings[key] !== 'boolean') {
+                // An emptied field is no value: show the stored one again.
+                if (!Number.isFinite(this.settings[key])) { await this.load(); return; }
+                this.settings[key] = Math.round(this.settings[key]);
+            }
+            try {
+                await api('/api/v1/system/auto-healing', { method: 'PUT', body: JSON.stringify({ [key]: this.settings[key] }) });
+                this.message = '{{ t('settings_index.saved') }}';
+            } catch (e) {
+                await this.load();
+                this.message = e.message; this.failed = true;
+            }
+        },
+        async run(target) {
+            if (target === 'ssl' && !confirm('{{ t('settings_index.healing_confirm_ssl') }}')) return;
+            this.running = true; this.failed = false;
+            this.message = '{{ t('settings_index.healing_running') }}';
+            try {
+                const r = await api('/api/v1/system/auto-healing/run', { method: 'POST', body: JSON.stringify({ target }) });
+                await this.load();
+                this.message = r.result || '{{ t('settings_index.healing_nothing') }}';
+            } catch (e) { this.message = e.message; this.failed = true; }
+            this.running = false;
         },
     };
 }

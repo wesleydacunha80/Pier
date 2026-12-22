@@ -106,8 +106,8 @@
                               hover:border-blue-300 dark:hover:border-gray-700/50 transition-colors block group">
                         <button x-show="r.primary_domain"
                                 type="button"
-                                @click.stop.prevent="window.open('https://' + r.primary_domain, '_blank', 'noopener')"
-                                :title="'{{ t('projects_list.open_prefix') }} https://' + r.primary_domain"
+                                @click.stop.prevent="window.open(siteUrl(r.primary_domain), '_blank', 'noopener')"
+                                :title="'{{ t('projects_list.open_prefix') }} ' + siteUrl(r.primary_domain)"
                                 class="absolute top-2 right-2 p-1 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -128,8 +128,8 @@
                         <div class="flex items-center justify-between text-xs mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
                             <div class="flex items-center gap-4">
                                 <span class="inline-flex items-center gap-1">
-                                    <span class="w-1.5 h-1.5 rounded-full" :class="r.status === 'running' && r.live_problem ? 'bg-red-500' : r.status === 'running' ? 'bg-green-500' : r.status === 'failed' ? 'bg-red-500' : 'bg-yellow-400'"></span>
-                                    <span class="text-gray-500" x-text="r.status === 'running' && r.live_problem ? r.live_problem : stateLabel(r.status)"></span>
+                                    <span class="w-1.5 h-1.5 rounded-full" :class="r.status === 'running' && r.live_problem === 'sleeping' ? 'bg-blue-500' : r.status === 'running' && r.live_problem ? 'bg-red-500' : r.status === 'running' ? 'bg-green-500' : r.status === 'failed' ? 'bg-red-500' : 'bg-yellow-400'"></span>
+                                    <span class="text-gray-500" x-text="r.status === 'running' && r.live_problem ? stateLabel(r.live_problem) : stateLabel(r.status)"></span>
                                 </span>
                                 <span x-show="r.primary_domain"
                                       class="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400"
