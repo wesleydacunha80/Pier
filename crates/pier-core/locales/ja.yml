@@ -744,6 +744,8 @@ resources_detail:
   force_https_desc: すべてのドメインでHTTPをHTTPSにリダイレクトします
   inject_init: initプロセス（PID 1）
   inject_init_desc: PID 1としてinitを実行し、孤立したプロセスを回収してSIGTERMで正常に停止できるようにします。イメージ自体がPID 1である必要がある場合はオフにしてください。
+  zero_downtime: "無停止で再デプロイ"
+  zero_downtime_desc: "新しいイメージを取得して稼働中のコンテナの横で起動し、応答したらトラフィックを切り替えます。起動しない場合は稼働中のコンテナを維持します。アプリが一時的に二重に動作するため、ボリュームを持つサービスは通常どおり再デプロイされます。"
   docker_compose: Docker Compose
   raw: 生データ
   load_from_git: Gitから読み込み

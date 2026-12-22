@@ -314,6 +314,40 @@ pub async fn deploy_stack(
     Ok(combined)
 }
 
+/// Pull every image of `compose_file` again, those already on the host
+/// included: a tag may point at a newer image by now. Unlike the pull inside a
+/// deploy, a failure here is an error.
+pub(crate) async fn pull_images(
+    config: &PierConfig,
+    stack_dir: &std::path::Path,
+    compose_file: &std::path::Path,
+    auth: &ComposeAuth,
+) -> Result<String> {
+    let (log, pulled) = prepull_stack(config, stack_dir, compose_file, auth, true, |_| {}).await;
+    if pulled {
+        return Ok(log);
+    }
+    let auth_dir = auth
+        .as_ref()
+        .and_then(|a| write_docker_config(a).ok().flatten());
+    let mut cmd = Command::new("docker");
+    cmd.args(["compose", "-f"])
+        .arg(compose_file)
+        .arg("pull")
+        .current_dir(stack_dir);
+    apply_auth_env(&mut cmd, &auth_dir);
+    let output = cmd.output().await?;
+    let compose_out = without_layer_noise(&format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ));
+    if !output.status.success() {
+        anyhow::bail!("docker compose pull failed:\n{log}{compose_out}");
+    }
+    Ok(format!("{log}{compose_out}"))
+}
+
 /// No output at all for this long means the pull is wedged, not merely slow.
 ///
 /// `docker compose --progress plain` emits a progress line per layer several

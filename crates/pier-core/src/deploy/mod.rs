@@ -1,8 +1,10 @@
 pub mod build;
+pub(crate) mod catalog_scale;
 pub(crate) mod compose_scale;
 pub mod deps;
 pub mod rollback;
 pub(crate) mod rolling;
+pub(crate) mod start_first;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -535,6 +537,7 @@ pub async fn run_pipeline_with_id(
                                             stack_dir: &stack_dir,
                                             stack_name: &stack_name,
                                             port: *port,
+                                            force_recreate: false,
                                         };
                                         let rolled = rolling::replace_one_by_one(
                                             &target,

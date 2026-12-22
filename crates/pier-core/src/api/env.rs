@@ -303,14 +303,24 @@ pub(crate) async fn apply_env_update(
                     &item.compose.as_ref().unwrap().template,
                     &body.env,
                 ),
-                Some(item) if item.docker.is_some() => crate::catalog::build_compose_yaml(
-                    item,
-                    &id,
-                    &name,
-                    &body.env,
-                    &ports,
-                    network_name.as_deref(),
-                ),
+                Some(item) if item.docker.is_some() => {
+                    // A scaled service keeps its replicas.
+                    let scaled = state
+                        .db
+                        .lock()
+                        .ok()
+                        .and_then(|db| crate::deploy::catalog_scale::local_replicas(&db, &id));
+                    let replicas = scaled.map_or_else(|| vec![(1, ports)], |(_, slots)| slots);
+                    crate::catalog::build_compose_yaml_scaled(
+                        item,
+                        &id,
+                        &name,
+                        &body.env,
+                        &replicas,
+                        network_name.as_deref(),
+                        false,
+                    )
+                }
                 // Passthrough catalog / non-catalog: preserve the user's YAML.
                 _ => yaml.clone(),
             };
@@ -392,7 +402,14 @@ async fn deploy_env_stack(
         crate::deploy::persist_container_name(&state, &id, &stack_name).await;
         // Re-sync port_allocations / services.port in case the env
         // change altered `${VAR}`-templated ports in the compose file.
-        crate::deploy::update_ports_from_compose(&state, &id, &new_yaml);
+        // Not for replicas: `load_balance` keeps their rows, one per replica.
+        let scaled = state
+            .db
+            .lock()
+            .is_ok_and(|db| crate::deploy::catalog_scale::local_replicas(&db, &id).is_some());
+        if !scaled {
+            crate::deploy::update_ports_from_compose(&state, &id, &new_yaml);
+        }
     }
     let log_output = match &result {
         Ok(o) => o.clone(),

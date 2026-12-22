@@ -25,6 +25,7 @@ use crate::state::AppState;
 /// boot over one is worse.
 pub fn run_on_boot(state: crate::state::SharedState) {
     tokio::spawn(async move {
+        crate::deploy::start_first::recover(&state).await;
         match reconcile(&state).await {
             Ok(0) => {}
             Ok(n) => tracing::info!("Settled {n} service(s) left mid-deploy by a previous process"),

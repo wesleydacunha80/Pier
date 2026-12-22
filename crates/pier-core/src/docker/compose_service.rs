@@ -135,6 +135,21 @@ async fn with_pier_init(state: &AppState, service_id: &str, yaml: &str) -> Strin
     inject_init_into_services(yaml)
 }
 
+/// Materialize `.env` and return `yaml` the way Pier deploys it: networks, ports,
+/// mesh hosts and init injected.
+pub(crate) async fn prepare_service_stack(
+    state: &AppState,
+    service_id: &str,
+    stack_name: &str,
+    yaml: &str,
+) -> String {
+    crate::deploy::write_env_file(state, service_id, stack_name).await;
+    let yaml = with_pier_networks(state, service_id, yaml);
+    let yaml = with_pier_ports(state, service_id, &yaml);
+    let yaml = with_mesh_hosts(state, &yaml);
+    with_pier_init(state, service_id, &yaml).await
+}
+
 /// Materialize `.env` from the service's encrypted `env_json` and run
 /// `docker compose up -d`.
 pub async fn deploy_service_stack(
@@ -144,11 +159,7 @@ pub async fn deploy_service_stack(
     yaml: &str,
     auth: ComposeAuth,
 ) -> Result<String> {
-    crate::deploy::write_env_file(state, service_id, stack_name).await;
-    let yaml = with_pier_networks(state, service_id, yaml);
-    let yaml = with_pier_ports(state, service_id, &yaml);
-    let yaml = with_mesh_hosts(state, &yaml);
-    let yaml = with_pier_init(state, service_id, &yaml).await;
+    let yaml = prepare_service_stack(state, service_id, stack_name, yaml).await;
     compose::deploy_stack(stack_name, &yaml, &state.config, auth).await
 }
 
@@ -163,11 +174,7 @@ pub async fn deploy_service_stack_with_progress(
     auth: ComposeAuth,
     progress: tokio::sync::mpsc::UnboundedSender<String>,
 ) -> Result<String> {
-    crate::deploy::write_env_file(state, service_id, stack_name).await;
-    let yaml = with_pier_networks(state, service_id, yaml);
-    let yaml = with_pier_ports(state, service_id, &yaml);
-    let yaml = with_mesh_hosts(state, &yaml);
-    let yaml = with_pier_init(state, service_id, &yaml).await;
+    let yaml = prepare_service_stack(state, service_id, stack_name, yaml).await;
     compose::deploy_stack_with_progress(stack_name, &yaml, &state.config, auth, progress).await
 }
 
@@ -180,10 +187,6 @@ pub async fn deploy_service_stack_no_cache(
     yaml: &str,
     auth: ComposeAuth,
 ) -> Result<String> {
-    crate::deploy::write_env_file(state, service_id, stack_name).await;
-    let yaml = with_pier_networks(state, service_id, yaml);
-    let yaml = with_pier_ports(state, service_id, &yaml);
-    let yaml = with_mesh_hosts(state, &yaml);
-    let yaml = with_pier_init(state, service_id, &yaml).await;
+    let yaml = prepare_service_stack(state, service_id, stack_name, yaml).await;
     compose::deploy_stack_no_cache(stack_name, &yaml, &state.config, auth).await
 }

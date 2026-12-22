@@ -752,6 +752,8 @@ resources_detail:
   force_https_desc: Redirigir HTTP a HTTPS para todos los dominios
   inject_init: Proceso init (PID 1)
   inject_init_desc: Ejecuta un init como PID 1 para que la app recoja los procesos huérfanos y se detenga limpiamente con SIGTERM. Desactívalo para imágenes que deben ser PID 1 por sí mismas.
+  zero_downtime: "Redespliegue sin interrupción"
+  zero_downtime_desc: "Descarga la imagen nueva, la inicia junto al contenedor actual y mueve el tráfico cuando responde. Si no arranca, el actual sigue. La app se ejecuta dos veces por un momento, así que los servicios con volúmenes se redespliegan de la forma habitual."
   docker_compose: Docker Compose
   raw: bruto
   load_from_git: Cargar desde Git

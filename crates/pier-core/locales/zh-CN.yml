@@ -739,6 +739,8 @@ resources_detail:
   force_https_desc: 将所有域名的 HTTP 重定向到 HTTPS
   inject_init: Init 进程 (PID 1)
   inject_init_desc: 以 PID 1 运行 init,让应用回收孤儿进程并在收到 SIGTERM 时干净退出。如果镜像本身必须作为 PID 1 运行,请关闭此项。
+  zero_downtime: "不停机重新部署"
+  zero_downtime_desc: "拉取新镜像,在运行中的容器旁启动,待其响应后再切换流量。如果新容器未能启动,则保留现有容器。应用会短暂运行两份,因此带有数据卷的服务仍按常规方式重新部署。"
   docker_compose: Docker Compose
   raw: 原始
   load_from_git: 从 Git 加载

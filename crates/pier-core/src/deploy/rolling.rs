@@ -16,7 +16,7 @@ use crate::state::AppState;
 /// How long a replica stays out of the route before it is stopped: Traefik
 /// applies a changed file after up to 2s, and requests already inside the
 /// replica finish meanwhile.
-const DRAIN: Duration = Duration::from_secs(3);
+pub(super) const DRAIN: Duration = Duration::from_secs(3);
 
 /// The longest a new replica gets to start answering on its port while its
 /// container keeps running. Long enough for a slow boot (Rails, a JVM, migrations
@@ -28,7 +28,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 static DRAINING: LazyLock<Mutex<HashMap<String, HashSet<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn set_draining(service_id: &str, host: &str, draining: bool) {
+pub(super) fn set_draining(service_id: &str, host: &str, draining: bool) {
     let Ok(mut map) = DRAINING.lock() else {
         return;
     };
@@ -99,7 +99,7 @@ pub(crate) async fn is_running(container: &str) -> bool {
         .is_ok_and(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "true")
 }
 
-fn regenerate_route(state: &AppState, service_id: &str) {
+pub(super) fn regenerate_route(state: &AppState, service_id: &str) {
     if let Err(e) = crate::api::domains::regenerate_for_service(state, service_id) {
         tracing::warn!("Rolling update of {service_id}: rewriting its route: {e}");
     }
@@ -141,7 +141,7 @@ pub(crate) async fn up_rest(stack_dir: &Path, stack_name: &str) -> Result<String
 }
 
 /// `docker inspect` of `container` with the Go template `format`, trimmed.
-async fn inspect(container: &str, format: &str) -> Option<String> {
+pub(super) async fn inspect(container: &str, format: &str) -> Option<String> {
     let out = tokio::process::Command::new("docker")
         .args(["inspect", "-f", format, container])
         .output()
@@ -170,7 +170,7 @@ async fn log_tail(container: &str) -> String {
 
 /// Wait until `container` accepts connections on `port`. Fails as soon as the
 /// container stops or restarts, else after [`READY_TIMEOUT`].
-async fn wait_ready(container: &str, port: u16) -> Result<(), String> {
+pub(super) async fn wait_ready(container: &str, port: u16) -> Result<(), String> {
     let restarts = inspect(container, "{{.RestartCount}}").await;
     let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
     loop {
@@ -208,6 +208,8 @@ pub(crate) struct Target<'a> {
     pub stack_dir: &'a Path,
     pub stack_name: &'a str,
     pub port: u16,
+    /// Recreate a replica even when neither its image nor its compose changed.
+    pub force_recreate: bool,
 }
 
 /// Take `replica` out of the route, recreate it from the compose file as it is
@@ -218,8 +220,12 @@ async fn swap(t: &Target<'_>, replica: &Replica) -> Result<(), String> {
     regenerate_route(t.state, t.service_id);
     tokio::time::sleep(DRAIN).await;
 
-    let result = match compose_up(t.stack_dir, t.stack_name, &["--no-deps", &replica.service]).await
-    {
+    let mut args = vec!["--no-deps"];
+    if t.force_recreate {
+        args.push("--force-recreate");
+    }
+    args.push(&replica.service);
+    let result = match compose_up(t.stack_dir, t.stack_name, &args).await {
         Ok(_) => wait_ready(&replica.container, t.port).await,
         Err(e) => Err(format!("Starting {} failed:\n{e}", replica.container)),
     };
@@ -236,12 +242,25 @@ async fn swap(t: &Target<'_>, replica: &Replica) -> Result<(), String> {
 pub(crate) struct Previous {
     /// The name the replicas were started by: `pier-api-app`, `pier-api:3f2a…`.
     name: String,
-    /// `<repository>:pier-rollback`, pointing at that image.
-    kept: String,
+    /// `<repository>:pier-rollback`, pointing at that image. `None` when the
+    /// compose file pins the image by digest, so its name cannot move.
+    kept: Option<String>,
+}
+
+/// The previous image of a compose file that pins it by digest, for which
+/// [`keep_previous`] has nothing to tag: putting the file back is enough.
+pub(super) fn pinned_previous(previous_yaml: Option<&str>) -> Option<Previous> {
+    previous_yaml?
+        .lines()
+        .any(|l| l.trim_start().starts_with("image:") && l.contains("@sha256:"))
+        .then(|| Previous {
+            name: String::new(),
+            kept: None,
+        })
 }
 
 /// `docker` with `args`; the error output when it fails.
-async fn docker(args: &[&str]) -> Result<(), String> {
+pub(super) async fn docker(args: &[&str]) -> Result<(), String> {
     let out = tokio::process::Command::new("docker")
         .args(args)
         .output()
@@ -281,7 +300,7 @@ pub(crate) async fn keep_previous(replicas: &[Replica]) -> Option<Previous> {
         let kept = format!("{}:pier-rollback", repository(name)?);
         return docker(&["tag", id, &kept]).await.ok().map(|()| Previous {
             name: name.to_string(),
-            kept,
+            kept: Some(kept),
         });
     }
     None
@@ -331,9 +350,9 @@ pub(crate) async fn replace_one_by_one(
 
 /// Drop the tag [`keep_previous`] added. Only the tag goes; the image stays
 /// while anything uses it.
-async fn forget(previous: Option<&Previous>) {
-    if let Some(p) = previous {
-        let _ = docker(&["rmi", &p.kept]).await;
+pub(super) async fn forget(previous: Option<&Previous>) {
+    if let Some(kept) = previous.and_then(|p| p.kept.as_deref()) {
+        let _ = docker(&["rmi", kept]).await;
     }
 }
 
@@ -354,9 +373,11 @@ async fn roll_back(
             .map_err(|e| format!("write compose file: {e}"))?;
     }
     // The build moved the name to the new image; point it back.
-    docker(&["tag", &previous.kept, &previous.name])
-        .await
-        .map_err(|e| format!("docker tag: {e}"))?;
+    if let Some(kept) = &previous.kept {
+        docker(&["tag", kept, &previous.name])
+            .await
+            .map_err(|e| format!("docker tag: {e}"))?;
+    }
     for replica in replaced.iter().rev() {
         log(&format!(
             "Rolling back: returning {} to the previous version\n",
@@ -428,6 +449,7 @@ pub(crate) async fn roll_built(
         stack_dir: &stack_dir,
         stack_name,
         port,
+        force_recreate: false,
     };
     replace_one_by_one(
         &target,
@@ -502,6 +524,15 @@ mod tests {
         );
         assert_eq!(repository("api@sha256:ab"), None);
         assert_eq!(repository("sha256:ab"), None);
+    }
+
+    #[test]
+    fn pinned_previous_needs_a_digest() {
+        let tag = "services:\n  a:\n    image: ghcr.io/o/a:latest\n";
+        assert!(pinned_previous(Some(tag)).is_none());
+        assert!(pinned_previous(None).is_none());
+        let digest = "services:\n  a:\n    image: ghcr.io/o/a@sha256:ab\n";
+        assert!(pinned_previous(Some(digest)).is_some_and(|p| p.kept.is_none()));
     }
 
     #[test]

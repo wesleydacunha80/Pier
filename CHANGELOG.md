@@ -9,7 +9,19 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Added
+- **Redeploy without downtime**, off by default, for Docker Image services
+  (service page, Advanced, or `zero_downtime` in `PUT /resources/{id}/settings`).
+  Redeploy pulls the image again, starts it in a temporary container beside the
+  running one and moves traffic once it answers; the service then gets its own
+  container back on the new image. If the new version does not start, the
+  running one stays. A service scaled to several replicas is replaced one
+  replica at a time. Services with volumes are redeployed as before.
+
 ### Fixed
+- Redeploying, restarting or changing the env of a scaled catalog service keeps
+  its replicas; it used to come back as a single container.
+- Scaling a Docker Image service routes to the port set for it, not always to 80.
 - The "Docker is older than 29.10" banner goes away as soon as Docker has been
   updated from the panel; it used to stay until the page was reloaded.
 

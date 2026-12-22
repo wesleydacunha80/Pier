@@ -3052,6 +3052,7 @@ pub async fn get(
                     "auto_deploy": row.get::<_, Option<bool>>(16)?.unwrap_or(true),
                     "force_https": row.get::<_, Option<bool>>(17)?.unwrap_or(true),
                     "inject_init": row.get::<_, Option<bool>>(18)?.unwrap_or(true),
+                    "zero_downtime": crate::deploy::start_first::is_enabled(&db, &id),
                     "stored_container_name": row.get::<_, Option<String>>(19)?,
                     "env_dirty": row.get::<_, i64>(20)? == 1,
                     // The page decides whether a service can be deployed at all
@@ -3443,6 +3444,8 @@ pub async fn remove(
         set.into_iter().collect()
     };
 
+    crate::deploy::start_first::discard(&id, &stack_name).await;
+
     // Tear down the stack on every server the service occupies. Remote agents
     // get agent_teardown (compose down [-v] + stack dir + Traefik file); a local
     // node gets the in-process docker teardown.
@@ -3528,6 +3531,7 @@ pub async fn remove(
     let _ = std::fs::remove_file(&tcp_config);
 
     db.execute("DELETE FROM services WHERE id = ?1", [&id])?;
+    let _ = crate::deploy::start_first::set_enabled(&db, &id, false);
 
     tracing::info!("Resource '{name}' ({id}) fully removed");
     Ok(Json(serde_json::json!({"ok": true})))
@@ -3557,6 +3561,7 @@ pub async fn stop(
     };
 
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    crate::deploy::start_first::discard(&id, &stack_name).await;
     let result = docker::compose::down_stack(&stack_name, &state.config).await;
 
     let db = state
@@ -3787,6 +3792,10 @@ pub async fn redeploy(
     })?;
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
 
+    // Services scaled before their replicas were stored with them.
+    let yaml = crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml)
+        .unwrap_or(yaml);
+
     // Ensure Pier identity labels are present before deploy. Idempotent, so
     // it's a no-op for already-labeled catalog stacks and heals raw
     // docker-compose resources created before label injection existed.
@@ -3820,9 +3829,10 @@ pub async fn redeploy(
     Ok(Json(serde_json::json!({"ok": true, "status": "deploying"})))
 }
 
-/// Background half of [`redeploy`] for catalog/compose services: stop the
-/// stack, bring it back up (optionally without build cache), then record the
-/// outcome in Action History and the service status.
+/// Background half of [`redeploy`] for catalog/compose services: replace the
+/// stack without downtime when the service opted in, else stop it and bring it
+/// back up (optionally without build cache), then record the outcome in Action
+/// History and the service status.
 async fn redeploy_catalog_stack(
     state: SharedState,
     id: String,
@@ -3830,9 +3840,6 @@ async fn redeploy_catalog_stack(
     yaml: String,
     no_cache: bool,
 ) {
-    // Stop existing stack
-    let _ = docker::compose::down_stack(&stack_name, &state.config).await;
-
     // Registry auth scoped to this service's project.
     let auth_map = state
         .db
@@ -3846,11 +3853,31 @@ async fn redeploy_catalog_stack(
         Some(auth_map)
     };
 
-    // Redeploy (with optional --no-cache for force deploy)
-    let result = if no_cache {
-        docker::deploy_service_stack_no_cache(&state, &id, &stack_name, &yaml, redeploy_auth).await
-    } else {
-        docker::deploy_service_stack(&state, &id, &stack_name, &yaml, redeploy_auth).await
+    let without_downtime =
+        crate::deploy::start_first::redeploy(&state, &id, &stack_name, &yaml, &redeploy_auth).await;
+    let result = match without_downtime {
+        Some(result) => result,
+        None => {
+            // Stop existing stack
+            let _ = docker::compose::down_stack(&stack_name, &state.config).await;
+            // Redeploy (with optional --no-cache for force deploy)
+            let result = if no_cache {
+                docker::deploy_service_stack_no_cache(
+                    &state,
+                    &id,
+                    &stack_name,
+                    &yaml,
+                    redeploy_auth,
+                )
+                .await
+            } else {
+                docker::deploy_service_stack(&state, &id, &stack_name, &yaml, redeploy_auth).await
+            };
+            if result.is_ok() {
+                crate::deploy::start_first::settle(&state, &id, &stack_name).await;
+            }
+            result
+        }
     };
 
     let status = if result.is_ok() { "running" } else { "failed" };
@@ -3864,7 +3891,14 @@ async fn redeploy_catalog_stack(
         crate::deploy::persist_container_name(&state, &id, &stack_name).await;
         // Re-sync port_allocations / services.port from the (possibly changed)
         // compose `ports:` so the API/UI reflect the live bindings.
-        crate::deploy::update_ports_from_compose(&state, &id, &yaml);
+        // Not for replicas: `load_balance` keeps their rows, one per replica.
+        let scaled = state
+            .db
+            .lock()
+            .is_ok_and(|db| crate::deploy::catalog_scale::local_replicas(&db, &id).is_some());
+        if !scaled {
+            crate::deploy::update_ports_from_compose(&state, &id, &yaml);
+        }
         if crate::deploy::allocate_ports_from_image(&state, &id, None).await {
             if let Err(e) =
                 docker::deploy_service_stack(&state, &id, &stack_name, &yaml, None).await
@@ -4415,6 +4449,16 @@ pub async fn load_balance(
             .ok_or_else(|| {
                 AppError::BadRequest(crate::i18n::te("errors.resources.catalog_no_ports_lb"))
             })?;
+        // The Docker Image template takes its port from the form; 80 is only
+        // what the template falls back to.
+        let primary_port = if catalog_id == "docker-image" {
+            crate::deploy::load_env_map(&state, &id)
+                .get("port")
+                .and_then(|p| p.trim().parse().ok())
+                .unwrap_or(primary_port)
+        } else {
+            primary_port
+        };
         (
             ScaleSource::Catalog(Box::new(item)),
             primary_port_name,
@@ -4662,6 +4706,9 @@ pub async fn load_balance(
         allocs.iter().map(|a| a.host_port).collect()
     };
 
+    // What a redeploy or restart of the catalog service brings up again.
+    let mut local_yaml: Option<String> = None;
+
     // Assign ports to slots: first slot.replicas ports → slot 1, next → slot 2, …
     let mut cursor = 0usize;
     let mut per_server_plan: Vec<(LoadBalanceSlot, Vec<(i64, u16)>)> = Vec::new();
@@ -4724,6 +4771,9 @@ pub async fn load_balance(
         };
 
         if is_local {
+            if matches!(source, ScaleSource::Catalog(_)) {
+                local_yaml = Some(yaml.clone());
+            }
             let _ = crate::docker::compose::down_stack(&stack_name, &state.config).await;
             match crate::docker::deploy_service_stack(&state, &id, &stack_name, &yaml, None).await {
                 Ok(_) => {
@@ -4783,6 +4833,12 @@ pub async fn load_balance(
             db.execute(
                 "UPDATE services SET port = ?1 WHERE id = ?2",
                 rusqlite::params![first, id],
+            )?;
+        }
+        if let Some(content) = &local_yaml {
+            db.execute(
+                "UPDATE services SET compose_content = ?1 WHERE id = ?2",
+                rusqlite::params![content, id],
             )?;
         }
         // Start and restart bring a service back from `compose_content`; for a
@@ -6449,6 +6505,8 @@ pub struct UpdateSettingsRequest {
     pub auto_deploy: Option<bool>,
     pub force_https: Option<bool>,
     pub inject_init: Option<bool>,
+    /// Redeploy without downtime (see `deploy::start_first`). Off by default.
+    pub zero_downtime: Option<bool>,
 }
 
 /// PUT /api/v1/resources/{id}/settings — update advanced settings.
@@ -6481,6 +6539,9 @@ pub async fn update_settings(
             "UPDATE services SET inject_init = ?1 WHERE id = ?2",
             rusqlite::params![inject_init, id],
         )?;
+    }
+    if let Some(zero_downtime) = body.zero_downtime {
+        crate::deploy::start_first::set_enabled(&db, &id, zero_downtime)?;
     }
 
     Ok(Json(serde_json::json!({"ok": true})))

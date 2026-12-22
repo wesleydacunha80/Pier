@@ -840,6 +840,14 @@ pub(crate) fn build_domain_targets(
         }
     }
 
+    // The temporary container of a redeploy without downtime serves as well.
+    if let Some(host) = crate::deploy::start_first::temporary_upstream(service_id) {
+        for t in &mut targets {
+            let url = crate::deploy::compose_scale::with_host(&t.target_url, &host);
+            t.extra_upstreams.push(url);
+        }
+    }
+
     // A replica being replaced by a rolling update is out of the route.
     for t in &mut targets {
         if t.extra_upstreams.is_empty() {
@@ -957,7 +965,7 @@ pub(crate) fn regenerate_lb_for_service(state: &AppState, service_id: &str) -> A
     // replica on a server keeps the stack's name, several get `-<idx>`, and a
     // replica on another server is reached through its published port.
     let name_slug = name.to_lowercase().replace(' ', "-");
-    let upstreams: Vec<config::LbUpstream> = replicas
+    let mut upstreams: Vec<config::LbUpstream> = replicas
         .iter()
         .map(|(server_id, idx, host_port, weight, is_local, host)| {
             let url = if *is_local {
@@ -976,6 +984,13 @@ pub(crate) fn regenerate_lb_for_service(state: &AppState, service_id: &str) -> A
             }
         })
         .collect();
+    // The temporary container of a redeploy without downtime serves as well.
+    if let Some(host) = crate::deploy::start_first::temporary_upstream(service_id) {
+        upstreams.push(config::LbUpstream {
+            url: format!("http://{host}:{container_port}"),
+            weight: 1,
+        });
+    }
     let upstreams =
         crate::deploy::rolling::without_draining(service_id, upstreams, |u| u.url.as_str());
 
