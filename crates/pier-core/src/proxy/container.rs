@@ -13,6 +13,7 @@ use bollard::models::{
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use super::options::{ProxyOptions, DASHBOARD_PORT};
 use super::{PIER_NETWORK, TRAEFIK_CONTAINER};
 
 pub const HASH_LABEL: &str = "pier.config-hash";
@@ -30,23 +31,23 @@ pub enum Action {
 /// The container as we want it, without [`HASH_LABEL`].
 ///
 /// Bridge mode + pier-net: Traefik accesses services via Docker DNS (container
-/// names). Port bindings: 80, 443 only (+ 8080 for dashboard). Raw TCP exposure
+/// names). Port bindings: HTTP and HTTPS (+ 8080 for dashboard). Raw TCP exposure
 /// for user services is done via direct Docker `-p` on the service container
 /// itself, so Traefik never needs to restart when an operator toggles "Make
 /// publicly available" - this is the whole point of the Coolify-style
 /// architecture: HTTP routes hot-reload via file provider, TCP doesn't touch
 /// Traefik at all.
-pub fn body(image: &str, data_volume: &str, dashboard: bool) -> ContainerCreateBody {
-    let mut ports = vec!["80", "443"];
-    if dashboard {
-        ports.push("8080");
+pub fn body(image: &str, data_volume: &str, options: &ProxyOptions) -> ContainerCreateBody {
+    let mut ports = vec![(80, options.http_port), (443, options.https_port)];
+    if options.dashboard {
+        ports.push((DASHBOARD_PORT, DASHBOARD_PORT));
     }
     let port_bindings = ports
         .into_iter()
-        .map(|port| {
+        .map(|(port, host_port)| {
             let binding = PortBinding {
                 host_ip: Some("0.0.0.0".to_string()),
-                host_port: Some(port.to_string()),
+                host_port: Some(host_port.to_string()),
             };
             (format!("{port}/tcp"), Some(vec![binding]))
         })
@@ -56,6 +57,7 @@ pub fn body(image: &str, data_volume: &str, dashboard: bool) -> ContainerCreateB
         image: Some(image.to_string()),
         cmd: Some(vec!["--configFile=/data/traefik/traefik.yml".to_string()]),
         hostname: Some(TRAEFIK_CONTAINER.to_string()),
+        env: options.container_env(),
         host_config: Some(HostConfig {
             port_bindings: Some(port_bindings),
             binds: Some(vec![format!("{data_volume}:/data")]),
@@ -200,8 +202,12 @@ mod tests {
 
     const STATIC: &str = "entryPoints: {}\n";
 
+    fn options(dashboard: bool) -> ProxyOptions {
+        ProxyOptions::new("a@example.com", dashboard)
+    }
+
     fn wanted() -> ContainerCreateBody {
-        body("traefik:v3.8.3", "/opt/pier/data", false)
+        body("traefik:v3.8.3", "/opt/pier/data", &options(false))
     }
 
     /// `docker inspect` of a running container created from `body`.
@@ -235,16 +241,36 @@ mod tests {
     #[test]
     fn hash_covers_what_defines_the_container() {
         let hash = config_hash(&wanted(), STATIC);
-        let image = body("traefik:v3.9.0", "/opt/pier/data", false);
+        let image = body("traefik:v3.9.0", "/opt/pier/data", &options(false));
         assert_ne!(config_hash(&image, STATIC), hash);
-        let volume = body("traefik:v3.8.3", "pier-data", false);
+        let volume = body("traefik:v3.8.3", "pier-data", &options(false));
         assert_ne!(config_hash(&volume, STATIC), hash);
-        let dashboard = body("traefik:v3.8.3", "/opt/pier/data", true);
+        let dashboard = body("traefik:v3.8.3", "/opt/pier/data", &options(true));
         assert_ne!(config_hash(&dashboard, STATIC), hash);
         assert_ne!(config_hash(&wanted(), "entryPoints: {a: b}\n"), hash);
         let mut env = wanted();
         env.env = Some(vec!["A=b".to_string()]);
         assert_ne!(config_hash(&env, STATIC), hash);
+    }
+
+    #[test]
+    fn chosen_ports_and_credentials_reach_the_container() {
+        let mut custom = options(false);
+        (custom.http_port, custom.https_port) = (8081, 8444);
+        custom.dns = Some(crate::proxy::options::DnsChallenge {
+            provider: "cloudflare".into(),
+            env: BTreeMap::from([("CF_DNS_API_TOKEN".into(), "x".into())]),
+            ..Default::default()
+        });
+        let body = body("traefik:v3.8.3", "/opt/pier/data", &custom);
+        let all = |c: &str, h: &str| (c.to_string(), "0.0.0.0".to_string(), h.to_string());
+        assert_eq!(
+            ports(body.host_config.as_ref().unwrap()),
+            [all("443/tcp", "8444"), all("80/tcp", "8081")]
+        );
+        assert_eq!(body.env, Some(vec!["CF_DNS_API_TOKEN=x".to_string()]));
+        assert_ne!(config_hash(&body, STATIC), config_hash(&wanted(), STATIC));
+        assert_eq!(wanted().env, None);
     }
 
     #[test]
@@ -267,9 +293,9 @@ mod tests {
         assert_eq!(decide(Some(&info), &body, &hash, false), Action::Recreate);
 
         for other in [
-            super::body("traefik:v3.8.2", "/opt/pier/data", false),
-            super::body("traefik:v3.8.3", "/srv/pier", false),
-            super::body("traefik:v3.8.3", "/opt/pier/data", true),
+            super::body("traefik:v3.8.2", "/opt/pier/data", &options(false)),
+            super::body("traefik:v3.8.3", "/srv/pier", &options(false)),
+            super::body("traefik:v3.8.3", "/opt/pier/data", &options(true)),
         ] {
             let info = inspect(&other, None);
             assert_eq!(decide(Some(&info), &body, &hash, true), Action::Recreate);

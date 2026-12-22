@@ -1547,6 +1547,31 @@ proxy_settings:
   acme_email_note: E-mail pour les notifications de certificats Let's Encrypt
   wildcard_domain_label: Domaine wildcard
   wildcard_domain_note: Domaine wildcard facultatif pour les sous-domaines générés automatiquement
+  challenge_label: "Validation du certificat"
+  challenge_http: "HTTP (port 80)"
+  challenge_dns: "Enregistrement DNS"
+  challenge_http_note: "Let's Encrypt se connecte à ce serveur sur le port 80, qui doit être accessible depuis Internet."
+  challenge_dns_note: "Traefik prouve le domaine par un enregistrement DNS, via l'API du fournisseur DNS. Le serveur n'a pas besoin d'être accessible depuis Internet."
+  dns_provider_label: "Fournisseur DNS"
+  dns_provider_note: "Code du fournisseur. Codes et variables :"
+  dns_env_label: "Identifiants du fournisseur"
+  dns_env_name: "Nom de la variable"
+  dns_env_value: "Valeur"
+  dns_env_add: "Ajouter une variable"
+  dns_env_remove: "Retirer"
+  dns_env_note: "Stockés chiffrés et jamais réaffichés. Laissez vide une valeur enregistrée pour la conserver. Utilisez un jeton limité à la modification du DNS de ces domaines."
+  dns_resolvers_label: "Serveurs DNS pour la vérification"
+  dns_resolvers_note: "Facultatif, séparés par des virgules. Utile quand le réseau local répond pour ces domaines avec son propre DNS."
+  dns_delay_label: "Attente avant de vérifier l'enregistrement (secondes)"
+  dns_skip_checks_label: "Ne pas vérifier l'enregistrement, seulement attendre"
+  dns_remote_label: "L'utiliser aussi sur les serveurs distants"
+  dns_remote_note: "Les identifiants sont alors aussi stockés sur ces serveurs. Chacun change dès qu'un de ses domaines est ajouté ou modifié."
+  http_port_label: "Port HTTP"
+  https_port_label: "Port HTTPS"
+  ports_note: "Ports de ce serveur utilisés par Traefik, 80 et 443 par défaut. Utilisez les numéros que les visiteurs saisissent dans l'adresse. Les serveurs distants gardent 80 et 443."
+  ports_http_warning: "La validation par HTTP ne fonctionne que si le port 80 sur Internet mène à ce port."
+  applying: "Application des paramètres, les sites sont hors ligne un instant…"
+  settings_error: "La dernière modification a été annulée car Traefik n'a pas démarré avec elle :"
   dashboard_label: Tableau de bord Traefik
   dashboard_note: Exposer le tableau de bord Traefik sur le port 8080
   save_settings: Enregistrer les paramètres

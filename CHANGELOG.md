@@ -9,6 +9,23 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Added
+- **Certificates through a DNS record** (ACME DNS-01), in Settings → Proxy. The
+  server no longer has to be reachable from the internet, so sites on a local
+  network can have HTTPS too. Any DNS provider of
+  [lego](https://go-acme.github.io/lego/dns/) works; its credentials are stored
+  encrypted and passed to the Traefik container as environment variables. HTTP
+  on port 80 stays the default. Remote servers use it only when that is turned
+  on, and then keep a copy of the credentials.
+- **HTTP and HTTPS ports of the proxy** can be changed on the server the panel
+  runs on. Redirects and links in the panel follow the HTTPS port. Links to
+  sites on remote servers get that port too, although those stay on 443.
+- When Traefik does not start with new proxy settings, the previous ones come
+  back and the reason is shown on the page.
+
+### Changed
+- Changing the proxy settings while the proxy is turned off no longer starts it.
+
 ### Fixed
 - Deleting a service removes every container it has: all replicas, including
   those on other servers, the temporary one of a redeploy without downtime and

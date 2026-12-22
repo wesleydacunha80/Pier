@@ -496,7 +496,6 @@ async fn main() -> Result<()> {
             };
             // Unset on a fresh install, where the proxy is meant to come up.
             let proxy_enabled = setting("proxy.enabled") != "false";
-            let proxy_dashboard = setting("proxy.dashboard") == "true";
             let proxy_platform_domain = setting("proxy.platform_domain");
             let proxy_traefik_version = api::proxy::read_traefik_version(&proxy_state)
                 .unwrap_or_else(|_| proxy::DEFAULT_TRAEFIK_VERSION.to_string());
@@ -504,12 +503,12 @@ async fn main() -> Result<()> {
             // Resolve ACME email at auto-start time (not at process start) so a
             // `/setup` that completes after Pier boots still gives Let's Encrypt
             // a valid contact instead of the hardcoded `admin@pier.local`.
-            let acme_email = proxy_state
+            let proxy_options = proxy_state
                 .db
                 .lock()
                 .ok()
-                .map(|db| proxy::read_acme_email(&db))
-                .unwrap_or_else(|| "admin@pier.local".to_string());
+                .map(|db| proxy::options::ProxyOptions::load(&db))
+                .unwrap_or_else(|| proxy::options::ProxyOptions::new("admin@pier.local", false));
 
             // Deploy Traefik FIRST so the new (port-less) static config takes
             // over: this releases host TCP ports (e.g. :5432) that the old
@@ -535,8 +534,7 @@ async fn main() -> Result<()> {
                 proxy::deploy_traefik(
                     &proxy_state.docker,
                     &proxy_data_dir,
-                    &acme_email,
-                    proxy_dashboard,
+                    &proxy_options,
                     &proxy_traefik_version,
                     acme_keep,
                     false,
