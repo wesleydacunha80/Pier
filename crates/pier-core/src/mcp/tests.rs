@@ -441,6 +441,56 @@ async fn an_editor_changes_only_their_own_project() {
 }
 
 #[tokio::test]
+async fn service_secrets_stay_hidden_unless_an_editor_asks() {
+    let p = pier();
+    p.sql(
+        "UPDATE services SET compose_content = 'PASSWORD: hunter2',
+             cluster_config_json = '{\"password\":\"hunter2\"}',
+             git_repo_url = 'https://x:hunter2@git.example/a.git'",
+    );
+    let edu = p.connect("edu", false).await;
+    let vera = p.connect("vera", false).await;
+    let reader = p.connect("edu", true).await;
+    let args = |service: &str, reveal: bool| json!({ "service_id": service, "reveal": reveal });
+
+    for token in [&edu, &vera, &reader] {
+        let (ok, text) = p.call(token, "pier_get_service", args("svc-a", false)).await;
+        assert!(ok && !text.contains("hunter2"), "{text}");
+    }
+    let (ok, text) = p.call(&edu, "pier_get_service", args("svc-a", true)).await;
+    assert!(ok && text.contains("hunter2"), "{text}");
+    // A viewer, an editor elsewhere, and a read-only connection.
+    for (token, service) in [(&vera, "svc-a"), (&edu, "svc-b"), (&reader, "svc-a")] {
+        let (ok, text) = p.call(token, "pier_get_service", args(service, true)).await;
+        assert!(!ok && !text.contains("hunter2"), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn changes_to_the_same_variables_do_not_undo_each_other() {
+    let p = pier();
+    let edu = p.connect("edu", false).await;
+    let set = |n: usize| {
+        let mut vars = serde_json::Map::new();
+        vars.insert(format!("KEY_{n}"), "v".into());
+        p.call(
+            &edu,
+            "pier_update_env",
+            json!({ "service_id": "svc-a", "set": vars }),
+        )
+    };
+    for (ok, text) in futures_util::future::join_all((0..12).map(set)).await {
+        assert!(ok, "{text}");
+    }
+    let (_, env) = p
+        .call(&edu, "pier_get_env", json!({ "service_id": "svc-a" }))
+        .await;
+    for n in 0..12 {
+        assert!(env.contains(&format!("\"KEY_{n}\"")), "KEY_{n}: {env}");
+    }
+}
+
+#[tokio::test]
 async fn role_changes_and_revocation_apply_at_once() {
     let p = pier();
     let edu = p.connect("edu", false).await;

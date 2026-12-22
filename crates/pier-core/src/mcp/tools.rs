@@ -4,7 +4,8 @@
 //! There is deliberately no tool to delete services, projects or backups, to
 //! restore a backup, or to manage people and tokens.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use axum::http::Method;
 use serde_json::{json, Map, Value};
@@ -171,8 +172,11 @@ pub fn all() -> Vec<Tool> {
         tool(
             "pier_get_service",
             "Ver serviço",
-            "Detalhes de um serviço: imagem, portas, compose, contêiner, rede e opções de deploy.",
-            json!({ "service_id": service_id() }),
+            "Detalhes de um serviço: imagem, portas, compose, contêiner, rede e opções de deploy. O compose e a configuração de cluster podem ter senhas e vêm ocultos; reveal traz os reais: só use se a pessoa pedir. reveal exige editor no projeto.",
+            json!({
+                "service_id": service_id(),
+                "reveal": flag("Trazer os valores reais", false),
+            }),
             &["service_id"],
         ),
         tool(
@@ -544,7 +548,7 @@ pub async fn call(c: &Caller, name: &str, a: Args<'_>) -> Result<Value, String> 
         "pier_list_projects" => c.get("/projects").await,
         "pier_get_project" => c.get(&route(&["projects", a.str("project_id")?])?).await,
         "pier_list_services" => list_services(c, &a).await,
-        "pier_get_service" => c.get(&route(&["resources", a.str("service_id")?])?).await,
+        "pier_get_service" => get_service(c, &a).await,
         "pier_service_action" => {
             let action = a.str("action")?;
             if !["start", "stop", "restart", "redeploy"].contains(&action) {
@@ -764,11 +768,52 @@ async fn list_services(c: &Caller, a: &Args<'_>) -> Result<Value, String> {
         .collect())
 }
 
-async fn get_env(c: &Caller, a: &Args<'_>) -> Result<Value, String> {
+/// Whether the real values were asked for, which a read-only connection is
+/// never given.
+fn reveal(c: &Caller, a: &Args<'_>) -> Result<bool, String> {
     let reveal = a.bool("reveal", false)?;
     if reveal && c.read_only {
         return Err("Esta conexão é só para consulta e não mostra senhas.".into());
     }
+    Ok(reveal)
+}
+
+async fn get_service(c: &Caller, a: &Args<'_>) -> Result<Value, String> {
+    let id = a.str("service_id")?;
+    let reveal = reveal(c, a)?;
+    let mut service = c.get(&route(&["resources", id])?).await?;
+    if reveal {
+        // Same requirement as pier_get_env: Pier refuses this below editor.
+        c.get(&route(&["resources", id, "env"])?).await?;
+        return Ok(service);
+    }
+    for key in ["compose_content", "cluster_config_json"] {
+        if service[key].as_str().is_some_and(|s| !s.is_empty()) {
+            service[key] = "(oculto)".into();
+        }
+    }
+    // An address may carry a token: https://user:token@host/repo
+    if service["git_repo_url"]
+        .as_str()
+        .is_some_and(|url| url.contains("://") && url.contains('@'))
+    {
+        service["git_repo_url"] = "(oculto)".into();
+    }
+    Ok(service)
+}
+
+/// A lock of its own for each service, so that two changes to the same
+/// variables wait for each other instead of one undoing the other.
+fn env_lock(service: &str) -> Arc<tokio::sync::Mutex<()>> {
+    type Locks = HashMap<String, Arc<tokio::sync::Mutex<()>>>;
+    static LOCKS: LazyLock<Mutex<Locks>> = LazyLock::new(Mutex::default);
+    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+    locks.entry(service.to_string()).or_default().clone()
+}
+
+async fn get_env(c: &Caller, a: &Args<'_>) -> Result<Value, String> {
+    let reveal = reveal(c, a)?;
     let mut env = c
         .get(&route(&["resources", a.str("service_id")?, "env"])?)
         .await?;
@@ -799,7 +844,10 @@ async fn update_env(c: &Caller, a: &Args<'_>) -> Result<Value, String> {
             "O Pier não permite remover campos do modelo (com letras minúsculas): {locked:?}"
         ));
     }
-    let path = route(&["resources", a.str("service_id")?, "env"])?;
+    let id = a.str("service_id")?;
+    let path = route(&["resources", id, "env"])?;
+    let lock = env_lock(id);
+    let _turn = lock.lock().await;
     // The API replaces the whole map, so start from what is stored.
     let mut env = match c.get(&path).await? {
         Value::Object(env) => env,
