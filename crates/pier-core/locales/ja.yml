@@ -656,7 +656,7 @@ resources_detail:
   wake_now: "今すぐ起動"
   toast_waking: "サービスを起動しています"
   auto_sleep_fast: "高速起動"
-  auto_sleep_fast_desc: "アイドル状態のコンテナを停止せずに凍結します。メモリは保持したまま CPU を使わず、数ミリ秒で再開します。起動のきっかけとなったアクセスには、待機ページなしでアプリが応答します。"
+  auto_sleep_fast_desc: "アイドル状態のコンテナを停止せずに凍結します。メモリは保持したまま CPU を使わず、数ミリ秒で再開します。起動のきっかけとなったアクセスには、待機ページなしでアプリが応答します。接続を開いたままにするアプリ（WebSocket、SSE）には使わないでください。次のアクセスまで凍結されたままになります。"
   auto_sleep_blocked_remote: "利用できません: このサービスは別のサーバーで動いています。"
   auto_sleep_blocked_database: "データベースでは利用できません。"
   auto_sleep_blocked_cluster: "クラスタでは利用できません。"

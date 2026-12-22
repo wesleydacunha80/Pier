@@ -14,7 +14,8 @@ Update a running panel from **Settings → Updates**.
   Advanced, or `auto_sleep_fast` in `PUT /resources/{id}/settings`). The idle
   container is frozen where it would be stopped: it keeps its memory, uses no
   CPU and runs again in milliseconds. The request that wakes it is held and
-  answered by the app itself, with no waiting page.
+  answered by the app itself, with no waiting page. Not for apps that keep
+  connections open (WebSocket, SSE): those stay frozen until another visit.
 - **Sleep now** and **Wake now** on the page of a service that sleeps when idle
   (`POST /resources/{id}/sleep` and `/wake`), to try its wake without waiting
   for the idle time.

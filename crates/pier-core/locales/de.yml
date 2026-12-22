@@ -668,7 +668,7 @@ resources_detail:
   wake_now: "Jetzt aufwecken"
   toast_waking: "Der Dienst wird geweckt"
   auto_sleep_fast: "Schnelles Aufwecken"
-  auto_sleep_fast_desc: "Friert den ungenutzten Container ein, statt ihn anzuhalten. Er behält seinen Arbeitsspeicher, braucht keine CPU und läuft in Millisekunden weiter: Der Besuch, der ihn weckt, wird von der App beantwortet, ohne Warteseite."
+  auto_sleep_fast_desc: "Friert den ungenutzten Container ein, statt ihn anzuhalten. Er behält seinen Arbeitsspeicher, braucht keine CPU und läuft in Millisekunden weiter: Der Besuch, der ihn weckt, wird von der App beantwortet, ohne Warteseite. Nicht für Apps, die Verbindungen offen halten (WebSocket, SSE): Diese bleiben bis zum nächsten Besuch eingefroren."
   auto_sleep_blocked_remote: "Nicht verfügbar: Der Dienst läuft auf einem anderen Server."
   auto_sleep_blocked_database: "Für Datenbanken nicht verfügbar."
   auto_sleep_blocked_cluster: "Für Cluster nicht verfügbar."

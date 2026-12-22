@@ -324,7 +324,10 @@ pub(crate) async fn thaw(state: &AppState, service_id: &str) {
     };
     let thawed = containers::unpause_container(&state.docker, &entry.container).await;
     if thawed.is_ok() {
-        tracing::info!("{} was frozen by auto-sleep and runs again", entry.container);
+        tracing::info!(
+            "{} was frozen by auto-sleep and runs again",
+            entry.container
+        );
     }
 }
 
@@ -711,6 +714,7 @@ async fn put_to_sleep(
     let changed = super::service(state, id)
         .is_none_or(|s| s.status != "running" || s.updated_at != row.updated_at);
     if used || changed || wake::pending(id) {
+        wake::keep_route(state, id, &entry).await;
         mark_awake(state, id);
         return busy();
     }
@@ -938,10 +942,16 @@ mod tests {
     #[test]
     fn requests_are_passed_on_only_to_one_plain_address() {
         assert!(forwardable(&["http://pier-web:3000"]));
-        assert!(forwardable(&["http://pier-web:3000", "http://pier-web:3000"]));
+        assert!(forwardable(&[
+            "http://pier-web:3000",
+            "http://pier-web:3000"
+        ]));
         assert!(!forwardable(&[]));
         assert!(!forwardable(&["https://pier-web:8443"]));
-        assert!(!forwardable(&["http://pier-web:3000", "http://pier-web:9000"]));
+        assert!(!forwardable(&[
+            "http://pier-web:3000",
+            "http://pier-web:9000"
+        ]));
     }
 
     #[test]

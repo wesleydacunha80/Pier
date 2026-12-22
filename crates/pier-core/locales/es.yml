@@ -664,7 +664,7 @@ resources_detail:
   wake_now: "Despertar ahora"
   toast_waking: "Despertando el servicio"
   auto_sleep_fast: "Despertar rápido"
-  auto_sleep_fast_desc: "Congela el contenedor inactivo en lugar de detenerlo. Conserva su memoria, no usa CPU y vuelve a funcionar en milisegundos: la visita que lo despierta la responde la app, sin página de espera."
+  auto_sleep_fast_desc: "Congela el contenedor inactivo en lugar de detenerlo. Conserva su memoria, no usa CPU y vuelve a funcionar en milisegundos: la visita que lo despierta la responde la app, sin página de espera. No sirve para apps que mantienen conexiones abiertas (WebSocket, SSE): quedan congeladas hasta otra visita."
   auto_sleep_blocked_remote: "No disponible: el servicio se ejecuta en otro servidor."
   auto_sleep_blocked_database: "No disponible para bases de datos."
   auto_sleep_blocked_cluster: "No disponible para clústeres."

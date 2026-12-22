@@ -674,7 +674,7 @@ resources_detail:
   wake_now: "Wake now"
   toast_waking: "Waking the service"
   auto_sleep_fast: "Fast wake"
-  auto_sleep_fast_desc: "Freezes the idle container where it would be stopped. It keeps its memory, uses no CPU and runs again in milliseconds: the visit that wakes it is answered by the app, with no waiting page."
+  auto_sleep_fast_desc: "Freezes the idle container where it would be stopped. It keeps its memory, uses no CPU and runs again in milliseconds: the visit that wakes it is answered by the app, with no waiting page. Not for apps that keep connections open (WebSocket, SSE): those stay frozen until another visit."
   auto_sleep_blocked_remote: "Not available: the service runs on another server."
   auto_sleep_blocked_database: "Not available for databases."
   auto_sleep_blocked_cluster: "Not available for clusters."

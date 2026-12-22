@@ -669,7 +669,7 @@ resources_detail:
   wake_now: "Réveiller"
   toast_waking: "Réveil du service en cours"
   auto_sleep_fast: "Réveil rapide"
-  auto_sleep_fast_desc: "Fige le conteneur inactif au lieu de l’arrêter. Il garde sa mémoire, n’utilise pas de CPU et repart en quelques millisecondes : la visite qui le réveille reçoit la réponse de l’application, sans page d’attente."
+  auto_sleep_fast_desc: "Fige le conteneur inactif au lieu de l’arrêter. Il garde sa mémoire, n’utilise pas de CPU et repart en quelques millisecondes : la visite qui le réveille reçoit la réponse de l’application, sans page d’attente. Ne convient pas aux applications qui gardent des connexions ouvertes (WebSocket, SSE) : elles restent figées jusqu’à une autre visite."
   auto_sleep_blocked_remote: "Indisponible : le service tourne sur un autre serveur."
   auto_sleep_blocked_database: "Indisponible pour les bases de données."
   auto_sleep_blocked_cluster: "Indisponible pour les clusters."

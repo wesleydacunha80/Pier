@@ -1,6 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{{ t('canvas.title') }}{% endblock %}
 
+{# The only page that draws uPlot charts, so the only one that loads it. #}
+{% block head %}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/uPlot.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/uPlot.iife.min.js" defer></script>
+{% endblock %}
+
 {% block content %}
 <style>
 /* Dot grid backdrop. A plain CSS class instead of an Alpine :style binding —

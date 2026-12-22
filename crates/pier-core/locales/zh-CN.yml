@@ -651,7 +651,7 @@ resources_detail:
   wake_now: "立即唤醒"
   toast_waking: "正在唤醒服务"
   auto_sleep_fast: "快速唤醒"
-  auto_sleep_fast_desc: "冻结空闲的容器，而不是停止它。容器保留内存、不占用 CPU，并在几毫秒内恢复运行：唤醒它的那次访问由应用直接响应，不显示等待页面。"
+  auto_sleep_fast_desc: "冻结空闲的容器，而不是停止它。容器保留内存、不占用 CPU，并在几毫秒内恢复运行：唤醒它的那次访问由应用直接响应，不显示等待页面。不适用于保持长连接的应用（WebSocket、SSE）：这些连接会一直冻结到下一次访问。"
   auto_sleep_blocked_remote: "不可用：该服务运行在另一台服务器上。"
   auto_sleep_blocked_database: "数据库不支持此功能。"
   auto_sleep_blocked_cluster: "集群不支持此功能。"

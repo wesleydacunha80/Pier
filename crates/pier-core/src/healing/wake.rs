@@ -151,6 +151,10 @@ async fn forward(to: SocketAddr, req: Request) -> Response {
     for name in HOP_BY_HOP {
         headers.remove(name);
     }
+    // Over HTTP/2 the cookies come one to a header; HTTP/1 wants them in one.
+    if let Some(cookies) = joined_cookies(&parts.headers) {
+        headers.insert(header::COOKIE, cookies);
+    }
     // Over HTTP/2 the name asked for is in the address, not in a header.
     if !headers.contains_key(header::HOST) {
         let host = parts.uri.authority().map(|a| a.as_str());
@@ -180,6 +184,31 @@ async fn forward(to: SocketAddr, req: Request) -> Response {
     *response.status_mut() = status;
     *response.headers_mut() = headers;
     response
+}
+
+/// Several `Cookie` headers as the single one they stand for; `None` when
+/// there is at most one.
+fn joined_cookies(headers: &HeaderMap) -> Option<HeaderValue> {
+    let all: Vec<&[u8]> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .map(|v| v.as_bytes())
+        .collect();
+    if all.len() < 2 {
+        return None;
+    }
+    HeaderValue::from_bytes(&all.join(&b"; "[..])).ok()
+}
+
+/// A sleep called off at the last moment: the container never stopped, so the
+/// requests held meanwhile are passed on to it.
+pub(super) async fn keep_route(state: &SharedState, id: &str, entry: &Asleep) {
+    if !entry.forward {
+        return;
+    }
+    if let Some(to) = listening(state, &entry.container, entry.port).await {
+        remember_route(id, to, &entry.token);
+    }
 }
 
 /// The address at which `container` accepts a connection on `port`, reached
@@ -575,6 +604,16 @@ mod tests {
             let expected = format!("{method} /a/b?c=1 shop.example false {sent}");
             assert_eq!(String::from_utf8_lossy(&body), expected);
         }
+    }
+
+    #[test]
+    fn cookies_split_by_http2_are_joined_again() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(joined_cookies(&headers), None);
+        headers.append(header::COOKIE, HeaderValue::from_static("session=1"));
+        assert_eq!(joined_cookies(&headers), None, "nothing to join");
+        headers.append(header::COOKIE, HeaderValue::from_static("csrf=2"));
+        assert_eq!(joined_cookies(&headers).unwrap(), "session=1; csrf=2");
     }
 
     #[tokio::test]
