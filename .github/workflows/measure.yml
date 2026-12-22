@@ -52,6 +52,13 @@ jobs:
           for i in 1 2 3 4 5 6; do docker run -d --name "bench-$i" nginx:alpine >/dev/null; done
           docker ps --format '{{.Names}}'
 
+      - name: A browser
+        working-directory: ${{ runner.temp }}/measure
+        run: |
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+
       - name: Measure both versions
         run: bash "$RUNNER_TEMP/measure/measure.sh" "$RUNNER_TEMP/bin" "$RUNNER_TEMP/out"
 
@@ -59,9 +66,6 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ${{ runner.temp }}/measure
         run: |
-          npm init -y >/dev/null
-          npm install --no-audit --no-fund playwright >/dev/null
-          npx playwright install --with-deps chromium >/dev/null
           bash panel.sh "$RUNNER_TEMP/bin/pier-new" "$RUNNER_TEMP/out"
 
       - name: Summary

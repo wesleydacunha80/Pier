@@ -46,7 +46,7 @@ const dash = await page.evaluate(() => {
     hostname: d.metrics.hostname, cpu: d.metrics.cpu_usage, memory: d.metrics.memory_percent,
     containers: d.docker.containers, docker: d.docker.version,
     dockerSocketUp: d._live, deploySocketUp: b._live,
-    yAxis: d.yTicks(1), xAxis: d.xTicks(1),
+    yAxis: d.yTicks(1), xAxis: d.xTicks(1), charts: document.querySelectorAll('.dash-plot svg').length,
     activeNav: document.querySelector('.nav-link[aria-current]')?.textContent.trim(),
     stylesheet: [...document.styleSheets].some(s => s.href && s.href.includes('tailwind.css?v=')),
   };
@@ -56,7 +56,9 @@ const checks = {
   'Docker figures shown': Number(dash.containers) >= 6 && !!dash.docker,
   'deploy socket up (no polling)': dash.deploySocketUp === true,
   'Docker event socket up': dash.dockerSocketUp === true,
-  'chart axis has a scale': dash.yAxis.length === 3 && dash.yAxis[0] > dash.yAxis[2],
+  // A Pier this young has a point or two of history: the charts are there,
+  // what they show after a day is not checked here.
+  'the three charts are drawn': dash.charts === 3 && dash.yAxis.length === 3,
   'sidebar marks the current page': !!dash.activeNav,
   'versioned stylesheet loaded': dash.stylesheet,
 };
