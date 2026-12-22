@@ -2226,6 +2226,12 @@ pub(crate) fn update_ports_from_compose(state: &AppState, service_id: &str, yaml
 /// protocol when the compose explicitly asks for UDP (`udp`/`both`): a line
 /// without a suffix never overwrites a protocol the operator set in the UI,
 /// so composes without `/udp` leave every existing row untouched.
+///
+/// A service scaled through the load balancer keeps its rows named
+/// `replica_N`, also after going back to one container, while its compose
+/// yields `primary`. When this service already holds the very same
+/// `host:container` mapping under another name, that row is the allocation:
+/// it keeps its name, which is what marks the service as scaled.
 fn upsert_port_rows(
     db: &rusqlite::Connection,
     service_id: &str,
@@ -2267,6 +2273,28 @@ fn upsert_port_rows(
                 }
             }
             None => {
+                match db.execute(
+                    "UPDATE port_allocations \
+                     SET protocol = CASE WHEN ?4 = 'tcp' THEN protocol ELSE ?4 END \
+                     WHERE service_id = ?1 AND host_port = ?2 AND container_port = ?3",
+                    rusqlite::params![
+                        service_id,
+                        *host_port as i64,
+                        *container_port as i64,
+                        protocol,
+                    ],
+                ) {
+                    Ok(0) => {}
+                    Ok(_) => continue,
+                    Err(e) => {
+                        tracing::error!(
+                            "port_allocations UPDATE for {service_id}/{port_name} \
+                             (host={host_port} container={container_port}) failed: {e}"
+                        );
+                        continue;
+                    }
+                }
+
                 let id = uuid::Uuid::new_v4().to_string();
                 match db.execute(
                     "INSERT INTO port_allocations (id, service_id, port_name, host_port, container_port, protocol, is_public, public_port, compose_service) \
@@ -4269,6 +4297,70 @@ networks:
             )
             .unwrap();
         assert_eq!(tagged_public, 0, "the shadowing row is the private default");
+    }
+
+    fn insert_replica(db: &rusqlite::Connection, id: &str, name: &str, host: u16) {
+        db.execute(
+            "INSERT INTO port_allocations \
+             (id, service_id, port_name, host_port, container_port, is_public, public_port) \
+             VALUES (?1, 'svc-web', ?2, ?3, 80, 1, 9000)",
+            rusqlite::params![id, name, host as i64],
+        )
+        .unwrap();
+    }
+
+    /// Scaled to two and back to one: the row is `replica_1`, the compose says
+    /// `primary`. Same port of the same service, so there is nothing to insert.
+    #[test]
+    fn redeploy_after_scaling_down_reuses_the_replica_row() {
+        let db = fresh_ports_db();
+        insert_replica(&db, "r1", "replica_1", 10000);
+
+        upsert_port_rows(
+            &db,
+            "svc-web",
+            &[(None, "primary".into(), 10000, 80)],
+            &["both"],
+        );
+
+        assert_eq!(
+            dump_ports(&db, "svc-web"),
+            vec![(None, "replica_1".to_string(), 10000, 80)]
+        );
+        let (is_public, public_port, protocol): (i64, Option<i64>, String) = db
+            .query_row(
+                "SELECT is_public, public_port, protocol FROM port_allocations WHERE id = 'r1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((is_public, public_port), (1, Some(9000)));
+        assert_eq!(protocol, "both", "protocol asked by the compose was lost");
+    }
+
+    /// A port held by another service is still a conflict: its row must not be
+    /// taken over nor changed.
+    #[test]
+    fn port_held_by_another_service_is_left_alone() {
+        let db = fresh_ports_db();
+        insert_replica(&db, "r1", "replica_1", 10000);
+
+        upsert_port_rows(
+            &db,
+            "svc-other",
+            &[(None, "primary".into(), 10000, 80)],
+            &["udp"],
+        );
+
+        assert!(dump_ports(&db, "svc-other").is_empty());
+        let protocol: String = db
+            .query_row(
+                "SELECT protocol FROM port_allocations WHERE id = 'r1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(protocol, "tcp");
     }
 
     #[test]

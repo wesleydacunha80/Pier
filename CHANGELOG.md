@@ -9,6 +9,11 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Fixed
+- Redeploying a service that was scaled and went back to one container no longer
+  logs a port registration error (`UNIQUE constraint failed`). The port it
+  already holds is recognised as its own.
+
 ## [1.9.100] - 2026-12-22
 
 Fork release on top of 1.9.0. Fork versions count from .100, above every 1.9.x
