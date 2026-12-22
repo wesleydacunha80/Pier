@@ -47,6 +47,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "Abrir ou fechar o menu"
+  toggle_theme: "Alternar tema claro/escuro"
   support_pier: Apoiar o Pier
   deploy_in_progress: Em andamento
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -77,6 +79,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "Kernel"
+  processor: "Processador"
+  processes: "Processos"
+  load: "Carga"
+  free: "livres"
+  now: "agora"
+  min: "Mín"
+  avg: "Méd"
+  max: "Máx"
+  collecting: "Coletando dados…"
   title: Painel
   subtitle: Visão geral do sistema e uso de recursos
   architecture: Arquitetura
@@ -1775,7 +1787,7 @@ settings_index:
   healing_disk_orphans: "Remover também imagens com tag que nada usa"
   healing_run_disk: "Limpar agora"
   healing_ssl: "Tentar de novo certificados perto de vencer"
-  healing_ssl_desc: "O Traefik renova os certificados 30 dias antes. Se algum continuar sem renovar, o Pier reinicia o Traefik para ele tentar de novo: uma vez por dia, entre 3h e 5h, até 3 vezes. Os sites ficam fora do ar por alguns segundos."
+  healing_ssl_desc: "O Traefik renova os certificados 30 dias antes. Se algum continuar sem renovar, o Pier reinicia o Traefik para ele tentar de novo: uma vez por dia, entre 3h e 5h (a qualquer hora quando faltarem menos de 3 dias), até 3 vezes. Os sites ficam fora do ar por alguns segundos."
   healing_ssl_days: "Tentar quando faltarem menos de"
   healing_days: "dias"
   healing_run_ssl: "Tentar agora"

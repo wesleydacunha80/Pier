@@ -211,9 +211,10 @@ async fn wake(state: &SharedState, id: &str) -> Phase {
     }
     if let Err(e) = result {
         tracing::error!("{} could not be woken: {e}", service.name);
-        let note = Note::new("wake_failed", &[("error", &e.to_string())]);
-        super::record(state, "wake", who, false, note);
+        // Said once for each sleep: the tries after it would bury the history.
         if !entry.alerted {
+            let note = Note::new("wake_failed", &[("error", &e.to_string())]);
+            super::record(state, "wake", who, false, note);
             report_failure(state, id, &service.name, entry).await;
         }
         return Phase::Failed(Instant::now());
@@ -275,6 +276,8 @@ mod tests {
             port: 3000,
             token: TOKEN.into(),
             alerted: false,
+            tries: 0,
+            next_try: 0,
         }
     }
 
@@ -333,7 +336,7 @@ mod tests {
 
 /// The layer in front of a router, with a real state behind it.
 #[cfg(test)]
-mod layer_tests {
+pub(crate) mod layer_tests {
     use super::*;
     use crate::state::AppState;
     use axum::{body::Body, routing::get, Router};
@@ -342,7 +345,7 @@ mod layer_tests {
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    fn state(dir: &std::path::Path) -> SharedState {
+    pub(crate) fn state(dir: &std::path::Path) -> SharedState {
         let mut config = crate::config::PierConfig::from_env();
         config.data_dir = dir.to_path_buf();
         // Nothing listens there: no Docker is reached from a test.
@@ -387,6 +390,32 @@ mod layer_tests {
     }
 
     #[tokio::test]
+    async fn a_start_that_keeps_failing_is_reported_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = state(dir.path());
+        let id = "failing-test";
+        {
+            let db = state.db.lock().unwrap();
+            crate::healing::tests::add_service(&db, id, "running");
+            let row = Asleep {
+                since: String::new(),
+                container: "pier-failing-test".into(),
+                port: 1,
+                token: TOKEN.into(),
+                alerted: false,
+                tries: 0,
+                next_try: 0,
+            };
+            settings::put_json(&db, &sleep::asleep_key(id), &row).unwrap();
+        }
+        for _ in 0..3 {
+            assert!(matches!(wake(&state, id).await, Phase::Failed(_)));
+        }
+        let db = state.db.lock().unwrap();
+        assert_eq!(crate::healing::events::list(&db).len(), 1);
+    }
+
+    #[tokio::test]
     async fn no_request_with_the_header_reaches_the_panel() {
         let dir = tempfile::tempdir().unwrap();
         let state = state(dir.path());
@@ -400,6 +429,8 @@ mod layer_tests {
                 port: 1,
                 token: TOKEN.into(),
                 alerted: false,
+                tries: 0,
+                next_try: 0,
             };
             settings::put_json(&db, &sleep::asleep_key(id), &row).unwrap();
         }

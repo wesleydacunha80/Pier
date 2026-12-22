@@ -9,6 +9,21 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Added
+- MCP server (`mcp/`) to operate Pier from Claude and other AI clients. It uses
+  the person's own API token, so their global and project roles apply.
+- The dashboard shows host facts, gauges and 24-hour charts of CPU, memory and
+  disk. The history is kept in memory and starts over when Pier restarts.
+
+### Fixed
+- The containers and images pages follow the light theme.
+- On narrow screens the sidebar can be closed and wide tables scroll sideways.
+- Icon-only buttons have labels and switches show keyboard focus.
+- Auto-healing: containers stopped by hand stay stopped, a service that cannot
+  be woken is no longer retried forever, one certificate that fails does not stop
+  the retries of the others, and scheduled tasks keep a service from sleeping.
+- Auto-healing texts are translated in all eight languages.
+
 ## [1.9.104] - 2026-12-22
 
 ### Added

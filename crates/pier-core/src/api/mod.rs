@@ -455,6 +455,7 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         // users; mutating ops (cleanup, update, timezone, logs) live in
         // admin_only.
         .route("/system/metrics", get(system::metrics))
+        .route("/system/metrics/history", get(system::metrics_history))
         .route("/system/docker", get(system::docker_info))
         .route("/system/info", get(system::info))
         .route("/system/disk-usage", get(system::disk_usage))

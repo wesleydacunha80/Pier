@@ -430,6 +430,72 @@ mod tests {
         assert_eq!(resolve_locale(&no_header), "en");
     }
 
+    /// Each auto-healing text is in every catalog, not left to the English
+    /// fallback, with the values of the English one. Those of the two panel
+    /// pages go inside JS strings, so they carry no quote.
+    #[test]
+    fn auto_healing_texts_are_in_every_catalog() {
+        const SECTIONS: [(&str, &str); 6] = [
+            (
+                "resources_detail",
+                "sleeping_hint auto_sleep auto_sleep_desc auto_sleep_off auto_sleep_saved \
+                 auto_sleep_blocked_remote auto_sleep_blocked_database auto_sleep_blocked_cluster \
+                 auto_sleep_blocked_scaled auto_sleep_blocked_multi_container \
+                 auto_sleep_blocked_no_domain auto_sleep_blocked_public_port \
+                 auto_sleep_blocked_dependency auto_sleep_blocked_scheduled \
+                 auto_sleep_blocked_migrating",
+            ),
+            (
+                "settings_index",
+                "tab_auto_healing healing_title healing_desc healing_crash healing_crash_desc \
+                 healing_unhealthy healing_disk healing_disk_desc healing_disk_threshold \
+                 healing_disk_orphans healing_run_disk healing_ssl healing_ssl_desc \
+                 healing_ssl_days healing_days healing_run_ssl healing_confirm_ssl healing_sleep \
+                 healing_sleep_desc healing_problems healing_gave_up healing_attempts \
+                 healing_events healing_no_events healing_running healing_nothing \
+                 healing_kind_crash healing_kind_disk healing_kind_ssl healing_kind_sleep \
+                 healing_kind_wake",
+            ),
+            ("wake_page", "title starting failed"),
+            (
+                "healing_events",
+                "problem_restarting problem_exited problem_missing problem_unhealthy \
+                 crash_restarted crash_failed crash_gave_up disk_cleaned disk_failed ssl_retried \
+                 ssl_failed ssl_gave_up sleep_done sleep_refused_port sleep_refused_traefik \
+                 wake_done wake_failed wake_silent",
+            ),
+            (
+                "errors.healing",
+                "invalid_disk_threshold invalid_ssl_days invalid_minutes",
+            ),
+            (
+                "alert_messages",
+                "healing_restarted healing_gave_up healing_wake_failed healing_disk_still_full \
+                 healing_ssl_gave_up",
+            ),
+        ];
+        let backend = crate::_rust_i18n_backend();
+        for locale in rust_i18n::available_locales!() {
+            let locale = locale.to_string();
+            for (section, names) in SECTIONS {
+                for name in names.split_whitespace() {
+                    let key = format!("{section}.{name}");
+                    let english = backend.translate("en", &key).expect(&key);
+                    let text = backend.translate(&locale, &key);
+                    let text = text.unwrap_or_else(|| panic!("{locale}: {key} is missing"));
+                    assert_eq!(
+                        text.matches("%{").count(),
+                        english.matches("%{").count(),
+                        "{locale}: {key}"
+                    );
+                    if matches!(section, "resources_detail" | "settings_index") {
+                        assert!(!text.contains(['\'', '"']), "{locale}: {key}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Every non-English catalog resolves to real translations distinct from the
     /// English source for prose keys.
     #[test]

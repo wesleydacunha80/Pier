@@ -142,6 +142,7 @@ Re-running the one-liner is always safe — it is the same update, done by hand.
 **Developer Experience**
 - ⚡ Web UI built with HTMX + Alpine.js — dark mode, real-time, responsive
 - 🔑 JWT authentication with bcrypt password hashing
+- 🤖 [MCP server](mcp/README.md) — operate Pier from Claude and other AI clients, within your own roles
 - 🗃 Embedded SQLite — no external database required
 - ⚙️ One-command server setup
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ current_locale() }}" :class="{ 'dark': dark }" x-data="{ sidebarOpen: true, dark: localStorage.getItem('pier-theme') !== 'light' }" x-init="$watch('dark', v => localStorage.setItem('pier-theme', v ? 'dark' : 'light'))" style="margin:0;padding:0;background:#fff">
+<html lang="{{ current_locale() }}" :class="{ 'dark': dark }" x-data="{ sidebarOpen: window.innerWidth >= 1024, dark: localStorage.getItem('pier-theme') !== 'light' }" x-init="$watch('dark', v => localStorage.setItem('pier-theme', v ? 'dark' : 'light'))">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -12,7 +12,6 @@
         /* Instant dark mode — prevent white flash */
         if (localStorage.getItem('pier-theme') !== 'light') {
             document.documentElement.classList.add('dark');
-            document.documentElement.style.background = '#030712';
         }
         /* Plural form of a count computed in the browser: pl(n, forms), with forms
            emitted by the pf('base') template function; picks the CLDR category for
@@ -51,11 +50,13 @@
     <style>
         html, body { margin: 0; padding: 0; }
         html { background: #fff; }
-        html.dark { background: #030712; }
+        html.dark { background: #030712; color-scheme: dark; }
         [x-cloak] { display: none !important; }
+        button.focus\:outline-none:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: .01ms !important; } }
         .spinner { animation: spin 1s linear infinite; }
         @keyframes spin { to { transform: rotate(360deg); } }
-        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         .dark ::-webkit-scrollbar-track { background: rgb(17 24 39); }
         ::-webkit-scrollbar-thumb { background: rgb(203 213 225); border-radius: 3px; }
@@ -65,17 +66,17 @@
 <body class="bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100 h-screen flex flex-col overflow-hidden transition-colors" style="margin:0;padding:0">
 
     <!-- Header -->
-    <header class="h-14 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800/50 flex items-center justify-between px-5 shrink-0 z-10">
-        <div class="flex items-center gap-3">
-            <button @click="sidebarOpen = !sidebarOpen" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors lg:hidden" x-show="!sidebarOpen">
+    <header class="h-14 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800/50 flex items-center justify-between px-3 shrink-0 z-10">
+        <div class="flex items-center gap-2 shrink-0">
+            <button @click="sidebarOpen = !sidebarOpen" class="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors lg:hidden" aria-label="{{ t('layout.toggle_menu') }}" :aria-expanded="sidebarOpen">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
             <div class="flex items-center gap-2.5">
                 <img src="/static/apple-touch-icon.png" alt="" width="32" height="32" class="w-8 h-8 rounded-lg">
-                <span class="text-lg tracking-wide text-gray-900 dark:text-white" style="font-family: 'Allerta Stencil', sans-serif;">[ PIER ]</span>
+                <span class="text-lg tracking-wide whitespace-nowrap text-gray-900 dark:text-white" style="font-family: 'Allerta Stencil', sans-serif;">[ PIER ]</span>
             </div>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex items-center gap-1">
             <!-- Updates waiting on this server. The endpoint is for administrators;
                  everyone else gets a 403 and no badge. -->
             <a href="/updates" x-data="updatesBadge()" @updates-changed.window="show($event.detail)" x-show="count" x-cloak
@@ -83,7 +84,7 @@
                :class="urgent ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-500/20' : 'bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-500/20'"
                x-text="label.replace('%{count}', count)"></a>
             <a href="https://pier.team" target="_blank" rel="noopener noreferrer"
-               class="text-xs text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">v{{ version }}</a>
+               class="hidden md:inline text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 transition-colors">v{{ version }}</a>
             <button @click="$dispatch('support-open')"
                     class="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                     aria-label="{{ t('layout.support_pier') }}">
@@ -111,7 +112,7 @@
                     </template>
                 </div>
             </div>
-            <button @click="dark = !dark"
+            <button @click="dark = !dark" aria-label="{{ t('layout.toggle_theme') }}" title="{{ t('layout.toggle_theme') }}"
                     class="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
                 <template x-if="dark">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
@@ -124,12 +125,13 @@
                 <div class="w-7 h-7 bg-gray-200 dark:bg-gray-700 rounded-full flex items-center justify-center text-xs font-medium text-gray-600 dark:text-gray-300">
                     {{ user[0:1]|upper }}
                 </div>
-                <span class="text-sm text-gray-600 dark:text-gray-300">{{ user }}</span>
+                <span class="hidden md:inline text-sm text-gray-600 dark:text-gray-300">{{ user }}</span>
                 <button type="button"
                         onclick="fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'same-origin' }).finally(() => { window.location.href = '/login'; })"
+                        aria-label="{{ t('common.logout') }}" title="{{ t('common.logout') }}"
                         class="ml-2 flex items-center gap-1 text-xs text-gray-400 hover:text-red-500 dark:hover:text-red-400 transition-colors">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
-                    {{ t('common.logout') }}
+                    <span class="hidden md:inline">{{ t('common.logout') }}</span>
                 </button>
             </div>
         </div>
@@ -166,7 +168,7 @@
                 <div class="pt-3 pb-1" x-show="sidebarOpen" x-cloak>
                     <button type="button" @click="toggle('integrations')"
                             :aria-expanded="open.integrations ? 'true' : 'false'"
-                            class="w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
+                            class="w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
                         <span>{{ t('nav.group.integrations') }}</span>
                         <svg class="w-3 h-3 shrink-0 transition-transform duration-200" :class="open.integrations && 'rotate-90'"
                              fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -208,7 +210,7 @@
                 <div class="pt-3 pb-1" x-show="sidebarOpen" x-cloak>
                     <button type="button" @click="toggle('networking')"
                             :aria-expanded="open.networking ? 'true' : 'false'"
-                            class="w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
+                            class="w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
                         <span>{{ t('nav.group.networking') }}</span>
                         <svg class="w-3 h-3 shrink-0 transition-transform duration-200" :class="open.networking && 'rotate-90'"
                              fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -243,7 +245,7 @@
                 <div class="pt-3 pb-1" x-show="sidebarOpen" x-cloak>
                     <button type="button" @click="toggle('system')"
                             :aria-expanded="open.system ? 'true' : 'false'"
-                            class="w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest text-gray-400 dark:text-gray-600 hover:text-gray-600 dark:hover:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
+                            class="w-full flex items-center justify-between px-3 py-1 rounded-md text-[10px] font-semibold uppercase tracking-widest text-gray-500 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/50 transition-colors">
                         <span>{{ t('nav.group.system') }}</span>
                         <svg class="w-3 h-3 shrink-0 transition-transform duration-200" :class="open.system && 'rotate-90'"
                              fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -313,7 +315,7 @@
             </nav>
             <!-- Toggle -->
             <div class="mt-auto p-3 border-t border-gray-200 dark:border-gray-800/50 shrink-0 hidden lg:block">
-                <button @click="sidebarOpen = !sidebarOpen"
+                <button @click="sidebarOpen = !sidebarOpen" aria-label="{{ t('layout.toggle_menu') }}"
                         class="w-full flex items-center justify-center py-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
                     <svg x-show="sidebarOpen" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 19l-7-7 7-7m8 14l-7-7 7-7"/></svg>
                     <svg x-show="!sidebarOpen" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 5l7 7-7 7M5 5l7 7-7 7"/></svg>
@@ -344,7 +346,7 @@
     {% include "partials/support_modal.html" %}
 
     <!-- Toast Notifications -->
-    <div x-data="toastManager()" x-on:toast.window="add($event.detail)" class="fixed top-4 right-4 z-50 space-y-2" x-cloak>
+    <div x-data="toastManager()" x-on:toast.window="add($event.detail)" class="fixed top-4 right-4 z-50 space-y-2" role="status" aria-live="polite" x-cloak>
         <template x-for="t in toasts" :key="t.id">
             <div x-show="t.visible"
                  x-transition:enter="transition ease-out duration-200"

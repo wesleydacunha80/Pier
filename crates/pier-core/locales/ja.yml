@@ -47,6 +47,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "メニューの開閉"
+  toggle_theme: "ライト/ダークテーマの切り替え"
   support_pier: Pierを支援
   deploy_in_progress: 進行中
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -76,6 +78,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "カーネル"
+  processor: "プロセッサ"
+  processes: "プロセス"
+  load: "負荷"
+  free: "空き"
+  now: "現在"
+  min: "最小"
+  avg: "平均"
+  max: "最大"
+  collecting: "データを収集中…"
   title: ダッシュボード
   subtitle: システムの概要とリソース使用状況
   architecture: アーキテクチャ
@@ -633,6 +645,21 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  sleeping_hint: "使われていないため停止しています。次のアクセスで起動します。"
+  auto_sleep: "アイドル時にスリープ"
+  auto_sleep_desc: "この時間トラフィックがないとコンテナを停止します。次のアクセスで起動し、起動が終わるまで待たせます。ボットや死活監視のアクセスでも起動し、スリープ中に送信されたフォームは再送信が必要です。バックグラウンドで処理を行うアプリには使わないでください。"
+  auto_sleep_off: "オフ"
+  auto_sleep_saved: "保存しました"
+  auto_sleep_blocked_remote: "利用できません: このサービスは別のサーバーで動いています。"
+  auto_sleep_blocked_database: "データベースでは利用できません。"
+  auto_sleep_blocked_cluster: "クラスタでは利用できません。"
+  auto_sleep_blocked_scaled: "サービスに複数のレプリカがある間は利用できません。"
+  auto_sleep_blocked_multi_container: "複数のコンテナを持つサービスでは利用できません。"
+  auto_sleep_blocked_no_domain: "有効なドメインが必要です。サービスを起動できるのはアクセスだけです。"
+  auto_sleep_blocked_public_port: "公開ポートがある場合は利用できません。そのポートへの接続ではサービスを起動できません。"
+  auto_sleep_blocked_dependency: "利用できません: 別のサービスがこのサービスに依存しています。"
+  auto_sleep_blocked_scheduled: "利用できません: スケジュールがこのサービスを使用しています。"
+  auto_sleep_blocked_migrating: "サービスの移動中は利用できません。"
   page_title: リソース
   rename_hint: ダブルクリックで名前を変更
   save: 保存
@@ -1717,6 +1744,37 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_auto_healing: "自動修復"
+  healing_title: "自動修復"
+  healing_desc: "Pier が自分で解決する問題です。"
+  healing_crash: "停止したサービスを再起動"
+  healing_crash_desc: "単に異常終了したコンテナは Docker が再起動します。再起動を繰り返す、一度も起動していない、または消えてしまった場合は Pier が引き継ぎ、最大5回試した後にアラートを1回送ります。ご自身で停止したコンテナはそのままにします。"
+  healing_unhealthy: "ヘルスチェックに失敗するコンテナも再起動する（データベースは除く）"
+  healing_disk: "ディスクがいっぱいになったら掃除する"
+  healing_disk_desc: "不要になったイメージと古いビルドキャッシュを削除します。実行は最短でも6時間おきです。コンテナとボリュームは削除しません。"
+  healing_disk_threshold: "この使用率から掃除する"
+  healing_disk_orphans: "どこからも使われていないタグ付きイメージも削除する"
+  healing_run_disk: "今すぐ掃除"
+  healing_ssl: "期限が近い証明書を再取得"
+  healing_ssl_desc: "Traefik は期限の30日前に証明書を更新します。それでも更新されない場合、Pier は Traefik を再起動して再試行させます。1日1回、午前3時から5時の間に（残り3日未満の場合は時間を問わず）、最大3回です。その間、サイトは数秒間停止します。"
+  healing_ssl_days: "残り日数がこれ未満なら再試行"
+  healing_days: "日"
+  healing_run_ssl: "今すぐ再試行"
+  healing_confirm_ssl: "期限が近い証明書がある場合、Traefik が再起動し、すべてのサイトが数秒間停止します。続行しますか？"
+  healing_sleep: "アイドル状態のサービスをスリープ"
+  healing_sleep_desc: "各サービスのページの「詳細設定」で選びます。現在スリープ中のサービス:"
+  healing_problems: "問題のあるサービス"
+  healing_gave_up: "再試行を中止"
+  healing_attempts: "試行 %{count} 回"
+  healing_events: "最近の動作"
+  healing_no_events: "まだ何もありません。"
+  healing_running: "実行中…"
+  healing_nothing: "することはありません。"
+  healing_kind_crash: "再起動"
+  healing_kind_disk: "ディスク"
+  healing_kind_ssl: "証明書"
+  healing_kind_sleep: "スリープ"
+  healing_kind_wake: "起動"
   page_title: 設定
   heading: 設定
   subheading: アプリケーションの設定
@@ -2464,10 +2522,41 @@ db_field:
   hint_existing: Pierは選択したPostgreSQL内に、このサービス用のデータベースとユーザーを作成します。
   hint_url: データベースは既に存在し、このサーバーから接続可能である必要があります。
 
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "起動しています…"
+  starting: "このサイトは休止していたため起動しています。ページは自動で再読み込みされます。"
+  failed: "このサイトを起動できませんでした。1分後にもう一度お試しください。"
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "再起動を繰り返している状態"
+  problem_exited: "停止している状態"
+  problem_missing: "コンテナがない状態"
+  problem_unhealthy: "ヘルスチェックに失敗している状態"
+  crash_restarted: "%{problem}でした。再起動しました（%{attempt}回目）。"
+  crash_failed: "%{problem}でした。%{attempt}回目の試行は失敗しました: %{error}"
+  crash_gave_up: "%{attempts}回試した後も%{problem}です。回復するか、変更されるまで Pier は再試行しません。"
+  disk_cleaned: "ディスク使用率が %{before} から %{after} になりました。%{freed} を解放しました。"
+  disk_failed: "ディスク使用率が %{before} から %{after} になりました。エラーがあります: %{error}"
+  ssl_retried: "更新のため Traefik を再起動しました: %{domains}"
+  ssl_failed: "%{domains} を更新するための Traefik の再起動に失敗しました: %{error}"
+  ssl_gave_up: "最後の試行後も更新されていません: %{domains}"
+  sleep_done: "トラフィックがないため、コンテナを停止しました。"
+  sleep_refused_port: "スリープしませんでした: 他のマシンに公開されたポートがあるか、サーバーのネットワークを使用しているため、そこへの接続ではサービスを起動できません。"
+  sleep_refused_traefik: "スリープしませんでした: Traefik が Pier に到達できないため、アクセスしても起動できません。"
+  wake_done: "%{seconds} 秒で起動しました。"
+  wake_failed: "起動できませんでした: %{error}"
+  wake_silent: "起動しましたが、ポート %{port} で応答がありません。"
+
 # API error messages (AppError). Framework-level errors are resolved in
 # error.rs; per-handler messages are wrapped with `i18n::te(..)` at the call
 # site. Interpolated values use `%{name}` placeholders filled by `te_args`.
 errors:
+  healing:
+    invalid_disk_threshold: "ディスク使用率は50から98パーセントの範囲で指定してください"
+    invalid_ssl_days: "日数は3から25の範囲で指定してください"
+    invalid_minutes: "対応していないアイドル時間です"
   unauthorized: 認証されていません
   docker: Dockerエラー
   database: データベースエラー
@@ -2978,6 +3067,11 @@ state_labels:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} が停止していたため、Pier が再起動しています"
+  healing_gave_up: "%{service} は%{attempts}回試した後も停止したままです。Pier は再試行を中止しました"
+  healing_wake_failed: "スリープ中の %{service} を起動できませんでした"
+  healing_disk_still_full: "掃除後もディスクの使用率は %{percent} のままです"
+  healing_ssl_gave_up: "3回試した後も証明書が更新されていません: %{domains}"
   resolved: "解決済み"
   severity_info: "情報"
   severity_warning: "警告"

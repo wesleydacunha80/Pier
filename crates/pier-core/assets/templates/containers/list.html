@@ -6,12 +6,12 @@
     <!-- Header -->
     <div class="flex items-center justify-between">
         <div>
-            <h2 class="text-xl font-semibold text-white">{{ t('containers_list.heading') }}</h2>
+            <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('containers_list.heading') }}</h2>
             <p class="text-sm text-gray-500 mt-1">{{ t('containers_list.subtitle') }}</p>
         </div>
-        <label class="flex items-center gap-2 text-sm text-gray-400">
+        <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
             <input type="checkbox" x-model="showAll" @change="refresh()"
-                   class="rounded bg-gray-800 border-gray-600 text-blue-600 focus:ring-blue-500">
+                   class="rounded bg-gray-100 dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
             {{ t('containers_list.show_stopped') }}
         </label>
     </div>
@@ -20,10 +20,10 @@
     <div x-show="loading" class="text-center py-12 text-gray-500">{{ t('containers_list.loading') }}</div>
 
     <!-- Table -->
-    <div x-show="!loading" class="bg-gray-900 border border-gray-800/50 rounded-xl overflow-hidden">
+    <div x-show="!loading" class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl overflow-x-auto">
         <table class="w-full text-sm">
             <thead>
-                <tr class="border-b border-gray-800/50">
+                <tr class="border-b border-gray-200 dark:border-gray-800/50">
                     <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('containers_list.col_name') }}</th>
                     <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('containers_list.col_image') }}</th>
                     <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('containers_list.col_status') }}</th>
@@ -31,21 +31,21 @@
                     <th class="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('containers_list.col_actions') }}</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-800/30">
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800/50">
                 <template x-for="c in containers" :key="c.id">
-                    <tr class="hover:bg-gray-800/30 transition-colors">
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/30 transition-colors">
                         <td class="px-4 py-3">
-                            <a :href="'/containers/' + c.id" class="text-blue-400 hover:text-blue-300 font-medium"
+                            <a :href="'/containers/' + c.id" class="text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300 font-medium"
                                x-text="c.name"></a>
                         </td>
-                        <td class="px-4 py-3 text-gray-400 font-mono text-xs" x-text="c.image"></td>
+                        <td class="px-4 py-3 text-gray-600 dark:text-gray-400 font-mono text-xs" x-text="c.image"></td>
                         <td class="px-4 py-3">
                             <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium"
                                   :class="c.state === 'running'
-                                    ? 'bg-green-500/10 text-green-400'
+                                    ? 'bg-green-500/10 text-green-600 dark:text-green-400'
                                     : c.state === 'paused'
-                                    ? 'bg-yellow-500/10 text-yellow-400'
-                                    : 'bg-gray-500/10 text-gray-400'">
+                                    ? 'bg-yellow-500/10 text-yellow-700 dark:text-yellow-400'
+                                    : 'bg-gray-500/10 text-gray-600 dark:text-gray-400'">
                                 <span class="w-1.5 h-1.5 rounded-full"
                                       :class="c.state === 'running' ? 'bg-green-400' : c.state === 'paused' ? 'bg-yellow-400' : 'bg-gray-500'"></span>
                                 <span x-text="stateLabel(c.state)"></span>
@@ -56,18 +56,18 @@
                             <div class="flex items-center justify-end gap-1">
                                 <template x-if="c.state !== 'running'">
                                     <button @click="action(c.id, 'start')"
-                                            class="px-2 py-1 text-xs rounded bg-green-600/20 text-green-400 hover:bg-green-600/30 transition-colors">
+                                            class="px-2 py-1 text-xs rounded bg-green-600/20 text-green-600 dark:text-green-400 hover:bg-green-600/30 transition-colors">
                                         {{ t('containers_list.action_start') }}
                                     </button>
                                 </template>
                                 <template x-if="c.state === 'running'">
                                     <button @click="action(c.id, 'stop')"
-                                            class="px-2 py-1 text-xs rounded bg-yellow-600/20 text-yellow-400 hover:bg-yellow-600/30 transition-colors">
+                                            class="px-2 py-1 text-xs rounded bg-yellow-600/20 text-yellow-700 dark:text-yellow-400 hover:bg-yellow-600/30 transition-colors">
                                         {{ t('containers_list.action_stop') }}
                                     </button>
                                 </template>
                                 <button @click="action(c.id, 'restart')"
-                                        class="px-2 py-1 text-xs rounded bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 transition-colors">
+                                        class="px-2 py-1 text-xs rounded bg-blue-600/20 text-blue-600 dark:text-blue-400 hover:bg-blue-600/30 transition-colors">
                                     {{ t('containers_list.action_restart') }}
                                 </button>
                             </div>

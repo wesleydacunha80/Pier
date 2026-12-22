@@ -29,6 +29,27 @@ pub struct SslState {
     pub attempts: u32,
     pub last_try: i64,
     pub gave_up: bool,
+    /// Hosts that were late when last looked.
+    #[serde(default)]
+    pub hosts: Vec<String>,
+}
+
+impl SslState {
+    /// Take in the hosts late now. One that was not late before starts the count
+    /// over: giving up on a host must not keep the others from a try. Returns
+    /// whether anything changed.
+    fn follow(&mut self, late: &[(String, i64)]) -> bool {
+        let hosts: Vec<String> = late.iter().map(|(host, _)| host.clone()).collect();
+        if hosts == self.hosts {
+            return false;
+        }
+        if hosts.iter().any(|host| !self.hosts.contains(host)) {
+            self.attempts = 0;
+            self.gave_up = false;
+        }
+        self.hosts = hosts;
+        true
+    }
 }
 
 /// Our hosts whose certificate ends within `days`, with the days left. Hosts
@@ -115,6 +136,9 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
         settings::put_json(&db, STATE, st)
     };
+    if st.follow(&late) {
+        store(&st)?;
+    }
     let names = late
         .iter()
         .map(|(host, days)| format!("{host} ({days}d)"))
@@ -207,6 +231,7 @@ mod tests {
             attempts,
             last_try,
             gave_up,
+            ..Default::default()
         };
         assert!(!should_renew(
             1,
@@ -217,6 +242,28 @@ mod tests {
         assert!(should_renew(1, &st(2, now - RETRY_AFTER, false), now, 3));
         assert!(!should_renew(1, &st(3, 0, false), now, 3));
         assert!(!should_renew(1, &st(0, 0, true), now, 3));
+    }
+
+    #[test]
+    fn a_newly_late_host_is_tried_after_giving_up_on_another() {
+        let late = |names: &[&str]| -> Vec<(String, i64)> {
+            names.iter().map(|n| (n.to_string(), 5)).collect()
+        };
+        let mut st = SslState::default();
+        assert!(st.follow(&late(&["a.example"])));
+        st.attempts = MAX_ATTEMPTS;
+        st.gave_up = true;
+        assert!(!st.follow(&late(&["a.example"])));
+        assert!(st.gave_up);
+        assert!(st.follow(&late(&["a.example", "b.example"])));
+        assert_eq!((st.attempts, st.gave_up), (0, false));
+        // One that got renewed changes nothing for the rest, and counts as new
+        // the next time it is late.
+        st.gave_up = true;
+        assert!(st.follow(&late(&["a.example"])));
+        assert!(st.gave_up);
+        assert!(st.follow(&late(&["a.example", "b.example"])));
+        assert!(!st.gave_up);
     }
 
     #[test]

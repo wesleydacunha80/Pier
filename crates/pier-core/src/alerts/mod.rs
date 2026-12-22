@@ -344,6 +344,13 @@ async fn send_and_record(
             rusqlite::params![event_id, rule.id, state_label, value, short_msg, delivered, err],
         )?;
 
+        // An event sent through a measured rule (auto-healing giving up on a
+        // certificate) leaves it as it was: marked `firing`, the next reading
+        // of the metric could announce it as resolved.
+        if msg.context.is_some() && msg.metric == "ssl_expiry" {
+            return delivery;
+        }
+
         if state_label == "firing" {
             db.execute(
                 "UPDATE alert_rules SET last_triggered_at = datetime('now'), last_state = 'firing', updated_at = datetime('now') WHERE id = ?1",
@@ -358,4 +365,41 @@ async fn send_and_record(
     }
 
     delivery
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn an_event_leaves_a_measured_rule_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::healing::wake::layer_tests::state(dir.path());
+        // No webhook in it: the send fails before reaching the network.
+        let key = crate::crypto::get_secret_key();
+        let config = crate::crypto::encrypt("{}", &key).unwrap();
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE alert_rules SET enabled = 1, channel = 'discord', channel_config_enc = ?1
+                 WHERE id = 'preset-ssl-expiring'",
+                [&config],
+            )
+            .unwrap();
+
+        super::hooks::fire_event(&state, "ssl_expiry", None, "gave up".into()).await;
+
+        let (events, last_state): (i64, String) = state
+            .db
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM alert_events), last_state
+                 FROM alert_rules WHERE id = 'preset-ssl-expiring'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((events, last_state.as_str()), (1, "ok"));
+    }
 }

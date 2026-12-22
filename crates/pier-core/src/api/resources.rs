@@ -3381,6 +3381,20 @@ pub async fn remove(
     Json(body): Json<DeleteRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Admin)?;
+    // Refused at once: a redeploy keeps its turn until it ends. Asked again
+    // below, for a deploy that starts while this waits for its turn.
+    let deploying = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        is_deploying(&db, &id)?
+    };
+    if deploying {
+        return Err(AppError::Conflict(crate::i18n::te(
+            "errors.resources.service_is_deploying",
+        )));
+    }
     let _guard = crate::healing::guard::lock(&id).await;
     let name = {
         let db = state
@@ -3620,6 +3634,7 @@ pub async fn stop(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    crate::healing::guard::note_stop(&id);
     let _guard = crate::healing::guard::lock_briefly(&id).await;
     let name = {
         let db = state
@@ -3913,6 +3928,7 @@ pub async fn redeploy(
         catalog_id.as_deref().unwrap_or("docker-compose"),
     );
 
+    let stops = crate::healing::guard::stops_asked(&id);
     // Set status to deploying
     {
         let db = state
@@ -3932,7 +3948,7 @@ pub async fn redeploy(
     // need the result inline.
     let state_clone = std::sync::Arc::clone(&state);
     tokio::spawn(async move {
-        redeploy_catalog_stack(state_clone, id, stack_name, yaml, no_cache).await;
+        redeploy_catalog_stack(state_clone, id, stack_name, yaml, no_cache, stops).await;
     });
     Ok(Json(serde_json::json!({"ok": true, "status": "deploying"})))
 }
@@ -3947,8 +3963,19 @@ async fn redeploy_catalog_stack(
     stack_name: String,
     yaml: String,
     no_cache: bool,
+    stops: u64,
 ) {
     let _guard = crate::healing::guard::lock(&id).await;
+    // A Stop still ending when this redeploy was asked has marked the service
+    // stopped since. One asked after the redeploy still holds.
+    if crate::healing::guard::stops_asked(&id) == stops {
+        if let Ok(db) = state.db.lock() {
+            let _ = db.execute(
+                "UPDATE services SET status = 'deploying', updated_at = datetime('now') WHERE id = ?1",
+                [&id],
+            );
+        }
+    }
     // Registry auth scoped to this service's project.
     let auth_map = state
         .db
@@ -6871,6 +6898,43 @@ mod tests {
         )
         .unwrap();
         assert!(!super::is_deploying(&db, "svc").unwrap());
+    }
+
+    #[tokio::test]
+    async fn deleting_during_a_redeploy_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::healing::wake::layer_tests::state(dir.path());
+        state
+            .db
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO services (id, name, status) VALUES ('busy', 'busy', 'deploying')",
+                [],
+            )
+            .unwrap();
+        // The turn the redeploy holds until it ends.
+        let _redeploy = crate::healing::guard::lock("busy").await;
+
+        let user = super::AuthUser {
+            id: "u".into(),
+            username: "u".into(),
+            role: "admin".into(),
+            global_role: super::GlobalRole::Owner,
+            session_id: String::new(),
+            is_peer: false,
+        };
+        let deletion = super::remove(
+            super::State(state),
+            axum::Extension(user),
+            super::Path("busy".to_string()),
+            axum::extract::Query(Default::default()),
+            super::Json(super::DeleteRequest { password: None }),
+        );
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(5), deletion)
+            .await
+            .expect("waited for the redeploy");
+        assert!(matches!(answer, Err(super::AppError::Conflict(_))));
     }
 
     #[test]

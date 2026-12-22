@@ -17,6 +17,20 @@ use tokio::sync::OwnedMutexGuard;
 static GUARDS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Stops asked for each service since Pier started.
+static STOPS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn note_stop(service_id: &str) {
+    let mut map = STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    *map.entry(service_id.to_string()).or_default() += 1;
+}
+
+/// For work that waits its turn, to tell whether a Stop came meanwhile.
+pub(crate) fn stops_asked(service_id: &str) -> u64 {
+    let map = STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    map.get(service_id).copied().unwrap_or(0)
+}
+
 const PATIENCE: std::time::Duration =
     std::time::Duration::from_millis(if cfg!(test) { 50 } else { 5_000 });
 
@@ -51,5 +65,13 @@ mod tests {
         assert!(super::lock_briefly("guard-a").await.is_none());
         drop(held);
         assert!(super::try_lock("guard-a").is_some());
+    }
+
+    #[test]
+    fn stops_are_counted_for_each_service() {
+        let before = super::stops_asked("guard-c");
+        super::note_stop("guard-c");
+        assert_eq!(super::stops_asked("guard-c"), before + 1);
+        assert_eq!(super::stops_asked("guard-d"), 0);
     }
 }

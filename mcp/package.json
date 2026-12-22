@@ -1,0 +1,18 @@
+{
+  "name": "pier-mcp",
+  "version": "0.1.0",
+  "description": "Servidor MCP do Pier: conecta o Claude e outras IAs à API do Pier, com as permissões do dono do token",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "bin": { "pier-mcp": "index.js" },
+  "engines": { "bun": ">=1.2" },
+  "scripts": {
+    "start": "bun index.js",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.0.0"
+  }
+}

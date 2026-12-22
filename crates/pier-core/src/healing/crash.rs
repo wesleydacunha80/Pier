@@ -55,6 +55,7 @@ pub struct Facts<'a> {
     /// Docker restart policy, empty when there is none.
     pub policy: &'a str,
     pub exit_code: i64,
+    pub oom_killed: bool,
     /// Docker's own error, such as a port it could not bind.
     pub error: &'a str,
     /// Containers in the service's stack.
@@ -72,8 +73,10 @@ pub fn diagnose(f: &Facts) -> Option<Problem> {
             let finished = f.exit_code == 0;
             // Docker restarts a crash under these policies, so a container
             // that stays down was stopped by hand (Containers page, `docker
-            // stop`, a database repair).
-            let by_hand = matches!(f.policy, "always" | "unless-stopped");
+            // stop`, a database repair). Under the others a stop shows in its
+            // signal: SIGKILL or SIGTERM, and not for lack of memory.
+            let by_hand = matches!(f.policy, "always" | "unless-stopped")
+                || (matches!(f.exit_code, 137 | 143) && !f.oom_killed);
             // A failed one-shot job of a stack, such as a migration: whether
             // it may run again is not ours to decide.
             let one_shot = matches!(f.policy, "" | "no") && f.containers > 1;
@@ -246,6 +249,7 @@ async fn examine(state: &SharedState, c: &ContainerInfo, containers: usize) -> O
         state: &c.state,
         policy: &policy,
         exit_code: run.exit_code.unwrap_or(0),
+        oom_killed: run.oom_killed.unwrap_or(false),
         error: run.error.as_deref().unwrap_or_default(),
         containers,
         unhealthy,
@@ -396,6 +400,7 @@ mod tests {
             state,
             policy,
             exit_code,
+            oom_killed: false,
             error: "",
             containers: 1,
             unhealthy: false,
@@ -421,6 +426,16 @@ mod tests {
         for policy in ["always", "unless-stopped"] {
             assert_eq!(diagnose(&facts("exited", policy, 137)), None);
         }
+        for policy in ["", "no", "on-failure"] {
+            for code in [137, 143] {
+                assert_eq!(diagnose(&facts("exited", policy, code)), None);
+            }
+        }
+        let f = Facts {
+            oom_killed: true,
+            ..facts("exited", "", 137)
+        };
+        assert_eq!(diagnose(&f), Some(Problem::Exited));
     }
 
     #[test]

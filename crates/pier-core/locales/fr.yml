@@ -47,6 +47,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "Ouvrir ou fermer le menu"
+  toggle_theme: "Basculer le thème clair/sombre"
   support_pier: Soutenir Pier
   deploy_in_progress: En cours
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -77,6 +79,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "Noyau"
+  processor: "Processeur"
+  processes: "Processus"
+  load: "Charge"
+  free: "libres"
+  now: "maintenant"
+  min: "Min"
+  avg: "Moy"
+  max: "Max"
+  collecting: "Collecte des données…"
   title: Tableau de bord
   subtitle: Vue d’ensemble du système et utilisation des ressources
   architecture: Architecture
@@ -646,6 +658,21 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  sleeping_hint: "Arrêté faute d’utilisation. La prochaine visite le démarre."
+  auto_sleep: "Mettre en veille en cas d’inactivité"
+  auto_sleep_desc: "Arrête le conteneur après cette durée sans trafic ; la prochaine visite le démarre et attend qu’il soit prêt. Les robots et les outils de surveillance le réveillent, et un formulaire envoyé pendant la veille doit être renvoyé. Ne convient pas aux applications qui travaillent en arrière-plan."
+  auto_sleep_off: "Désactivé"
+  auto_sleep_saved: "Enregistré"
+  auto_sleep_blocked_remote: "Indisponible : le service tourne sur un autre serveur."
+  auto_sleep_blocked_database: "Indisponible pour les bases de données."
+  auto_sleep_blocked_cluster: "Indisponible pour les clusters."
+  auto_sleep_blocked_scaled: "Indisponible tant que le service a plusieurs réplicas."
+  auto_sleep_blocked_multi_container: "Indisponible pour les services à plusieurs conteneurs."
+  auto_sleep_blocked_no_domain: "Nécessite un domaine actif : seule une visite peut réveiller le service."
+  auto_sleep_blocked_public_port: "Indisponible avec un port public : une connexion à ce port ne pourrait pas réveiller le service."
+  auto_sleep_blocked_dependency: "Indisponible : un autre service dépend de celui-ci."
+  auto_sleep_blocked_scheduled: "Indisponible : une planification utilise ce service."
+  auto_sleep_blocked_migrating: "Indisponible pendant le déplacement du service."
   page_title: Ressource
   rename_hint: Double-cliquez pour renommer
   save: Enregistrer
@@ -1748,6 +1775,37 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_auto_healing: "Auto-réparation"
+  healing_title: "Auto-réparation"
+  healing_desc: "Les problèmes que Pier corrige tout seul."
+  healing_crash: "Redémarrer les services plantés"
+  healing_crash_desc: "Docker redémarre un conteneur qui plante simplement. Pier prend le relais quand il reste dans une boucle de redémarrage, n’a jamais démarré ou a disparu : jusqu’à 5 tentatives, puis une alerte. Un conteneur que vous avez arrêté n’est pas touché."
+  healing_unhealthy: "Redémarrer aussi les conteneurs dont le contrôle de santé échoue (jamais les bases de données)"
+  healing_disk: "Nettoyer le disque quand il se remplit"
+  healing_disk_desc: "Supprime les images orphelines et l’ancien cache de build, au plus toutes les 6 heures. Les conteneurs et les volumes ne sont jamais supprimés."
+  healing_disk_threshold: "Nettoyer à partir de ce taux d’occupation"
+  healing_disk_orphans: "Supprimer aussi les images taguées que rien n’utilise"
+  healing_run_disk: "Nettoyer maintenant"
+  healing_ssl: "Réessayer les certificats proches de l’expiration"
+  healing_ssl_desc: "Traefik renouvelle les certificats 30 jours à l’avance. Si l’un d’eux n’est toujours pas renouvelé, Pier redémarre Traefik pour qu’il réessaie : une fois par jour entre 3 h et 5 h (à toute heure quand il reste moins de 3 jours), jusqu’à 3 fois. Les sites sont indisponibles quelques secondes."
+  healing_ssl_days: "Réessayer quand il reste moins de"
+  healing_days: "jours"
+  healing_run_ssl: "Réessayer maintenant"
+  healing_confirm_ssl: "Si un certificat est sur le point d’expirer, Traefik redémarre et tous les sites sont indisponibles quelques secondes. Continuer ?"
+  healing_sleep: "Mettre en veille les services inactifs"
+  healing_sleep_desc: "Se choisit sur la page de chaque service, sous Avancé. Services actuellement en veille :"
+  healing_problems: "Services en difficulté"
+  healing_gave_up: "abandon"
+  healing_attempts: "%{count} tentative(s)"
+  healing_events: "Activité récente"
+  healing_no_events: "Rien pour l’instant."
+  healing_running: "En cours…"
+  healing_nothing: "Rien à faire."
+  healing_kind_crash: "Redémarrage"
+  healing_kind_disk: "Disque"
+  healing_kind_ssl: "Certificats"
+  healing_kind_sleep: "Mise en veille"
+  healing_kind_wake: "Réveil"
   page_title: Paramètres
   heading: Paramètres
   subheading: Configuration de l’application
@@ -2501,10 +2559,41 @@ db_field:
   hint_existing: Pier crée une base de données et un utilisateur pour ce service dans le PostgreSQL sélectionné.
   hint_url: La base de données doit déjà exister et être joignable depuis ce serveur.
 
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "Démarrage…"
+  starting: "Ce site était en veille et démarre. La page se recharge toute seule."
+  failed: "Impossible de démarrer ce site. Veuillez réessayer dans une minute."
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "en boucle de redémarrage"
+  problem_exited: "à l’arrêt"
+  problem_missing: "sans conteneur"
+  problem_unhealthy: "en échec au contrôle de santé"
+  crash_restarted: "Le service était %{problem}. Redémarré (tentative %{attempt})."
+  crash_failed: "Le service était %{problem}. La tentative %{attempt} a échoué : %{error}"
+  crash_gave_up: "Le service reste %{problem} après %{attempts} tentatives. Pier ne réessaiera pas avant qu’il se rétablisse ou que vous le modifiiez."
+  disk_cleaned: "L’occupation du disque est passée de %{before} à %{after}. %{freed} libérés."
+  disk_failed: "L’occupation du disque est passée de %{before} à %{after}, avec des erreurs : %{error}"
+  ssl_retried: "Traefik redémarré pour renouveler : %{domains}"
+  ssl_failed: "Impossible de redémarrer Traefik pour renouveler %{domains} : %{error}"
+  ssl_gave_up: "Toujours pas renouvelés après la dernière tentative : %{domains}"
+  sleep_done: "Aucun trafic. Le conteneur a été arrêté."
+  sleep_refused_port: "Pas de mise en veille : il a un port ouvert à d’autres machines ou utilise le réseau du serveur, et une connexion par là ne pourrait pas le réveiller."
+  sleep_refused_traefik: "Pas de mise en veille : Traefik ne peut pas joindre Pier, une visite ne pourrait donc pas le réveiller."
+  wake_done: "Démarré en %{seconds} s."
+  wake_failed: "Impossible de démarrer : %{error}"
+  wake_silent: "Démarré, mais rien ne répond sur le port %{port}."
+
 # API error messages (AppError). Framework-level errors are resolved in
 # error.rs; per-handler messages are wrapped with `i18n::te(..)` at the call
 # site. Interpolated values use `%{name}` placeholders filled by `te_args`.
 errors:
+  healing:
+    invalid_disk_threshold: "L’occupation du disque doit être comprise entre 50 et 98 pour cent"
+    invalid_ssl_days: "Le nombre de jours doit être compris entre 3 et 25"
+    invalid_minutes: "Durée d’inactivité non prise en charge"
   unauthorized: Non autorisé
   docker: Erreur Docker
   database: Erreur de base de données
@@ -3015,6 +3104,11 @@ state_labels:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} était hors service et Pier le redémarre"
+  healing_gave_up: "%{service} est toujours hors service après %{attempts} tentatives ; Pier a cessé d’essayer"
+  healing_wake_failed: "%{service} était en veille et n’a pas pu être démarré"
+  healing_disk_still_full: "Le disque est encore rempli à %{percent} après un nettoyage"
+  healing_ssl_gave_up: "Certificats toujours pas renouvelés après 3 tentatives : %{domains}"
   resolved: "Résolu"
   severity_info: "info"
   severity_warning: "avertissement"

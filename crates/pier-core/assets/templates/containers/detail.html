@@ -6,17 +6,17 @@
     <!-- Header -->
     <div class="flex items-center justify-between">
         <div class="flex items-center gap-3">
-            <a href="/containers" class="text-gray-500 hover:text-gray-300 transition-colors">
+            <a href="/containers" class="text-gray-500 hover:text-gray-900 dark:hover:text-gray-300 transition-colors">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
             </a>
             <div>
-                <h2 class="text-xl font-semibold text-white" x-text="info.name || '{{ t('common.loading') }}'"></h2>
+                <h2 class="text-xl font-semibold text-gray-900 dark:text-white" x-text="info.name || '{{ t('common.loading') }}'"></h2>
                 <p class="text-sm text-gray-500 font-mono" x-text="'{{ container_id }}'.substring(0, 12)"></p>
             </div>
         </div>
         <div class="flex items-center gap-2">
             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium"
-                  :class="info.state === 'running' ? 'bg-green-500/10 text-green-400' : 'bg-gray-500/10 text-gray-400'">
+                  :class="info.state === 'running' ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'bg-gray-500/10 text-gray-600 dark:text-gray-400'">
                 <span class="w-1.5 h-1.5 rounded-full"
                       :class="info.state === 'running' ? 'bg-green-400' : 'bg-gray-500'"></span>
                 <span x-text="stateLabel(info.state) || '--'"></span>
@@ -33,32 +33,32 @@
 
     <!-- Info Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div class="bg-gray-900 border border-gray-800/50 rounded-xl p-5 space-y-3">
-            <h3 class="text-sm font-medium text-gray-300 mb-3">{{ t('containers_detail.container_info') }}</h3>
-            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.image') }}</span><span class="text-gray-200 font-mono text-xs" x-text="info.image || '--'"></span></div>
-            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.created') }}</span><span class="text-gray-200" x-text="info.created || '--'"></span></div>
-            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.platform') }}</span><span class="text-gray-200" x-text="info.platform || '--'"></span></div>
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 space-y-3">
+            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ t('containers_detail.container_info') }}</h3>
+            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.image') }}</span><span class="text-gray-800 dark:text-gray-200 font-mono text-xs" x-text="info.image || '--'"></span></div>
+            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.created') }}</span><span class="text-gray-800 dark:text-gray-200" x-text="info.created || '--'"></span></div>
+            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.platform') }}</span><span class="text-gray-800 dark:text-gray-200" x-text="info.platform || '--'"></span></div>
         </div>
-        <div class="bg-gray-900 border border-gray-800/50 rounded-xl p-5 space-y-3">
-            <h3 class="text-sm font-medium text-gray-300 mb-3">{{ t('containers_detail.resource_usage') }}</h3>
-            <div class="flex justify-between text-sm"><span class="text-gray-500">CPU</span><span class="text-gray-200" x-text="stats.cpu || '--'"></span></div>
-            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.memory') }}</span><span class="text-gray-200" x-text="stats.memory || '--'"></span></div>
-            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.network_io') }}</span><span class="text-gray-200" x-text="stats.net_io || '--'"></span></div>
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 space-y-3">
+            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ t('containers_detail.resource_usage') }}</h3>
+            <div class="flex justify-between text-sm"><span class="text-gray-500">CPU</span><span class="text-gray-800 dark:text-gray-200" x-text="stats.cpu || '--'"></span></div>
+            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.memory') }}</span><span class="text-gray-800 dark:text-gray-200" x-text="stats.memory || '--'"></span></div>
+            <div class="flex justify-between text-sm"><span class="text-gray-500">{{ t('containers_detail.network_io') }}</span><span class="text-gray-800 dark:text-gray-200" x-text="stats.net_io || '--'"></span></div>
         </div>
     </div>
 
     <!-- Logs -->
-    <div class="bg-gray-900 border border-gray-800/50 rounded-xl overflow-hidden">
-        <div class="flex items-center justify-between px-5 py-3 border-b border-gray-800/50">
-            <h3 class="text-sm font-medium text-gray-300">{{ t('containers_detail.logs') }}</h3>
+    <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl overflow-hidden">
+        <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-800/50">
+            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('containers_detail.logs') }}</h3>
             <div class="flex items-center gap-2">
                 <button @click="toggleLive()"
                         class="px-2.5 py-1 text-xs rounded-lg transition-colors"
-                        :class="live ? 'bg-green-600/20 text-green-400' : 'bg-gray-700 text-gray-400'">
+                        :class="live ? 'bg-green-600/20 text-green-600 dark:text-green-400' : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-400'">
                     <span x-text="live ? '{{ t('containers_detail.live') }}' : '{{ t('containers_detail.paused') }}'"></span>
                 </button>
                 <button @click="clearLogs()"
-                        class="px-2.5 py-1 text-xs rounded-lg bg-gray-700 text-gray-400 hover:text-gray-200 transition-colors">
+                        class="px-2.5 py-1 text-xs rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200 transition-colors">
                     {{ t('containers_detail.clear') }}
                 </button>
             </div>

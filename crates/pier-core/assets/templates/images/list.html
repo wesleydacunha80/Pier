@@ -5,7 +5,7 @@
 <div class="p-6 space-y-6" x-data="imagesData()">
     <!-- Header -->
     <div>
-        <h2 class="text-xl font-semibold text-white">{{ t('images_list.heading') }}</h2>
+        <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('images_list.heading') }}</h2>
         <p class="text-sm text-gray-500 mt-1">{{ t('images_list.subtitle') }}</p>
     </div>
 
@@ -13,10 +13,10 @@
     <div x-show="loading" class="text-center py-12 text-gray-500">{{ t('images_list.loading') }}</div>
 
     <!-- Table -->
-    <div x-show="!loading" class="bg-gray-900 border border-gray-800/50 rounded-xl overflow-hidden">
+    <div x-show="!loading" class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl overflow-x-auto">
         <table class="w-full text-sm">
             <thead>
-                <tr class="border-b border-gray-800/50">
+                <tr class="border-b border-gray-200 dark:border-gray-800/50">
                     <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('images_list.col_repository') }}</th>
                     <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('images_list.col_tag') }}</th>
                     <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('images_list.col_size') }}</th>
@@ -24,18 +24,18 @@
                     <th class="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase tracking-wider">{{ t('images_list.col_actions') }}</th>
                 </tr>
             </thead>
-            <tbody class="divide-y divide-gray-800/30">
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800/50">
                 <template x-for="img in images" :key="img.id">
-                    <tr class="hover:bg-gray-800/30 transition-colors">
-                        <td class="px-4 py-3 text-gray-200 font-mono text-xs" x-text="img.repo"></td>
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/30 transition-colors">
+                        <td class="px-4 py-3 text-gray-800 dark:text-gray-200 font-mono text-xs" x-text="img.repo"></td>
                         <td class="px-4 py-3">
-                            <span class="px-1.5 py-0.5 bg-gray-800 rounded text-xs text-gray-300" x-text="img.tag"></span>
+                            <span class="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-800 rounded text-xs text-gray-700 dark:text-gray-300" x-text="img.tag"></span>
                         </td>
-                        <td class="px-4 py-3 text-gray-400" x-text="img.size"></td>
+                        <td class="px-4 py-3 text-gray-600 dark:text-gray-400" x-text="img.size"></td>
                         <td class="px-4 py-3 text-gray-500 text-xs" x-text="img.created"></td>
                         <td class="px-4 py-3 text-right">
                             <button @click="remove(img.id)"
-                                    class="px-2 py-1 text-xs rounded bg-red-600/20 text-red-400 hover:bg-red-600/30 transition-colors">
+                                    class="px-2 py-1 text-xs rounded bg-red-600/20 text-red-600 dark:text-red-400 hover:bg-red-600/30 transition-colors">
                                 {{ t('images_list.remove') }}
                             </button>
                         </td>
