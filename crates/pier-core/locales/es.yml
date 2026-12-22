@@ -658,6 +658,13 @@ resources_detail:
   auto_sleep_desc: "Detiene el contenedor tras este tiempo sin tráfico; la próxima visita lo inicia y espera a que esté listo. Los bots y los monitores de disponibilidad lo despiertan, y un formulario enviado mientras duerme hay que enviarlo de nuevo. No sirve para apps que trabajan en segundo plano."
   auto_sleep_off: "Desactivado"
   auto_sleep_saved: "Guardado"
+  sleep_now: "Dormir ahora"
+  sleep_now_hint: "Duerme el servicio sin esperar el tiempo de inactividad. La próxima visita lo despierta."
+  toast_sleeping: "El servicio está dormido"
+  wake_now: "Despertar ahora"
+  toast_waking: "Despertando el servicio"
+  auto_sleep_fast: "Despertar rápido"
+  auto_sleep_fast_desc: "Congela el contenedor inactivo en lugar de detenerlo. Conserva su memoria, no usa CPU y vuelve a funcionar en milisegundos: la visita que lo despierta la responde la app, sin página de espera. No sirve para apps que mantienen conexiones abiertas (WebSocket, SSE): quedan congeladas hasta otra visita."
   auto_sleep_blocked_remote: "No disponible: el servicio se ejecuta en otro servidor."
   auto_sleep_blocked_database: "No disponible para bases de datos."
   auto_sleep_blocked_cluster: "No disponible para clústeres."
@@ -2557,6 +2564,7 @@ healing_events:
   ssl_failed: "No se pudo reiniciar Traefik para renovar %{domains}: %{error}"
   ssl_gave_up: "Siguen sin renovarse tras el último intento: %{domains}"
   sleep_done: "Sin tráfico. Se detuvo el contenedor."
+  sleep_paused: "Sin tráfico. Se congeló el contenedor."
   sleep_refused_port: "No se durmió: tiene un puerto abierto a otras máquinas o usa la red del servidor, y una conexión por ahí no podría despertarlo."
   sleep_refused_traefik: "No se durmió: Traefik no puede alcanzar Pier, así que una visita no podría despertarlo."
   wake_done: "Iniciado en %{seconds} s."
@@ -2568,6 +2576,8 @@ errors:
     invalid_disk_threshold: "El uso del disco debe estar entre el 50 y el 98 por ciento"
     invalid_ssl_days: "Los días deben estar entre 3 y 25"
     invalid_minutes: "Tiempo de inactividad no admitido"
+    sleep_busy: "El servicio no se puede dormir ahora: no está en ejecución, se está desplegando o está despertando."
+    sleep_off: "Activa primero Dormir cuando esté inactivo en este servicio."
   unauthorized: No autorizado
   docker: Error de Docker
   database: Error de base de datos

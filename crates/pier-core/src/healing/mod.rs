@@ -67,6 +67,7 @@ pub(crate) fn forget_service(db: &Connection, service_id: &str) {
     for key in [
         crash::state_key(service_id),
         sleep::minutes_key(service_id),
+        sleep::fast_key(service_id),
         sleep::asleep_key(service_id),
     ] {
         let _ = settings::remove(db, &key);

@@ -32,6 +32,25 @@
             const port = {{ https_port | default(443) }};
             return 'https://' + (port === 443 ? domain : String(domain).replace(/^[^/]+/, h => h + ':' + port));
         };
+        /* A tab nobody is looking at asks the server for nothing: timers of 2s
+           and slower skip their ticks while the page is hidden, and each one
+           that skipped runs once when the page is shown again. Faster timers
+           (clocks, countdowns) are left alone. */
+        (function () {
+            const set = window.setInterval, clear = window.clearInterval, missed = new Map();
+            window.setInterval = function (fn, ms, ...args) {
+                if (typeof fn !== 'function' || !(ms >= 2000)) return set(fn, ms, ...args);
+                const id = set(() => { if (document.hidden) missed.set(id, fn); else fn(...args); }, ms);
+                return id;
+            };
+            window.clearInterval = function (id) { missed.delete(id); clear(id); };
+            document.addEventListener('visibilitychange', () => {
+                if (document.hidden) return;
+                const late = [...missed.values()];
+                missed.clear();
+                late.forEach(fn => fn());
+            });
+        })();
         /* "5 minutes ago" in the page language, from an age in seconds. */
         window.ago = function (secs) {
             const rtf = new Intl.RelativeTimeFormat(document.documentElement.lang || 'en', { numeric: 'always', style: 'short' });
@@ -41,12 +60,10 @@
             return rtf.format(-Math.floor(secs / 86400), 'day');
         };
     </script>
-    <link rel="stylesheet" href="/static/tailwind.css">
-    <script src="/static/htmx.min.js"></script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/uPlot.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/uplot@1.6.31/dist/uPlot.iife.min.js"></script>
-    <script src="/static/alpine.min.js" defer></script>
-    <script src="/static/ansi-to-html.js"></script>
+    <link rel="stylesheet" href="/static/tailwind.css?v={{ version }}">
+    <script src="/static/alpine.min.js?v={{ version }}" defer></script>
+    <script src="/static/ansi-to-html.js?v={{ version }}"></script>
+    {% block head %}{% endblock %}
     <style>
         html, body { margin: 0; padding: 0; }
         html { background: #fff; }
@@ -485,6 +502,7 @@
                 ...opts,
             });
             const data = await res.json().catch(() => ({}));
+            if (res.ok && opts.method && opts.method !== 'GET') window.dispatchEvent(new Event('pier-changed'));
             if (!res.ok) {
                 const err = new Error(data.error || '{{ t('common.request_failed') }}');
                 Object.assign(err, data, { status: res.status });
@@ -526,10 +544,15 @@
         return {
             deploying: [],
             open: false,
-            _interval: null,
+            _ticks: 0,
+            // Asked every 5s while a deploy runs and every 20s otherwise; a
+            // change made from this page (api()) is looked at right away.
             startPolling() {
                 this.check();
-                this._interval = setInterval(() => this.check(), 5000);
+                setInterval(() => {
+                    if (this.deploying.length || ++this._ticks % 4 === 0) this.check();
+                }, 5000);
+                window.addEventListener('pier-changed', () => setTimeout(() => this.check(), 1000));
             },
             async check() {
                 try {

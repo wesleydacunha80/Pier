@@ -93,6 +93,17 @@
                     class="px-3 py-1.5 text-xs font-medium rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors">
                 {{ t('resources_detail.restart') }}
             </button>
+            <button @click="sleepResource()" :disabled="sleepingNow"
+                    x-show="resource.status === 'running' && resource.auto_sleep_minutes && !resource.live_problem" x-cloak
+                    title="{{ t('resources_detail.sleep_now_hint') }}"
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-500/20 disabled:opacity-50 transition-colors">
+                {{ t('resources_detail.sleep_now') }}
+            </button>
+            <button @click="wakeResource()" :disabled="sleepingNow"
+                    x-show="resource.status === 'running' && resource.live_problem === 'sleeping'" x-cloak
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg bg-green-100 dark:bg-green-600/20 text-green-600 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-600/30 disabled:opacity-50 transition-colors">
+                {{ t('resources_detail.wake_now') }}
+            </button>
         </div>
     </div>
 
@@ -524,6 +535,18 @@
                         <option value="720">12 h</option>
                         <option value="1440">24 h</option>
                     </select>
+                </div>
+                <div x-show="resource.auto_sleep_minutes" x-cloak class="flex items-center justify-between gap-4">
+                    <div>
+                        <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('resources_detail.auto_sleep_fast') }}</span>
+                        <p class="text-xs text-gray-400 mt-0.5">{{ t('resources_detail.auto_sleep_fast_desc') }}</p>
+                    </div>
+                    <button @click="toggleSetting('auto_sleep_fast')"
+                            class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200"
+                            :class="resource.auto_sleep_fast ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'">
+                        <span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200"
+                              :class="resource.auto_sleep_fast ? 'translate-x-5' : 'translate-x-0'"></span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -3608,6 +3631,26 @@ function resourceDetail(id) {
         formatBytes(b) { if(!b)return '0 B'; const k=1024,s=['B','KB','MB','GB'],i=Math.floor(Math.log(b)/Math.log(k)); return parseFloat((b/Math.pow(k,i)).toFixed(1))+' '+s[i]; },
         async startResource() { try{await api('/api/v1/resources/'+this.id+'/start',{method:'POST'});toast('{{ t('resources_detail.toast_resource_started') }}');await this.refresh();}catch(e){toast(e.message,'error');} },
         async stopResource() { try{await api('/api/v1/resources/'+this.id+'/stop',{method:'POST'});toast('{{ t('resources_detail.toast_resource_stopped') }}');await this.refresh();}catch(e){toast(e.message,'error');} },
+        sleepingNow: false,
+        async sleepResource() {
+            this.sleepingNow = true;
+            try {
+                await api('/api/v1/resources/'+this.id+'/sleep', { method: 'POST' });
+                toast('{{ t('resources_detail.toast_sleeping') }}');
+                await this.refresh();
+            } catch(e) { toast(e.message, 'error'); }
+            this.sleepingNow = false;
+        },
+        async wakeResource() {
+            this.sleepingNow = true;
+            try {
+                await api('/api/v1/resources/'+this.id+'/wake', { method: 'POST' });
+                toast('{{ t('resources_detail.toast_waking') }}');
+                // It starts in the background: look again once it had time to.
+                setTimeout(() => this.refresh(), 2000);
+            } catch(e) { toast(e.message, 'error'); }
+            this.sleepingNow = false;
+        },
         async restartResource() { try{await api('/api/v1/resources/'+this.id+'/restart',{method:'POST'});toast('{{ t('resources_detail.toast_resource_restarted') }}');await this.refresh();}catch(e){toast(e.message,'error');} },
         async redeployResource() { try{await api('/api/v1/resources/'+this.id+'/redeploy',{method:'POST'});toast('{{ t('resources_detail.toast_redeploying') }}');this.tab='deployments';this.selectedDeploy=null;this.pollDeployStatus();}catch(e){toast(e.message,'error');} },
         async forceDeployResource() { try{await api('/api/v1/resources/'+this.id+'/redeploy?no_cache=true',{method:'POST'});toast('{{ t('resources_detail.toast_force_deploying') }}');this.tab='deployments';this.selectedDeploy=null;this.pollDeployStatus();}catch(e){toast(e.message,'error');} },
@@ -4181,7 +4224,7 @@ function resourceDetail(id) {
             try {
                 await api('/api/v1/resources/'+this.id+'/settings', { method: 'PUT', body: JSON.stringify({ [key]: newVal }) });
                 this.resource[key] = newVal;
-                toast(key.replace('_', ' ') + ' ' + (newVal ? '{{ t('resources_detail.enabled') }}' : '{{ t('resources_detail.disabled') }}'));
+                toast(key.replaceAll('_', ' ') + ' ' + (newVal ? '{{ t('resources_detail.enabled') }}' : '{{ t('resources_detail.disabled') }}'));
             } catch(e) { toast(e.message, 'error'); }
         },
         async cancelDeployment(depId) {

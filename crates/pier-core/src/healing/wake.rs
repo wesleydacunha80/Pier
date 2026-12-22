@@ -5,11 +5,19 @@
 //! carrying the header is answered here and never reaches the panel. The secret
 //! stays between Traefik's config and the database, so calling Pier directly
 //! starts nothing.
+//!
+//! A service with the fast wake on was frozen, not stopped, and runs again in
+//! milliseconds. The request that wakes it is then held until the container
+//! answers and passed on to it, so its visitor sees no waiting page, only a
+//! slower answer. The requests that still come by the old route, until Traefik
+//! takes the restored one, are passed on the same way.
 
 use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use axum::body::{Body, HttpBody};
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
@@ -30,6 +38,25 @@ const START_DEADLINE: Duration = Duration::from_secs(90);
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Requests still coming by the old route once the service is up.
 const JUST_WOKEN: Duration = Duration::from_secs(300);
+/// A request for a service with the fast wake waits this long for it; after
+/// that its visitor gets the waiting page.
+const HOLD: Duration = Duration::from_secs(25);
+const HOLD_STEP: Duration = Duration::from_millis(10);
+/// A container that was started is asked often at first: most answer at once.
+const EAGER: Duration = Duration::from_secs(5);
+const EAGER_STEP: Duration = Duration::from_millis(50);
+const PATIENT_STEP: Duration = Duration::from_millis(500);
+/// Headers that belong to one connection and are not passed on.
+const HOP_BY_HOP: [&str; 8] = [
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
 
 #[derive(Clone, Copy, Debug)]
 enum Phase {
@@ -51,6 +78,157 @@ pub(super) fn pending(id: &str) -> bool {
 
 pub(super) fn note_woken(id: &str) {
     phases().insert(id.to_string(), Phase::Woken(Instant::now()));
+}
+
+/// Where the requests of a service woken a moment ago are passed on to.
+struct Route {
+    to: SocketAddr,
+    /// The secret of the sleep it was woken from.
+    token: String,
+    since: Instant,
+}
+
+static ROUTES: LazyLock<Mutex<HashMap<String, Route>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn routes() -> MutexGuard<'static, HashMap<String, Route>> {
+    ROUTES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn remember_route(id: &str, to: SocketAddr, token: &str) {
+    let route = Route {
+        to,
+        token: token.to_string(),
+        since: Instant::now(),
+    };
+    routes().insert(id.to_string(), route);
+}
+
+/// The container of a service woken a moment ago, for a request that carries
+/// the secret of that sleep.
+fn route(id: &str, token: &str) -> Option<SocketAddr> {
+    let routes = routes();
+    let route = routes.get(id)?;
+    let known = bool::from(route.token.as_bytes().ct_eq(token.as_bytes()));
+    (known && route.since.elapsed() < JUST_WOKEN).then_some(route.to)
+}
+
+/// Wait for a service that is waking. `None` when it takes too long, did not
+/// start or cannot be reached from here.
+async fn hold(id: &str, token: &str) -> Option<SocketAddr> {
+    let deadline = Instant::now() + HOLD;
+    loop {
+        let phase = phases().get(id).copied();
+        if !matches!(phase, Some(Phase::Waking)) {
+            return route(id, token);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        tokio::time::sleep(HOLD_STEP).await;
+    }
+}
+
+static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        // The visitor follows redirects, not Pier.
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+        .unwrap_or_default()
+});
+
+/// Pass a request on to the container at `to` and answer with what it says.
+async fn forward(to: SocketAddr, req: Request) -> Response {
+    let (parts, body) = req.into_parts();
+    // A WebSocket cannot be handed over: its client connects again.
+    if parts.headers.contains_key(header::UPGRADE) {
+        return page(&parts.headers, false);
+    }
+    let path = parts.uri.path_and_query().map_or("/", |p| p.as_str());
+    let mut headers = parts.headers.clone();
+    headers.remove(HEADER);
+    for name in HOP_BY_HOP {
+        headers.remove(name);
+    }
+    // Over HTTP/2 the cookies come one to a header; HTTP/1 wants them in one.
+    if let Some(cookies) = joined_cookies(&parts.headers) {
+        headers.insert(header::COOKIE, cookies);
+    }
+    // Over HTTP/2 the name asked for is in the address, not in a header.
+    if !headers.contains_key(header::HOST) {
+        let host = parts.uri.authority().map(|a| a.as_str());
+        if let Some(host) = host.and_then(|h| HeaderValue::from_str(h).ok()) {
+            headers.insert(header::HOST, host);
+        }
+    }
+    let mut out = CLIENT
+        .request(parts.method.clone(), format!("http://{to}{path}"))
+        .headers(headers);
+    if !body.is_end_stream() {
+        out = out.body(reqwest::Body::wrap_stream(body.into_data_stream()));
+    }
+    let answer = match out.send().await {
+        Ok(answer) => answer,
+        Err(e) => {
+            tracing::warn!("Passing a request on to {to}: {e}");
+            return page(&parts.headers, false);
+        }
+    };
+    let status = answer.status();
+    let mut headers = answer.headers().clone();
+    for name in HOP_BY_HOP {
+        headers.remove(name);
+    }
+    let mut response = Response::new(Body::from_stream(answer.bytes_stream()));
+    *response.status_mut() = status;
+    *response.headers_mut() = headers;
+    response
+}
+
+/// Several `Cookie` headers as the single one they stand for; `None` when
+/// there is at most one.
+fn joined_cookies(headers: &HeaderMap) -> Option<HeaderValue> {
+    let all: Vec<&[u8]> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .map(|v| v.as_bytes())
+        .collect();
+    if all.len() < 2 {
+        return None;
+    }
+    HeaderValue::from_bytes(&all.join(&b"; "[..])).ok()
+}
+
+/// A sleep called off at the last moment: the container never stopped, so the
+/// requests held meanwhile are passed on to it.
+pub(super) async fn keep_route(state: &SharedState, id: &str, entry: &Asleep) {
+    if !entry.forward {
+        return;
+    }
+    if let Some(to) = listening(state, &entry.container, entry.port).await {
+        remember_route(id, to, &entry.token);
+    }
+}
+
+/// The address at which `container` accepts a connection on `port`, reached
+/// from the host.
+async fn listening(state: &SharedState, container: &str, port: u16) -> Option<SocketAddr> {
+    let info = containers::inspect_container(&state.docker, container)
+        .await
+        .ok()?;
+    let networks = info.network_settings?.networks?;
+    for ip in networks.into_values().filter_map(|n| n.ip_address) {
+        let Ok(ip) = ip.parse::<IpAddr>() else {
+            continue;
+        };
+        let to = SocketAddr::new(ip, port);
+        let connect = tokio::net::TcpStream::connect(to);
+        if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_secs(1), connect).await {
+            return Some(to);
+        }
+    }
+    None
 }
 
 /// The service id and the secret of a header value.
@@ -85,20 +263,31 @@ pub async fn layer(State(state): State<SharedState>, req: Request, next: Next) -
     let Some(value) = req.headers().get(HEADER) else {
         return next.run(req).await;
     };
-    let Some((id, token)) = value.to_str().ok().and_then(parse) else {
+    let parsed = value.to_str().ok().and_then(parse);
+    // Owned: the request is given away when it is passed on.
+    let Some((id, token)) = parsed.map(|(id, token)| (id.to_string(), token.to_string())) else {
         return refused();
     };
+    let (id, token) = (id.as_str(), token.as_str());
     let asleep = state.db.lock().ok().and_then(|db| sleep::asleep(&db, id));
     let just_woken =
         matches!(phases().get(id), Some(Phase::Woken(at)) if at.elapsed() < JUST_WOKEN);
     match judge(asleep.as_ref(), token, just_woken) {
         Verdict::Refuse => refused(),
-        Verdict::JustWoken => page(req.headers(), false),
+        Verdict::JustWoken => match route(id, token) {
+            Some(to) => forward(to, req).await,
+            None => page(req.headers(), false),
+        },
         Verdict::Wake => {
             let failed =
                 matches!(phases().get(id), Some(Phase::Failed(at)) if at.elapsed() < RETRY_AFTER);
             if !failed {
                 begin(&state, id);
+            }
+            if !failed && asleep.is_some_and(|a| a.forward) {
+                if let Some(to) = hold(id, token).await {
+                    return forward(to, req).await;
+                }
             }
             page(req.headers(), failed)
         }
@@ -197,7 +386,15 @@ async fn wake(state: &SharedState, id: &str) -> Phase {
 
     let started = Instant::now();
     let mut container = entry.container.clone();
-    let mut result = containers::start_container(&state.docker, &container).await;
+    let mut result = if entry.paused {
+        containers::unpause_container(&state.docker, &container).await
+    } else {
+        containers::start_container(&state.docker, &container).await
+    };
+    if entry.paused && result.as_ref().is_err_and(|e| !is_not_found(e)) {
+        // No longer frozen: the server was restarted, or it was stopped by hand.
+        result = containers::start_container(&state.docker, &container).await;
+    }
     if result.as_ref().is_err_and(is_not_found) {
         // Removed while it slept, by a prune for example.
         result = super::bring_up(state, id).await.map(|_| ());
@@ -220,27 +417,52 @@ async fn wake(state: &SharedState, id: &str) -> Phase {
         return Phase::Failed(Instant::now());
     }
 
-    let mut answers = false;
-    while !answers && started.elapsed() < START_DEADLINE && !super::is_stopped(state, id) {
-        answers = crate::deploy::compose_scale::container_listens(&container, entry.port).await;
-        if !answers {
-            tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut at = None;
+    while at.is_none() && started.elapsed() < START_DEADLINE && !super::is_stopped(state, id) {
+        at = listening(state, &container, entry.port).await;
+        if at.is_none() {
+            tokio::time::sleep(step(started.elapsed())).await;
         }
     }
     if super::is_stopped(state, id) {
         return woken();
     }
+    let answers = at.is_some();
+    // Before the requests held for it are let go.
+    match at.filter(|_| entry.forward) {
+        Some(to) => remember_route(id, to, &entry.token),
+        None => {
+            routes().remove(id);
+        }
+    }
     // Also when it does not answer: from here on it is an ordinary service with
     // a problem, and visitors get its own error.
     sleep::mark_awake(state, id);
-    let secs = started.elapsed().as_secs();
     let note = if answers {
-        Note::new("wake_done", &[("seconds", &secs.to_string())])
+        Note::new("wake_done", &[("seconds", &seconds(started.elapsed()))])
     } else {
         Note::new("wake_silent", &[("port", &entry.port.to_string())])
     };
     super::record(state, "wake", who, answers, note);
     woken()
+}
+
+/// Wait between two tries to reach a container that is starting.
+fn step(waited: Duration) -> Duration {
+    if waited < EAGER {
+        EAGER_STEP
+    } else {
+        PATIENT_STEP
+    }
+}
+
+/// A start time as the history shows it: tenths below ten seconds.
+fn seconds(took: Duration) -> String {
+    if took < Duration::from_secs(10) {
+        format!("{:.1}", took.as_secs_f32())
+    } else {
+        took.as_secs().to_string()
+    }
 }
 
 fn is_not_found(e: &anyhow::Error) -> bool {
@@ -278,6 +500,8 @@ mod tests {
             alerted: false,
             tries: 0,
             next_try: 0,
+            paused: false,
+            forward: false,
         }
     }
 
@@ -309,6 +533,105 @@ mod tests {
         assert_eq!(judge(Some(&a), &wrong, true), Verdict::Refuse);
         assert_eq!(judge(None, TOKEN, false), Verdict::Refuse);
         assert_eq!(judge(None, TOKEN, true), Verdict::JustWoken);
+    }
+
+    #[test]
+    fn a_woken_service_is_reached_only_with_the_secret_of_its_sleep() {
+        let to: SocketAddr = "172.18.0.5:3000".parse().unwrap();
+        remember_route("route-test", to, TOKEN);
+        assert_eq!(route("route-test", TOKEN), Some(to));
+        assert_eq!(route("route-test", &TOKEN.replace('0', "1")), None);
+        assert_eq!(route("another", TOKEN), None);
+        routes().remove("route-test");
+        assert_eq!(route("route-test", TOKEN), None);
+    }
+
+    #[tokio::test]
+    async fn a_request_is_held_only_while_the_service_wakes() {
+        let to: SocketAddr = "172.18.0.5:3000".parse().unwrap();
+        // Nothing is waking: there is nothing to wait for.
+        assert_eq!(hold("hold-test", TOKEN).await, None);
+        phases().insert("hold-test".into(), Phase::Waking);
+        tokio::spawn(async move {
+            tokio::time::sleep(HOLD_STEP * 5).await;
+            remember_route("hold-test", to, TOKEN);
+            note_woken("hold-test");
+        });
+        assert_eq!(hold("hold-test", TOKEN).await, Some(to));
+    }
+
+    #[test]
+    fn a_starting_container_is_asked_often_at_first() {
+        assert_eq!(step(Duration::ZERO), EAGER_STEP);
+        assert_eq!(step(EAGER), PATIENT_STEP);
+        assert_eq!(seconds(Duration::from_millis(140)), "0.1");
+        assert_eq!(seconds(Duration::from_secs(42)), "42");
+    }
+
+    #[tokio::test]
+    async fn a_request_is_passed_on_as_it_came() {
+        let app = axum::Router::new().fallback(|req: Request| async move {
+            let (parts, body) = req.into_parts();
+            let body = axum::body::to_bytes(body, 10_000).await.unwrap();
+            let text = format!(
+                "{} {} {} {} {}",
+                parts.method,
+                parts.uri,
+                parts.headers[header::HOST].to_str().unwrap(),
+                parts.headers.contains_key(HEADER),
+                String::from_utf8_lossy(&body),
+            );
+            (StatusCode::CREATED, [("x-app", "1")], text)
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let to = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let request = |method: &str, body: &'static str| {
+            axum::http::Request::builder()
+                .method(method)
+                .uri("/a/b?c=1")
+                .header(header::HOST, "shop.example")
+                .header(HEADER, "secret")
+                .body(Body::from(body))
+                .unwrap()
+        };
+        for (method, sent) in [("POST", "hello"), ("GET", "")] {
+            let r = forward(to, request(method, sent)).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            assert_eq!(r.headers()["x-app"], "1");
+            let body = axum::body::to_bytes(r.into_body(), 10_000).await.unwrap();
+            let expected = format!("{method} /a/b?c=1 shop.example false {sent}");
+            assert_eq!(String::from_utf8_lossy(&body), expected);
+        }
+    }
+
+    #[test]
+    fn cookies_split_by_http2_are_joined_again() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(joined_cookies(&headers), None);
+        headers.append(header::COOKIE, HeaderValue::from_static("session=1"));
+        assert_eq!(joined_cookies(&headers), None, "nothing to join");
+        headers.append(header::COOKIE, HeaderValue::from_static("csrf=2"));
+        assert_eq!(joined_cookies(&headers).unwrap(), "session=1; csrf=2");
+    }
+
+    #[tokio::test]
+    async fn what_cannot_be_passed_on_gets_the_waiting_page() {
+        // Nothing listens there.
+        let to: SocketAddr = "127.0.0.1:1".parse().unwrap();
+        let request = |upgrade: bool| {
+            let mut req = axum::http::Request::builder().uri("/");
+            if upgrade {
+                req = req.header(header::UPGRADE, "websocket");
+            }
+            req.body(Body::empty()).unwrap()
+        };
+        for upgrade in [true, false] {
+            let r = forward(to, request(upgrade)).await;
+            assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert_eq!(r.headers()[header::RETRY_AFTER], "3");
+        }
     }
 
     #[tokio::test]
@@ -405,6 +728,8 @@ pub(crate) mod layer_tests {
                 alerted: false,
                 tries: 0,
                 next_try: 0,
+                paused: false,
+                forward: false,
             };
             settings::put_json(&db, &sleep::asleep_key(id), &row).unwrap();
         }
@@ -431,6 +756,8 @@ pub(crate) mod layer_tests {
                 alerted: false,
                 tries: 0,
                 next_try: 0,
+                paused: false,
+                forward: false,
             };
             settings::put_json(&db, &sleep::asleep_key(id), &row).unwrap();
         }

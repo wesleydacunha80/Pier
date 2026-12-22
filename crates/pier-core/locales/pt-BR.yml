@@ -663,6 +663,13 @@ resources_detail:
   auto_sleep_desc: "Para o contêiner após esse tempo sem tráfego; a próxima visita o inicia e espera por ele. Robôs e monitores de disponibilidade o acordam, e um formulário enviado enquanto ele dorme precisa ser reenviado. Não use em apps que trabalham em segundo plano."
   auto_sleep_off: "Desligado"
   auto_sleep_saved: "Salvo"
+  sleep_now: "Dormir agora"
+  sleep_now_hint: "Adormece o serviço sem esperar o tempo ocioso. A próxima visita o acorda."
+  toast_sleeping: "O serviço está dormindo"
+  wake_now: "Acordar agora"
+  toast_waking: "Acordando o serviço"
+  auto_sleep_fast: "Despertar rápido"
+  auto_sleep_fast_desc: "Congela o contêiner ocioso em vez de pará-lo. Ele mantém a memória, não usa CPU e volta a rodar em milissegundos: a visita que o acorda é respondida pelo app, sem página de espera. Não use em apps que mantêm conexões abertas (WebSocket, SSE): elas ficam congeladas até outra visita."
   auto_sleep_blocked_remote: "Indisponível: o serviço roda em outro servidor."
   auto_sleep_blocked_database: "Indisponível para bancos de dados."
   auto_sleep_blocked_cluster: "Indisponível para clusters."
@@ -2583,6 +2590,7 @@ healing_events:
   ssl_failed: "Não foi possível reiniciar o Traefik para renovar %{domains}: %{error}"
   ssl_gave_up: "Ainda sem renovar após a última tentativa: %{domains}"
   sleep_done: "Sem tráfego. O contêiner foi parado."
+  sleep_paused: "Sem tráfego. O contêiner foi congelado."
   sleep_refused_port: "Não adormecido: tem porta aberta para outras máquinas ou usa a rede do servidor, e uma conexão nela não o acordaria."
   sleep_refused_traefik: "Não adormecido: o Traefik não alcança o Pier, então uma visita não o acordaria."
   wake_done: "Iniciado em %{seconds} s."
@@ -2594,6 +2602,8 @@ errors:
     invalid_disk_threshold: "O uso do disco deve ficar entre 50 e 98 por cento"
     invalid_ssl_days: "Os dias devem ficar entre 3 e 25"
     invalid_minutes: "Tempo ocioso não suportado"
+    sleep_busy: "O serviço não pode dormir agora: não está rodando, está em deploy ou está acordando."
+    sleep_off: "Ative antes Dormir quando ocioso neste serviço."
   unauthorized: Não autorizado
   docker: Erro do Docker
   database: Erro de banco de dados

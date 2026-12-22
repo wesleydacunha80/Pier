@@ -645,6 +645,13 @@ resources_detail:
   auto_sleep_desc: "超过此时长没有流量时停止容器；下次访问会启动它并等待其就绪。爬虫和可用性监控会唤醒它，休眠期间提交的表单需要重新提交。不适用于在后台执行任务的应用。"
   auto_sleep_off: "关闭"
   auto_sleep_saved: "已保存"
+  sleep_now: "立即休眠"
+  sleep_now_hint: "不等待空闲时长，立即让服务休眠。下次访问会唤醒它。"
+  toast_sleeping: "服务已休眠"
+  wake_now: "立即唤醒"
+  toast_waking: "正在唤醒服务"
+  auto_sleep_fast: "快速唤醒"
+  auto_sleep_fast_desc: "冻结空闲的容器，而不是停止它。容器保留内存、不占用 CPU，并在几毫秒内恢复运行：唤醒它的那次访问由应用直接响应，不显示等待页面。不适用于保持长连接的应用（WebSocket、SSE）：这些连接会一直冻结到下一次访问。"
   auto_sleep_blocked_remote: "不可用：该服务运行在另一台服务器上。"
   auto_sleep_blocked_database: "数据库不支持此功能。"
   auto_sleep_blocked_cluster: "集群不支持此功能。"
@@ -2521,6 +2528,7 @@ healing_events:
   ssl_failed: "无法重启 Traefik 为 %{domains} 续期：%{error}"
   ssl_gave_up: "最后一次尝试后仍未续期：%{domains}"
   sleep_done: "没有流量。容器已停止。"
+  sleep_paused: "没有流量。容器已冻结。"
   sleep_refused_port: "未休眠：该服务有对其他机器开放的端口或使用服务器网络，通过那里的连接无法唤醒它。"
   sleep_refused_traefik: "未休眠：Traefik 无法访问 Pier，因此访问无法唤醒它。"
   wake_done: "已在 %{seconds} 秒内启动。"
@@ -2532,6 +2540,8 @@ errors:
     invalid_disk_threshold: "磁盘使用率必须在 50% 到 98% 之间"
     invalid_ssl_days: "天数必须在 3 到 25 之间"
     invalid_minutes: "不支持的空闲时长"
+    sleep_busy: "现在无法让服务休眠：它未在运行、正在部署或正在唤醒。"
+    sleep_off: "请先为此服务开启空闲时休眠。"
   unauthorized: 未授权
   docker: Docker 错误
   database: 数据库错误

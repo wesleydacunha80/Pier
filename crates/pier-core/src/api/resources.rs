@@ -3064,6 +3064,7 @@ pub async fn get(
                     "inject_init": row.get::<_, Option<bool>>(18)?.unwrap_or(true),
                     "zero_downtime": crate::deploy::start_first::is_enabled(&db, &id),
                     "auto_sleep_minutes": crate::healing::sleep::minutes(&db, &id),
+                    "auto_sleep_fast": crate::healing::sleep::fast(&db, &id),
                     "auto_sleep_blocked": crate::healing::sleep::facts(&db, &id)
                         .ok()
                         .and_then(|f| crate::healing::sleep::blocked(&f)),
@@ -3654,6 +3655,7 @@ pub async fn stop(
 
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
     crate::deploy::start_first::discard(&id, &stack_name).await;
+    crate::healing::sleep::thaw(&state, &id).await;
     let result = docker::compose::down_stack(&stack_name, &state.config).await;
     if result.is_ok() {
         // Stopped on purpose: visitors must not wake it.
@@ -3771,6 +3773,41 @@ pub async fn start(
     Ok(Json(serde_json::json!({"ok": true, "status": "running"})))
 }
 
+/// POST /api/v1/resources/{id}/sleep — put a service that sleeps when idle to
+/// sleep now, without waiting for its idle time. The next visit wakes it.
+pub async fn sleep_now(
+    State(state): State<SharedState>,
+    axum::Extension(user): axum::Extension<AuthUser>,
+    Path(id): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    if let Some(reason) = crate::healing::sleep::force(&state, &id).await? {
+        return Err(AppError::BadRequest(crate::i18n::te(&reason)));
+    }
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
+/// POST /api/v1/resources/{id}/wake — wake a sleeping service without a visit.
+/// Answers at once; the service starts in the background.
+pub async fn wake_now(
+    State(state): State<SharedState>,
+    axum::Extension(user): axum::Extension<AuthUser>,
+    Path(id): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    let asleep = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        crate::healing::sleep::asleep(&db, &id).is_some()
+    };
+    if asleep {
+        crate::healing::wake::begin(&state, &id);
+    }
+    Ok(Json(serde_json::json!({"ok": true, "was_asleep": asleep})))
+}
+
 /// POST /api/v1/resources/{id}/restart
 pub async fn restart(
     State(state): State<SharedState>,
@@ -3801,6 +3838,7 @@ pub async fn restart(
         AppError::BadRequest(crate::i18n::te("errors.resources.no_compose_content"))
     })?;
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    crate::healing::sleep::thaw(&state, &id).await;
     let _ = docker::compose::down_stack(&stack_name, &state.config).await;
     let result = start_stack(&state, &id, &name, &yaml).await;
 
@@ -6657,6 +6695,9 @@ pub struct UpdateSettingsRequest {
     /// Minutes without traffic after which the service sleeps, 0 for never
     /// (see `healing::sleep`). Off by default.
     pub auto_sleep_minutes: Option<u32>,
+    /// Freeze the idle container where it would be stopped, so it wakes in
+    /// milliseconds and keeps its memory (see `healing::wake`). Off by default.
+    pub auto_sleep_fast: Option<bool>,
 }
 
 /// PUT /api/v1/resources/{id}/settings — update advanced settings.
@@ -6730,6 +6771,10 @@ fn apply_settings(
     }
     if let Some(zero_downtime) = body.zero_downtime {
         crate::deploy::start_first::set_enabled(db, id, zero_downtime)?;
+    }
+    // A service already asleep wakes the way it was put to sleep.
+    if let Some(fast) = body.auto_sleep_fast {
+        crate::healing::sleep::set_fast(db, id, fast)?;
     }
     if let Some(minutes) = body.auto_sleep_minutes {
         crate::healing::sleep::set_minutes(db, id, minutes)?;

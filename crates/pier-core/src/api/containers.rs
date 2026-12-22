@@ -48,7 +48,13 @@ pub async fn start(
     State(state): State<SharedState>,
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
-    docker::containers::start_container(&state.docker, &id).await?;
+    // Docker refuses to start a frozen container: that one is let run again.
+    let info = docker::containers::inspect_container(&state.docker, &id).await?;
+    if info.state.and_then(|s| s.paused) == Some(true) {
+        docker::containers::unpause_container(&state.docker, &id).await?;
+    } else {
+        docker::containers::start_container(&state.docker, &id).await?;
+    }
     Ok(Json(serde_json::json!({"ok": true, "action": "started"})))
 }
 

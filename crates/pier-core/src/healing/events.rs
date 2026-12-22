@@ -122,7 +122,7 @@ mod tests {
     /// values the note carries.
     #[test]
     fn every_note_has_its_text() {
-        let notes: [(&str, &[&str]); 15] = [
+        let notes: [(&str, &[&str]); 16] = [
             ("crash_restarted", &["problem", "attempt"]),
             ("crash_failed", &["problem", "attempt", "error"]),
             ("crash_gave_up", &["problem", "attempts"]),
@@ -132,6 +132,7 @@ mod tests {
             ("ssl_failed", &["domains", "error"]),
             ("ssl_gave_up", &["domains"]),
             ("sleep_done", &[]),
+            ("sleep_paused", &[]),
             ("sleep_refused_port", &[]),
             ("sleep_refused_traefik", &[]),
             ("wake_done", &["seconds"]),

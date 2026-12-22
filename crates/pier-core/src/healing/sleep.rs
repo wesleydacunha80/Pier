@@ -12,6 +12,10 @@
 //! sends more than [`NOISE`]; received bytes would count the chatter of the
 //! Docker network. A service that calls out on its own therefore stays awake,
 //! and work that uses no network at all goes unnoticed.
+//!
+//! With the fast wake of a service on, its container is frozen where it would
+//! be stopped. It keeps its memory, uses no CPU and runs again in milliseconds,
+//! and the request that wakes it is held and passed on (see [`super::wake`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -42,6 +46,7 @@ const WAKE_WAITS: [i64; 5] = [60, 300, 900, 1800, 3600];
 
 const MINUTES_PREFIX: &str = "auto_sleep.minutes.";
 const ASLEEP_PREFIX: &str = "auto_sleep.asleep.";
+const FAST_PREFIX: &str = "auto_sleep.fast.";
 
 pub(crate) fn minutes_key(service_id: &str) -> String {
     format!("{MINUTES_PREFIX}{service_id}")
@@ -49,6 +54,10 @@ pub(crate) fn minutes_key(service_id: &str) -> String {
 
 pub(crate) fn asleep_key(service_id: &str) -> String {
     format!("{ASLEEP_PREFIX}{service_id}")
+}
+
+pub(crate) fn fast_key(service_id: &str) -> String {
+    format!("{FAST_PREFIX}{service_id}")
 }
 
 /// A sleeping service.
@@ -68,6 +77,12 @@ pub(crate) struct Asleep {
     /// Earliest time of the next of those.
     #[serde(default)]
     pub next_try: i64,
+    /// The container is frozen, not stopped.
+    #[serde(default)]
+    pub paused: bool,
+    /// Pier can pass the request that wakes it on to the container.
+    #[serde(default)]
+    pub forward: bool,
 }
 
 /// Minutes of idleness after which the service sleeps; 0 is never.
@@ -83,6 +98,20 @@ pub(crate) fn set_minutes(db: &Connection, service_id: &str, minutes: u32) -> ru
         settings::remove(db, &key)
     } else {
         settings::put(db, &key, &minutes.to_string())
+    }
+}
+
+/// Whether the service is frozen where it would be stopped.
+pub(crate) fn fast(db: &Connection, service_id: &str) -> bool {
+    settings::get(db, &fast_key(service_id)).is_some()
+}
+
+pub(crate) fn set_fast(db: &Connection, service_id: &str, fast: bool) -> rusqlite::Result<()> {
+    let key = fast_key(service_id);
+    if fast {
+        settings::put(db, &key, "1")
+    } else {
+        settings::remove(db, &key)
     }
 }
 
@@ -268,8 +297,9 @@ pub(crate) fn write_route(state: &AppState, service_id: &str) -> AppResult<bool>
             use_tls: t.use_tls,
             compose_service: None,
             target_url: pier_upstream(&state.config),
-            // The waiting page reloads the address it was asked for.
-            strip_prefix: false,
+            // The waiting page reloads the address it was asked for; a request
+            // passed on has to reach the container as its own route sends it.
+            strip_prefix: row.forward && t.strip_prefix,
             extra_upstreams: Vec::new(),
             sticky_cookie: None,
         })
@@ -283,6 +313,31 @@ pub(crate) fn write_route(state: &AppState, service_id: &str) -> AppResult<bool>
     )
     .map_err(|e| anyhow::anyhow!("Write Traefik config: {e}"))?;
     Ok(true)
+}
+
+/// Let the container of a service that sleeps frozen run again, for whoever
+/// is about to work on it. The record is settled by them or by the next check.
+pub(crate) async fn thaw(state: &AppState, service_id: &str) {
+    let entry = state.db.lock().ok().and_then(|db| asleep(&db, service_id));
+    let Some(entry) = entry.filter(|e| e.paused) else {
+        return;
+    };
+    let thawed = containers::unpause_container(&state.docker, &entry.container).await;
+    if thawed.is_ok() {
+        tracing::info!(
+            "{} was frozen by auto-sleep and runs again",
+            entry.container
+        );
+    }
+}
+
+/// Whether Pier can pass requests on by itself: every domain leads to the same
+/// plain-HTTP address.
+pub(crate) fn forwardable(urls: &[&str]) -> bool {
+    let Some(first) = urls.first() else {
+        return false;
+    };
+    first.starts_with("http://") && urls.iter().all(|u| u == first)
 }
 
 /// Forget that the service sleeps and give it its route back. Does nothing for
@@ -355,7 +410,7 @@ async fn tick(state: &SharedState, seen: &mut HashMap<String, Activity>) -> anyh
     }
     // Together: each one waits a few seconds for Traefik.
     futures_util::future::join_all(idle.iter().map(|i| async {
-        if let Err(e) = put_to_sleep(state, &i.row, &i.container, i.tx).await {
+        if let Err(e) = put_to_sleep(state, &i.row, &i.container, i.tx, false).await {
             tracing::warn!("Auto-sleep of {}: {e}", i.row.name);
         }
     }))
@@ -555,35 +610,76 @@ fn refuse(state: &SharedState, row: &ServiceRow, note: &str) {
     }
 }
 
+/// Text for a service that cannot be put to sleep at this moment.
+const BUSY: &str = "errors.healing.sleep_busy";
+
+/// Put a service to sleep now, idle or not, at its owner's request. `Some` is
+/// the catalog key of the reason it stays awake.
+pub(crate) async fn force(state: &SharedState, id: &str) -> anyhow::Result<Option<String>> {
+    let busy = || Ok(Some(BUSY.to_string()));
+    let Some((row, _, _)) = read(state, id)? else {
+        return busy();
+    };
+    let list = containers::list_containers(&state.docker, true).await?;
+    let own = super::containers_of(&list, &row);
+    let [container] = own.as_slice() else {
+        return busy();
+    };
+    let rollout = crate::deploy::start_first::temporary_upstream(id).is_some();
+    if rollout || container.state != "running" {
+        return busy();
+    }
+    let Some(tx) = bytes_sent(state, &container.id).await else {
+        return busy();
+    };
+    put_to_sleep(state, &row, container, tx, true).await
+}
+
+/// Put a service to sleep. `Some` is the catalog key of the reason it stays
+/// awake. `forced` is its owner asking: traffic of the last moment, which may
+/// be their own page, does not call it off.
 async fn put_to_sleep(
     state: &SharedState,
     row: &ServiceRow,
     container: &ContainerInfo,
     tx: u64,
-) -> anyhow::Result<()> {
+    forced: bool,
+) -> anyhow::Result<Option<String>> {
     let id = row.id.as_str();
     let who = Some((id, row.name.as_str()));
+    let busy = || Ok(Some(BUSY.to_string()));
     let Some(_guard) = guard::try_lock(id) else {
-        return Ok(());
+        return busy();
     };
     match read(state, id)? {
-        Some((fresh, minutes, None))
-            if fresh.status == "running" && fresh.updated_at == row.updated_at && minutes > 0 => {}
-        _ => return Ok(()),
+        Some((fresh, minutes, blocked))
+            if fresh.status == "running" && fresh.updated_at == row.updated_at =>
+        {
+            // Pier would wake it at its next check.
+            if minutes == 0 {
+                return Ok(Some("errors.healing.sleep_off".to_string()));
+            }
+            if let Some(reason) = blocked {
+                let key = format!("resources_detail.auto_sleep_blocked_{reason}");
+                return Ok(Some(key));
+            }
+        }
+        _ => return busy(),
     }
     if reachable_directly(state, &container.id).await? {
         refuse(state, row, "sleep_refused_port");
-        return Ok(());
+        return Ok(Some("healing_events.sleep_refused_port".to_string()));
     }
-    let port = crate::api::domains::build_domain_targets(state, id)?
-        .first()
-        .and_then(|t| crate::deploy::compose_scale::url_port(&t.target_url));
-    let Some(port) = port else {
-        return Ok(());
+    let targets = crate::api::domains::build_domain_targets(state, id)?;
+    let urls: Vec<&str> = targets.iter().map(|t| t.target_url.as_str()).collect();
+    let first = urls.first().copied().unwrap_or_default();
+    let Some(port) = crate::deploy::compose_scale::url_port(first) else {
+        return busy();
     };
+    let paused = state.db.lock().is_ok_and(|db| fast(&db, id));
     if !traefik_reaches_pier(state).await {
         refuse(state, row, "sleep_refused_traefik");
-        return Ok(());
+        return Ok(Some("healing_events.sleep_refused_traefik".to_string()));
     }
 
     let token: [u8; 32] = rand::random();
@@ -595,6 +691,8 @@ async fn put_to_sleep(
         alerted: false,
         tries: 0,
         next_try: 0,
+        paused,
+        forward: paused && forwardable(&urls),
     };
     {
         let db = state
@@ -610,23 +708,29 @@ async fn put_to_sleep(
     tokio::time::sleep(ROUTE_SETTLES).await;
 
     // Somebody came by at the last moment.
-    let used = bytes_sent(state, &container.id)
-        .await
-        .is_none_or(|now| now.abs_diff(tx) > NOISE);
+    let sent = bytes_sent(state, &container.id).await;
+    let used = !forced && sent.is_none_or(|now| now.abs_diff(tx) > NOISE);
     // A deploy does not wait for the guard.
     let changed = super::service(state, id)
         .is_none_or(|s| s.status != "running" || s.updated_at != row.updated_at);
     if used || changed || wake::pending(id) {
+        wake::keep_route(state, id, &entry).await;
         mark_awake(state, id);
-        return Ok(());
+        return busy();
     }
-    if let Err(e) = containers::stop_container(&state.docker, &container.id).await {
+    let stopped = if paused {
+        containers::pause_container(&state.docker, &container.id).await
+    } else {
+        containers::stop_container(&state.docker, &container.id).await
+    };
+    if let Err(e) = stopped {
         mark_awake(state, id);
         return Err(e);
     }
     tracing::info!("{} is idle and was put to sleep", row.name);
-    super::record(state, "sleep", who, true, Note::new("sleep_done", &[]));
-    Ok(())
+    let note = if paused { "sleep_paused" } else { "sleep_done" };
+    super::record(state, "sleep", who, true, Note::new(note, &[]));
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -753,6 +857,8 @@ mod tests {
             alerted: true,
             tries: 0,
             next_try: 0,
+            paused: false,
+            forward: false,
         };
         settings::put_json(&db, &asleep_key("web"), &entry).unwrap();
         let mut now = 1_000;
@@ -814,6 +920,38 @@ mod tests {
         assert_eq!(ids_with(&db, MINUTES_PREFIX), ["web"]);
         set_minutes(&db, "web", 0).unwrap();
         assert!(ids_with(&db, MINUTES_PREFIX).is_empty());
+    }
+
+    #[test]
+    fn the_fast_wake_is_stored_and_removed() {
+        let db = db();
+        assert!(!fast(&db, "web"));
+        set_fast(&db, "web", true).unwrap();
+        assert!(fast(&db, "web") && !fast(&db, "api"));
+        set_fast(&db, "web", false).unwrap();
+        assert!(!fast(&db, "web"));
+    }
+
+    #[test]
+    fn a_record_written_before_the_fast_wake_is_still_read() {
+        let old = r#"{"since":"","container":"pier-web","port":3000,"token":"t"}"#;
+        let entry: Asleep = serde_json::from_str(old).unwrap();
+        assert!(!entry.paused && !entry.forward);
+    }
+
+    #[test]
+    fn requests_are_passed_on_only_to_one_plain_address() {
+        assert!(forwardable(&["http://pier-web:3000"]));
+        assert!(forwardable(&[
+            "http://pier-web:3000",
+            "http://pier-web:3000"
+        ]));
+        assert!(!forwardable(&[]));
+        assert!(!forwardable(&["https://pier-web:8443"]));
+        assert!(!forwardable(&[
+            "http://pier-web:3000",
+            "http://pier-web:9000"
+        ]));
     }
 
     #[test]

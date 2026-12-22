@@ -346,9 +346,10 @@ function dashboardData() {
         },
         async refreshMetrics() {
             try {
+                // Docker's counts move slowly: asked once in six rounds (30s).
                 const [m, d] = await Promise.all([
                     fetch('/api/v1/system/metrics').then(r => r.json()),
-                    fetch('/api/v1/system/docker').then(r => r.json()),
+                    this.ticks % 6 === 0 ? fetch('/api/v1/system/docker').then(r => r.json()) : this.docker,
                 ]);
                 this.metrics = m;
                 this.docker = d;
