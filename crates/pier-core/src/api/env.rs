@@ -394,7 +394,36 @@ async fn deploy_env_stack(
     stack_name: String,
     new_yaml: String,
 ) -> anyhow::Result<()> {
-    let result = docker::deploy_service_stack(&state, &id, &stack_name, &new_yaml, None).await;
+    // One operation at a time on the service's containers: a rollout without
+    // downtime can last minutes, and a Restart meanwhile would take away the
+    // container it is waiting for.
+    let _guard = crate::healing::guard::lock(&id).await;
+    // Registry auth scoped to this service's project: a redeploy without
+    // downtime pulls the image again.
+    let auth = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| docker::auth::auth_map_for_service(&db, &id).ok())
+        .filter(|map| !map.is_empty());
+    // Without downtime when the service opted in, as the Redeploy button does.
+    let without_downtime =
+        crate::deploy::start_first::redeploy(&state, &id, &stack_name, &new_yaml, &auth).await;
+    let result = match without_downtime {
+        Some(result) => result,
+        None => {
+            let result =
+                docker::deploy_service_stack(&state, &id, &stack_name, &new_yaml, None).await;
+            if result.is_ok() {
+                crate::deploy::start_first::settle(&state, &id, &stack_name).await;
+            }
+            result
+        }
+    };
+    // Stop does not wait for a long redeploy; what it asked for still holds.
+    if crate::healing::undo_if_stopped(&state, &id, &stack_name).await {
+        anyhow::bail!("stopped while it was redeploying");
+    }
     let status = if result.is_ok() { "running" } else { "failed" };
     if result.is_ok() {
         // Record the real docker-compose container name so the Logs
