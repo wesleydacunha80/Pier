@@ -721,7 +721,8 @@ pub async fn updates_status(Path(action): Path<String>) -> AppResult<impl IntoRe
 }
 
 fn parse_action(name: &str) -> AppResult<Action> {
-    Action::parse(name).ok_or_else(|| AppError::NotFound(crate::i18n::te("api_messages.update_action")))
+    Action::parse(name)
+        .ok_or_else(|| AppError::NotFound(crate::i18n::te("api_messages.update_action")))
 }
 
 /// True when the root self-updater is installed and armed.
@@ -1015,7 +1016,10 @@ pub async fn update_now(State(state): State<SharedState>) -> AppResult<impl Into
                     // issue #9 left them — a failure with no visible cause. This
                     // is a server-state problem the operator can fix, and the
                     // remedy has to reach the panel, not just the journal.
-                    Err(AppError::Conflict(crate::i18n::te_args("api_messages.update_aborted_helper", &[("hint", &hint)])))
+                    Err(AppError::Conflict(crate::i18n::te_args(
+                        "api_messages.update_aborted_helper",
+                        &[("hint", &hint)],
+                    )))
                 }
                 // Genuinely no helper on this node. Fall back to a direct swap —
                 // succeeds only on a non-hardened / root-run install; a hardened
@@ -1046,7 +1050,10 @@ async fn apply_update_direct(staged: &str, bytes: &[u8]) -> AppResult<Json<serde
         if e.raw_os_error() == Some(30) {
             let hint = crate::network::mesh_call::helper_not_running_hint();
             tracing::error!("self-update aborted: {hint}");
-            return AppError::Conflict(crate::i18n::te_args("api_messages.update_aborted", &[("hint", &hint)]));
+            return AppError::Conflict(crate::i18n::te_args(
+                "api_messages.update_aborted",
+                &[("hint", &hint)],
+            ));
         }
         AppError::Internal(anyhow::anyhow!(
             "Write {}: {e}. Update manually: curl -fsSL https://pier.team/install | sudo bash",

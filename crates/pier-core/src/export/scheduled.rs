@@ -192,7 +192,16 @@ pub async fn run_for_schedule(
                 })),
             );
             apply_retention(state, schedule_id, rule.retention).await;
-            let msg = crate::alerts::text::say(state, "export_completed", &[("name", &rule.name), ("services", &services.to_string()), ("size", &size.to_string()), ("key", &s3_key)]);
+            let msg = crate::alerts::text::say(
+                state,
+                "export_completed",
+                &[
+                    ("name", &rule.name),
+                    ("services", &services.to_string()),
+                    ("size", &size.to_string()),
+                    ("key", &s3_key),
+                ],
+            );
             crate::alerts::hooks::fire_event(state, "backup_success", None, msg.clone()).await;
             Ok(msg)
         }
@@ -209,7 +218,11 @@ pub async fn run_for_schedule(
                 state,
                 "backup_status",
                 None,
-                crate::alerts::text::say(state, "export_failed", &[("name", &rule.name), ("error", &format!("{e:#}"))]),
+                crate::alerts::text::say(
+                    state,
+                    "export_failed",
+                    &[("name", &rule.name), ("error", &format!("{e:#}"))],
+                ),
             )
             .await;
             Err(e)

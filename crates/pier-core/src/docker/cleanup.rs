@@ -133,7 +133,11 @@ async fn prune_pass(state: &SharedState, name: &'static str, args: &[&str]) -> S
                 state,
                 "docker_cleanup_success",
                 None,
-                alerts::text::say(state, "cleanup_done", &[("target", &target), ("output", &stdout)]),
+                alerts::text::say(
+                    state,
+                    "cleanup_done",
+                    &[("target", &target), ("output", &stdout)],
+                ),
             )
             .await;
             format!("{name}=ok (reclaimed {reclaimed} bytes)")
@@ -145,7 +149,11 @@ async fn prune_pass(state: &SharedState, name: &'static str, args: &[&str]) -> S
                 state,
                 "docker_cleanup_failure",
                 None,
-                alerts::text::say(state, "cleanup_failed", &[("target", &target), ("error", &stderr)]),
+                alerts::text::say(
+                    state,
+                    "cleanup_failed",
+                    &[("target", &target), ("error", &stderr)],
+                ),
             )
             .await;
             format!("{name}=error ({stderr})")
@@ -156,7 +164,11 @@ async fn prune_pass(state: &SharedState, name: &'static str, args: &[&str]) -> S
                 state,
                 "docker_cleanup_failure",
                 None,
-                alerts::text::say(state, "cleanup_failed", &[("target", &target), ("error", &e.to_string())]),
+                alerts::text::say(
+                    state,
+                    "cleanup_failed",
+                    &[("target", &target), ("error", &e.to_string())],
+                ),
             )
             .await;
             format!("{name}=error ({e})")
@@ -177,7 +189,14 @@ async fn orphan_pass(state: &SharedState) -> String {
                 state,
                 "docker_cleanup_success",
                 None,
-                alerts::text::say(state, "orphan_images_removed", &[("count", &s.removed.to_string()), ("bytes", &s.reclaimed.to_string())]),
+                alerts::text::say(
+                    state,
+                    "orphan_images_removed",
+                    &[
+                        ("count", &s.removed.to_string()),
+                        ("bytes", &s.reclaimed.to_string()),
+                    ],
+                ),
             )
             .await;
             format!(
@@ -210,7 +229,17 @@ async fn orphan_pass(state: &SharedState) -> String {
                 state,
                 "docker_cleanup_failure",
                 None,
-                alerts::text::say(state, "cleanup_failed", &[("target", &alerts::text::say(state, "target_orphan_images", &[])), ("error", &e.to_string())]),
+                alerts::text::say(
+                    state,
+                    "cleanup_failed",
+                    &[
+                        (
+                            "target",
+                            &alerts::text::say(state, "target_orphan_images", &[]),
+                        ),
+                        ("error", &e.to_string()),
+                    ],
+                ),
             )
             .await;
             format!("orphan_images=error ({e})")

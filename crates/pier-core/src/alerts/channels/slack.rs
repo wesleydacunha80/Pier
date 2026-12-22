@@ -43,7 +43,11 @@ fn build_payload(msg: &AlertMessage) -> serde_json::Value {
     };
 
     let title = if msg.state == "resolved" {
-        format!(":white_check_mark: {} — {}", msg.text("resolved"), msg.rule_name)
+        format!(
+            ":white_check_mark: {} — {}",
+            msg.text("resolved"),
+            msg.rule_name
+        )
     } else {
         let prefix = match msg.severity.as_str() {
             "critical" => ":rotating_light:",
@@ -55,7 +59,8 @@ fn build_payload(msg: &AlertMessage) -> serde_json::Value {
 
     let mut fields: Vec<serde_json::Value> = Vec::new();
     if let Some(srv) = &msg.server_label {
-        fields.push(serde_json::json!({ "title": msg.text("server"), "value": srv, "short": true }));
+        fields
+            .push(serde_json::json!({ "title": msg.text("server"), "value": srv, "short": true }));
     }
     fields.push(serde_json::json!({
         "title": msg.text("scope"), "value": msg.scope_label, "short": true,

@@ -38,11 +38,7 @@ pub fn alert_locale(state: &SharedState) -> String {
 /// The `alert_messages` text `key` in the language alerts are sent in.
 /// Takes the DB lock.
 pub fn say(state: &SharedState, key: &str, args: &[(&str, &str)]) -> String {
-    tr(
-        &alert_locale(state),
-        &format!("alert_messages.{key}"),
-        args,
-    )
+    tr(&alert_locale(state), &format!("alert_messages.{key}"), args)
 }
 
 /// The `alert_messages` text `key`, or `fallback` when there is none.

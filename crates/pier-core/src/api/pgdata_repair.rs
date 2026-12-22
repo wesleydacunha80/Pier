@@ -78,8 +78,12 @@ async fn find_container(state: &SharedState, service_id: &str) -> AppResult<Stri
         .ok()
         .flatten()
     };
-    cid.filter(|c| !c.is_empty())
-        .ok_or_else(|| AppError::NotFound(crate::i18n::te_args("api_messages.no_running_container", &[("id", service_id)])))
+    cid.filter(|c| !c.is_empty()).ok_or_else(|| {
+        AppError::NotFound(crate::i18n::te_args(
+            "api_messages.no_running_container",
+            &[("id", service_id)],
+        ))
+    })
 }
 
 /// Whether this service is a Postgres-family catalog service. Anything else is
@@ -153,7 +157,12 @@ fn service_env(state: &SharedState, id: &str) -> AppResult<HashMap<String, Strin
         .query_row("SELECT env_json FROM services WHERE id = ?1", [id], |r| {
             r.get(0)
         })
-        .map_err(|_| AppError::NotFound(crate::i18n::te_args("api_messages.resource_not_found", &[("id", id)])))?;
+        .map_err(|_| {
+            AppError::NotFound(crate::i18n::te_args(
+                "api_messages.resource_not_found",
+                &[("id", id)],
+            ))
+        })?;
     Ok(
         serde_json::from_str(&crate::crypto::decrypt_env_json(stored.as_deref()))
             .unwrap_or_default(),
@@ -322,7 +331,10 @@ pub async fn repair(
     enforce_resource_role(&state, &user, &id, ProjectRole::Admin)?;
 
     if !is_postgres_service(&state, &id) {
-        return Err(AppError::BadRequest(crate::i18n::te_args("api_messages.not_postgres", &[("id", &id)])));
+        return Err(AppError::BadRequest(crate::i18n::te_args(
+            "api_messages.not_postgres",
+            &[("id", &id)],
+        )));
     }
 
     let (container_id, image, d) = inspect_and_diagnose(&state, &id).await?;

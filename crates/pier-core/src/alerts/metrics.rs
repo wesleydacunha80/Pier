@@ -291,8 +291,9 @@ pub fn scope_label(
     scope: &str,
     scope_id: Option<&str>,
 ) -> String {
-    let unnamed =
-        |key: &str, id: &str| crate::i18n::tr(locale, &format!("alert_messages.{key}"), &[("id", id)]);
+    let unnamed = |key: &str, id: &str| {
+        crate::i18n::tr(locale, &format!("alert_messages.{key}"), &[("id", id)])
+    };
     match (scope, scope_id) {
         ("global", _) => unnamed("scope_global", ""),
         ("server", Some(id)) => state

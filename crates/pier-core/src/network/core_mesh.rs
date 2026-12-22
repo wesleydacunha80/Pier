@@ -63,10 +63,18 @@ fn peer_endpoint(db: &rusqlite::Connection, peer_id: &str) -> AppResult<(String,
         )
         .optional()
         .map_err(|e| AppError::Internal(anyhow!("peer lookup: {e}")))?
-        .ok_or_else(|| AppError::NotFound(crate::i18n::te_args("api_messages.peer_not_found", &[("id", peer_id)])))?;
-    let url = url
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::BadRequest(crate::i18n::te_args("api_messages.peer_no_url", &[("id", peer_id)])))?;
+        .ok_or_else(|| {
+            AppError::NotFound(crate::i18n::te_args(
+                "api_messages.peer_not_found",
+                &[("id", peer_id)],
+            ))
+        })?;
+    let url = url.filter(|s| !s.is_empty()).ok_or_else(|| {
+        AppError::BadRequest(crate::i18n::te_args(
+            "api_messages.peer_no_url",
+            &[("id", peer_id)],
+        ))
+    })?;
     Ok((normalize(&url), token))
 }
 
@@ -91,11 +99,8 @@ fn own_base_url(db: &rusqlite::Connection, port: u16) -> AppResult<String> {
             .flatten()
         })
         .filter(|s| !s.is_empty());
-    let ip = ip.ok_or_else(|| {
-        AppError::BadRequest(
-            crate::i18n::te("api_messages.own_ip_unknown"),
-        )
-    })?;
+    let ip =
+        ip.ok_or_else(|| AppError::BadRequest(crate::i18n::te("api_messages.own_ip_unknown")))?;
     Ok(format!(
         "https://{}",
         crate::network::address::authority(&ip, port.into())
@@ -123,9 +128,9 @@ pub async fn pair(state: &SharedState, peer_id: &str) -> AppResult<serde_json::V
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
         let cfg = MeshConfig::load(&db).map_err(AppError::Internal)?;
         if !cfg.enabled {
-            return Err(AppError::BadRequest(
-                crate::i18n::te("api_messages.pair_own_mesh_off"),
-            ));
+            return Err(AppError::BadRequest(crate::i18n::te(
+                "api_messages.pair_own_mesh_off",
+            )));
         }
         let our_uid = ensure_core_uid(&db).map_err(AppError::Internal)?;
         let base_url = own_base_url(&db, state.config.port)?;
@@ -135,9 +140,9 @@ pub async fn pair(state: &SharedState, peer_id: &str) -> AppResult<serde_json::V
             .iter()
             .any(|n| n.public_key.is_none() || n.assigned_ip.is_empty())
         {
-            return Err(AppError::BadRequest(
-                crate::i18n::te("api_messages.pair_nodes_not_keyed"),
-            ));
+            return Err(AppError::BadRequest(crate::i18n::te(
+                "api_messages.pair_nodes_not_keyed",
+            )));
         }
         let (peer_url, peer_token) = peer_endpoint(&db, peer_id)?;
 
@@ -175,29 +180,43 @@ pub async fn pair(state: &SharedState, peer_id: &str) -> AppResult<serde_json::V
         .header(PEER_TOKEN_HEADER, &peer_token)
         .send()
         .await
-        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.peer_describe_unreachable", &[("error", &e.to_string())])))?
+        .map_err(|e| {
+            AppError::BadRequest(crate::i18n::te_args(
+                "api_messages.peer_describe_unreachable",
+                &[("error", &e.to_string())],
+            ))
+        })?
         .error_for_status()
-        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.peer_describe_rejected", &[("error", &e.to_string())])))?
+        .map_err(|e| {
+            AppError::BadRequest(crate::i18n::te_args(
+                "api_messages.peer_describe_rejected",
+                &[("error", &e.to_string())],
+            ))
+        })?
         .json()
         .await
         .map_err(|e| AppError::Internal(anyhow!("decode describe: {e}")))?;
 
     if desc.core_uid == our_uid {
-        return Err(AppError::BadRequest(
-            crate::i18n::te("api_messages.pair_self"),
-        ));
+        return Err(AppError::BadRequest(crate::i18n::te(
+            "api_messages.pair_self",
+        )));
     }
     if desc.mesh_enabled {
-        return Err(AppError::Conflict(
-            crate::i18n::te("api_messages.pair_target_mesh_on"),
-        ));
+        return Err(AppError::Conflict(crate::i18n::te(
+            "api_messages.pair_target_mesh_on",
+        )));
     }
 
     // 2. allocate IPs for the remote nodes from our subnet.
     let mut assignments = Vec::with_capacity(desc.nodes.len());
     for n in &desc.nodes {
-        let ip = allocate_ip(&subnet, &used)
-            .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.peer_ip_allocation", &[("error", &e.to_string())])))?;
+        let ip = allocate_ip(&subnet, &used).map_err(|e| {
+            AppError::BadRequest(crate::i18n::te_args(
+                "api_messages.peer_ip_allocation",
+                &[("error", &e.to_string())],
+            ))
+        })?;
         used.push(ip);
         assignments.push(IpAssignment {
             server_id: n.server_id.clone(),
@@ -221,9 +240,19 @@ pub async fn pair(state: &SharedState, peer_id: &str) -> AppResult<serde_json::V
         .json(&req)
         .send()
         .await
-        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.peer_propose_unreachable", &[("error", &e.to_string())])))?
+        .map_err(|e| {
+            AppError::BadRequest(crate::i18n::te_args(
+                "api_messages.peer_propose_unreachable",
+                &[("error", &e.to_string())],
+            ))
+        })?
         .error_for_status()
-        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.peer_propose_rejected", &[("error", &e.to_string())])))?
+        .map_err(|e| {
+            AppError::BadRequest(crate::i18n::te_args(
+                "api_messages.peer_propose_rejected",
+                &[("error", &e.to_string())],
+            ))
+        })?
         .json()
         .await
         .map_err(|e| AppError::Internal(anyhow!("decode propose: {e}")))?;

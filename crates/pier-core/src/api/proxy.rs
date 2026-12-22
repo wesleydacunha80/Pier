@@ -167,7 +167,16 @@ fn validate_acme_email(email: &str) -> Result<(), AppError> {
         return Ok(()); // clearing the setting is allowed
     }
     let reject = |reason: &str| {
-        Err(AppError::BadRequest(crate::i18n::te_args("api_messages.acme_email_rejected", &[("email", email), ("reason", &crate::i18n::te(&format!("api_messages.{reason}")))])))
+        Err(AppError::BadRequest(crate::i18n::te_args(
+            "api_messages.acme_email_rejected",
+            &[
+                ("email", email),
+                (
+                    "reason",
+                    &crate::i18n::te(&format!("api_messages.{reason}")),
+                ),
+            ],
+        )))
     };
     let Some((local, domain)) = email.split_once('@') else {
         return reject("acme_not_an_email");

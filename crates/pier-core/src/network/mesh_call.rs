@@ -192,7 +192,10 @@ pub fn helper_unreachable_reason(err: &anyhow::Error) -> HelperUnreachable {
 /// Multi-line on purpose — the panel renders it with `whitespace-pre-line`,
 /// so the command has to sit on its own line to stay copy-pasteable.
 pub fn permission_denied_hint() -> String {
-    crate::i18n::te_args("api_messages.helper_permission_denied", &[("socket", HELPER_SOCKET_DEFAULT)])
+    crate::i18n::te_args(
+        "api_messages.helper_permission_denied",
+        &[("socket", HELPER_SOCKET_DEFAULT)],
+    )
 }
 
 /// Operator-facing explanation for a missing helper socket on a node whose
@@ -201,7 +204,10 @@ pub fn permission_denied_hint() -> String {
 /// older installer wrote its unit without `[Install]` (it shows as `static`),
 /// so nothing starts it again after a reboot.
 pub fn helper_not_running_hint() -> String {
-    crate::i18n::te_args("api_messages.helper_not_running", &[("socket", HELPER_SOCKET_DEFAULT)])
+    crate::i18n::te_args(
+        "api_messages.helper_not_running",
+        &[("socket", HELPER_SOCKET_DEFAULT)],
+    )
 }
 
 #[cfg(unix)]

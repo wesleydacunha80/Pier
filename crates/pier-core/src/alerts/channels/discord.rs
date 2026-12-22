@@ -57,7 +57,8 @@ fn build_payload(cfg: &DiscordConfig, msg: &AlertMessage) -> serde_json::Value {
 
     let mut fields: Vec<serde_json::Value> = Vec::new();
     if let Some(srv) = &msg.server_label {
-        fields.push(serde_json::json!({ "name": msg.text("server"), "value": srv, "inline": true }));
+        fields
+            .push(serde_json::json!({ "name": msg.text("server"), "value": srv, "inline": true }));
     }
     fields.push(serde_json::json!({
         "name": msg.text("scope"),

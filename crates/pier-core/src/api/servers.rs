@@ -405,7 +405,9 @@ pub async fn download_agent_binary(
 ) -> AppResult<impl IntoResponse> {
     // Whitelist — only the two enrollment binaries; blocks path traversal.
     if !matches!(name.as_str(), "pier-agent" | "pier-net-helper") {
-        return Err(AppError::NotFound(crate::i18n::te("api_messages.unknown_binary")));
+        return Err(AppError::NotFound(crate::i18n::te(
+            "api_messages.unknown_binary",
+        )));
     }
     let token = headers
         .get(axum::http::header::AUTHORIZATION)
@@ -442,9 +444,12 @@ pub async fn download_agent_binary(
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| std::path::PathBuf::from("/opt/pier/bin"));
-    let bytes = tokio::fs::read(bin_dir.join(&name))
-        .await
-        .map_err(|e| AppError::NotFound(crate::i18n::te_args("api_messages.binary_not_staged", &[("name", &name), ("error", &e.to_string())])))?;
+    let bytes = tokio::fs::read(bin_dir.join(&name)).await.map_err(|e| {
+        AppError::NotFound(crate::i18n::te_args(
+            "api_messages.binary_not_staged",
+            &[("name", &name), ("error", &e.to_string())],
+        ))
+    })?;
     Ok((
         [(axum::http::header::CONTENT_TYPE, "application/octet-stream")],
         bytes,
@@ -1121,7 +1126,11 @@ pub async fn heartbeat(
                     &s,
                     "server_reachable",
                     None,
-                    crate::alerts::text::say(&s, "server_back_online", &[("name", &name), ("id", &sid), ("status", &prev_status)]),
+                    crate::alerts::text::say(
+                        &s,
+                        "server_back_online",
+                        &[("name", &name), ("id", &sid), ("status", &prev_status)],
+                    ),
                 )
                 .await;
             });
