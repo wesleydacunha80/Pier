@@ -3618,6 +3618,9 @@ pub async fn start(
         AppError::BadRequest(crate::i18n::te("errors.resources.no_compose_content"))
     })?;
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    // Services scaled before their replicas were stored with them.
+    let yaml =
+        crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml).unwrap_or(yaml);
 
     let result = docker::deploy_service_stack(&state, &id, &stack_name, &yaml, None).await;
 
@@ -3680,6 +3683,9 @@ pub async fn restart(
         AppError::BadRequest(crate::i18n::te("errors.resources.no_compose_content"))
     })?;
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    // Services scaled before their replicas were stored with them.
+    let yaml =
+        crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml).unwrap_or(yaml);
 
     let _ = docker::compose::down_stack(&stack_name, &state.config).await;
     let result = docker::deploy_service_stack(&state, &id, &stack_name, &yaml, None).await;
@@ -6382,6 +6388,9 @@ pub async fn set_network(
     };
 
     if let Some(yaml) = yaml {
+        // Services scaled before their replicas were stored with them.
+        let yaml = crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml)
+            .unwrap_or(yaml);
         // Replace network references in compose YAML
         let new_yaml = replace_network_in_compose(&yaml, &network_name);
 

@@ -20,7 +20,8 @@ Update a running panel from **Settings → Updates**.
 
 ### Fixed
 - Redeploying, restarting or changing the env of a scaled catalog service keeps
-  its replicas; it used to come back as a single container.
+  its replicas. It used to come back as a single container while Traefik still
+  routed to the replicas, so its domains answered 502 until it was scaled again.
 - Scaling a Docker Image service routes to the port set for it, not always to 80.
 - The "Docker is older than 29.10" banner goes away as soon as Docker has been
   updated from the panel; it used to stay until the page was reloaded.

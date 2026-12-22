@@ -863,6 +863,61 @@ pub(crate) fn build_domain_targets(
     Ok(targets)
 }
 
+/// The upstreams of a service scaled through the load balancer, one for each of
+/// its `service_replicas` rows.
+///
+/// Their names match the containers `load_balance` deploys: a lone replica on a
+/// server keeps the stack's name, several get `-<idx>`, and a replica on
+/// another server is reached through its published port.
+pub(crate) fn replica_upstreams(
+    db: &rusqlite::Connection,
+    service_id: &str,
+    name: &str,
+    container_port: u16,
+) -> rusqlite::Result<Vec<config::LbUpstream>> {
+    // (server_id, replica_idx, host_port, weight, is_local, host)
+    let mut stmt = db.prepare(
+        "SELECT COALESCE(r.server_id, ''), r.replica_idx, r.host_port, r.weight,
+                COALESCE(s.is_local, 1), COALESCE(s.host, '')
+         FROM service_replicas r LEFT JOIN servers s ON s.id = r.server_id
+         WHERE r.service_id = ?1 ORDER BY r.rowid",
+    )?;
+    let replicas: Vec<(String, i64, i64, i64, bool, String)> = stmt
+        .query_map([service_id], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        })?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    let name_slug = name.to_lowercase().replace(' ', "-");
+    Ok(replicas
+        .iter()
+        .map(|(server_id, idx, host_port, weight, is_local, host)| {
+            let url = if *is_local {
+                let alone = replicas.iter().filter(|r| &r.0 == server_id).count() == 1;
+                if alone {
+                    format!("http://pier-{name_slug}:{container_port}")
+                } else {
+                    format!("http://pier-{name_slug}-{idx}:{container_port}")
+                }
+            } else {
+                format!("http://{host}:{host_port}")
+            };
+            config::LbUpstream {
+                url,
+                weight: (*weight).max(1) as u32,
+            }
+        })
+        .collect())
+}
+
 /// Write the Traefik route of a service scaled through the load balancer:
 /// every replica in `service_replicas` becomes an upstream, balanced with the
 /// stored strategy.
@@ -871,7 +926,7 @@ pub(crate) fn build_domain_targets(
 /// (no `replica_N` port rows), for a database cluster, and for a service with
 /// no active domains — the caller then writes the ordinary route.
 pub(crate) fn regenerate_lb_for_service(state: &AppState, service_id: &str) -> AppResult<bool> {
-    let (name, strategy, sticky_cookie, container_port, replicas, domains) = {
+    let (strategy, sticky_cookie, container_port, mut upstreams, domains) = {
         let db = state
             .db
             .lock()
@@ -908,26 +963,7 @@ pub(crate) fn regenerate_lb_for_service(state: &AppState, service_id: &str) -> A
             return Ok(false);
         };
 
-        // (server_id, replica_idx, host_port, weight, is_local, host)
-        let mut stmt = db.prepare(
-            "SELECT COALESCE(r.server_id, ''), r.replica_idx, r.host_port, r.weight,
-                    COALESCE(s.is_local, 1), COALESCE(s.host, '')
-             FROM service_replicas r LEFT JOIN servers s ON s.id = r.server_id
-             WHERE r.service_id = ?1 ORDER BY r.rowid",
-        )?;
-        let replicas: Vec<(String, i64, i64, i64, bool, String)> = stmt
-            .query_map([service_id], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })?
-            .filter_map(|r| r.ok())
-            .collect();
+        let upstreams = replica_upstreams(&db, service_id, &name, container_port)?;
 
         let mut stmt = db.prepare(
             "SELECT domain, COALESCE(path_prefix, ''), strip_prefix
@@ -948,42 +984,12 @@ pub(crate) fn regenerate_lb_for_service(state: &AppState, service_id: &str) -> A
             })?
             .filter_map(|r| r.ok())
             .collect();
-        (
-            name,
-            strategy,
-            sticky_cookie,
-            container_port,
-            replicas,
-            domains,
-        )
+        (strategy, sticky_cookie, container_port, upstreams, domains)
     };
-    if replicas.is_empty() || domains.is_empty() {
+    if upstreams.is_empty() || domains.is_empty() {
         return Ok(false);
     }
 
-    // Upstream naming matches the containers `load_balance` deploys: a lone
-    // replica on a server keeps the stack's name, several get `-<idx>`, and a
-    // replica on another server is reached through its published port.
-    let name_slug = name.to_lowercase().replace(' ', "-");
-    let mut upstreams: Vec<config::LbUpstream> = replicas
-        .iter()
-        .map(|(server_id, idx, host_port, weight, is_local, host)| {
-            let url = if *is_local {
-                let alone = replicas.iter().filter(|r| &r.0 == server_id).count() == 1;
-                if alone {
-                    format!("http://pier-{name_slug}:{container_port}")
-                } else {
-                    format!("http://pier-{name_slug}-{idx}:{container_port}")
-                }
-            } else {
-                format!("http://{host}:{host_port}")
-            };
-            config::LbUpstream {
-                url,
-                weight: (*weight).max(1) as u32,
-            }
-        })
-        .collect();
     // The temporary container of a redeploy without downtime serves as well.
     if let Some(host) = crate::deploy::start_first::temporary_upstream(service_id) {
         upstreams.push(config::LbUpstream {

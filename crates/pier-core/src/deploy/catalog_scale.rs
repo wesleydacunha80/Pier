@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::catalog::ReplicaSlot;
+use crate::catalog::{CatalogItem, ReplicaSlot};
 use crate::state::AppState;
 
 /// Catalog id and replicas on this host of a catalog service that runs as
@@ -75,6 +75,33 @@ pub(crate) fn lists_replicas(yaml: &str, catalog_id: &str, slots: &[ReplicaSlot]
     })
 }
 
+/// `yaml` generated again with the replicas it lacks. `None` when it lacks none.
+fn with_missing_replicas(
+    db: &rusqlite::Connection,
+    catalog: &[CatalogItem],
+    service_id: &str,
+    name: &str,
+    env: &HashMap<String, String>,
+    network: &str,
+    yaml: &str,
+) -> Option<String> {
+    let (catalog_id, slots) = local_replicas(db, service_id)?;
+    if lists_replicas(yaml, &catalog_id, &slots) {
+        return None;
+    }
+    let item = catalog.iter().find(|i| i.meta.id == catalog_id)?;
+    item.docker.as_ref()?;
+    Some(crate::catalog::build_compose_yaml_scaled(
+        item,
+        service_id,
+        name,
+        env,
+        &slots,
+        Some(network),
+        false,
+    ))
+}
+
 /// The compose of a scaled service whose stored one lost the replicas,
 /// generated and stored again. `None` when `yaml` is right as it is.
 pub(crate) fn restore_replicas(
@@ -86,21 +113,8 @@ pub(crate) fn restore_replicas(
     let network = super::build::service_network_name(state, service_id);
     let env = super::load_env_map(state, service_id);
     let db = state.db.lock().ok()?;
-    let (catalog_id, slots) = local_replicas(&db, service_id)?;
-    if lists_replicas(yaml, &catalog_id, &slots) {
-        return None;
-    }
-    let item = state.catalog.iter().find(|i| i.meta.id == catalog_id)?;
-    item.docker.as_ref()?;
-    let restored = crate::catalog::build_compose_yaml_scaled(
-        item,
-        service_id,
-        name,
-        &env,
-        &slots,
-        Some(&network),
-        false,
-    );
+    let restored =
+        with_missing_replicas(&db, &state.catalog, service_id, name, &env, &network, yaml)?;
     if let Err(e) = db.execute(
         "UPDATE services SET compose_content = ?1 WHERE id = ?2",
         rusqlite::params![restored, service_id],
@@ -165,6 +179,48 @@ mod tests {
             .map(|(idx, p)| (*idx, p[0].1, p[0].2, p[0].3))
             .collect();
         assert_eq!(got, [(1, 10001, 3000, Some(9000)), (2, 10002, 3000, None)]);
+    }
+
+    /// A redeploy that starts other containers than the route names leaves the
+    /// domain on 502 for good.
+    #[test]
+    fn a_redeploy_starts_the_containers_traefik_routes_to() {
+        let db = db_with_service(None);
+        let catalog = crate::catalog::load_catalog();
+        let env = HashMap::from([("image".to_string(), "nginx:latest".to_string())]);
+        let redeployed = |yaml: &str| {
+            with_missing_replicas(&db, &catalog, "svc", "web", &env, "pier-net", yaml)
+        };
+        let consistent = |yaml: &str| {
+            let started: Vec<String> = crate::deploy::parse_compose_services(yaml, &env)
+                .into_iter()
+                .map(|s| format!("http://{}:3000", s.container_name))
+                .collect();
+            let routed: Vec<String> =
+                crate::api::domains::replica_upstreams(&db, "svc", "web", 3000)
+                    .unwrap()
+                    .into_iter()
+                    .map(|u| u.url)
+                    .collect();
+            started == routed
+        };
+        let item = catalog
+            .iter()
+            .find(|i| i.meta.id == "docker-image")
+            .unwrap();
+        let single = crate::catalog::build_compose_yaml(item, "svc", "web", &env, &[], None);
+
+        // One replica: the stored compose is right already.
+        add_replica(&db, 1, 1, None);
+        assert!(redeployed(&single).is_none());
+        assert!(consistent(&single));
+
+        // Scaled to two, with the compose stored for one.
+        add_replica(&db, 2, 2, None);
+        assert!(!consistent(&single));
+        let restored = redeployed(&single).unwrap();
+        assert!(consistent(&restored), "{restored}");
+        assert!(redeployed(&restored).is_none());
     }
 
     #[test]
