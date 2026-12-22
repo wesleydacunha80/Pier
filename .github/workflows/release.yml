@@ -3,6 +3,7 @@ name: Build & Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -47,15 +48,28 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked --no-fail-fast
 
+  # One native build per architecture. arm64 runs on GitHub's native ARM
+  # runner (free for public repositories), so no cross-compilation toolchain
+  # is involved and the binaries are built exactly like the amd64 ones.
   build:
     needs: check
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      # The architecture is part of the key: runner.os is "Linux" on both, and
+      # an amd64 target dir restored on arm64 would only waste the cache.
       - name: Cache cargo registry & build
         uses: actions/cache@v5
         with:
@@ -63,23 +77,54 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+          key: ${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.arch }}-cargo-
 
       - name: Build release binary
         run: cargo build --release
 
       - name: Prepare artifacts
+        env:
+          ARCH: ${{ matrix.arch }}
         run: |
           # cargo build --release builds the whole workspace, so pier-agent and
           # pier-net-helper are already present alongside pier. The agent
           # enrollment script downloads these exact filenames from the `latest`
           # release, so publishing them here is required for fresh enrollment.
+          mkdir -p dist
           for bin in pier pier-agent pier-net-helper; do
-            cp "target/release/$bin" "$bin-linux-amd64"
-            chmod +x "$bin-linux-amd64"
-            sha256sum "$bin-linux-amd64" > "$bin-linux-amd64.sha256"
+            cp "target/release/$bin" "dist/$bin-linux-$ARCH"
+            chmod +x "dist/$bin-linux-$ARCH"
+            (cd dist && sha256sum "$bin-linux-$ARCH" > "$bin-linux-$ARCH.sha256")
           done
+          file dist/pier-linux-$ARCH
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: binaries-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Publishing happens once, after every architecture built: two matrix jobs
+  # uploading to the same rolling `latest` release at the same time could leave
+  # it with a mix of commits.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: binaries-*
+          path: .
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -l pier*-linux-* && sha256sum -c pier*-linux-*.sha256
 
       - name: Upload to GitHub Release (latest)
         uses: softprops/action-gh-release@v2
@@ -98,6 +143,12 @@ jobs:
             pier-agent-linux-amd64.sha256
             pier-net-helper-linux-amd64
             pier-net-helper-linux-amd64.sha256
+            pier-linux-arm64
+            pier-linux-arm64.sha256
+            pier-agent-linux-arm64
+            pier-agent-linux-arm64.sha256
+            pier-net-helper-linux-arm64
+            pier-net-helper-linux-arm64.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -171,5 +222,11 @@ jobs:
             pier-agent-linux-amd64.sha256
             pier-net-helper-linux-amd64
             pier-net-helper-linux-amd64.sha256
+            pier-linux-arm64
+            pier-linux-arm64.sha256
+            pier-agent-linux-arm64
+            pier-agent-linux-arm64.sha256
+            pier-net-helper-linux-arm64
+            pier-net-helper-linux-arm64.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
