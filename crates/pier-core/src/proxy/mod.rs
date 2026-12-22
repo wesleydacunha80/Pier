@@ -91,15 +91,7 @@ pub async fn deploy_traefik(
     let options = options.clone();
     let version = version.to_string();
     tokio::spawn(async move {
-        deploy_traefik_inner(
-            &docker,
-            &data_dir,
-            &options,
-            &version,
-            acme_keep,
-            force,
-        )
-        .await
+        deploy_traefik_inner(&docker, &data_dir, &options, &version, acme_keep, force).await
     })
     .await
     .map_err(|e| anyhow::anyhow!("Traefik deploy task failed: {e}"))?

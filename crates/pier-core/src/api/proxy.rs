@@ -730,8 +730,8 @@ mod settings_tests {
         )
         .unwrap();
         let env = ProxyOptions::load(&db).dns.unwrap().env;
-        let expected = [("AWS_KEY", "old"), ("NEW", "n")]
-            .map(|(k, v)| (k.to_string(), v.to_string()));
+        let expected =
+            [("AWS_KEY", "old"), ("NEW", "n")].map(|(k, v)| (k.to_string(), v.to_string()));
         assert_eq!(env, BTreeMap::from(expected));
         assert!(save(&db, serde_json::json!({"dns_env": {"OTHER": null}})).is_err());
     }

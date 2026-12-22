@@ -1353,7 +1353,10 @@ mod route_port_tests {
             ..Default::default()
         });
         let dns = agent_traefik_compose(&options, "a");
-        assert!(dns.contains("      - \"TOKEN=a$$b\\\"c\\\\d: #\"\n"), "{dns}");
+        assert!(
+            dns.contains("      - \"TOKEN=a$$b\\\"c\\\\d: #\"\n"),
+            "{dns}"
+        );
         assert_ne!(dns, agent_traefik_compose(&options, "b"));
     }
 
