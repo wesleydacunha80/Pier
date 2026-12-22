@@ -15,6 +15,7 @@ mod federation;
 mod git;
 mod healing;
 mod i18n;
+mod mcp;
 mod network;
 mod proxy;
 mod registry;
@@ -758,6 +759,8 @@ async fn main() -> Result<()> {
         // npm clients expect `<registry-url>/{package}` to be the canonical
         // packument path — they don't accept extra prefixes.
         .nest("/registry/npm", api::npm::router(state.clone()))
+        // MCP server for AI clients, with its OAuth endpoints. Off by default.
+        .merge(mcp::router(state.clone()))
         // Method, matched route, status and latency of every request (see
         // `request_log` for why the raw path is never logged).
         .layer(axum::middleware::from_fn(request_log::log_requests))

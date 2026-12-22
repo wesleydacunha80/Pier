@@ -390,6 +390,78 @@
         </div>
     </div>
 
+    <!-- ── Tab: AI assistants (MCP) ──────────────────────────── -->
+    <div x-show="tab === 'ai'" x-cloak x-data="mcpSettings()" x-init="load()" class="space-y-6">
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 space-y-4">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('mcp.settings_title') }}</h3>
+                    <p class="text-xs text-gray-500 mt-1">{{ t('mcp.settings_desc') }}</p>
+                </div>
+                <button x-show="info.can_manage" x-cloak type="button" @click="toggle()" :disabled="busy || (!info.enabled && !info.url)"
+                        :class="info.enabled ? 'bg-red-100 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/20' : 'bg-blue-600 hover:bg-blue-700 text-white'"
+                        class="flex-shrink-0 px-3 py-1.5 text-xs font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                        x-text="info.enabled ? text.turnOff : text.turnOn"></button>
+            </div>
+
+            <p x-show="loaded && !info.enabled && !info.can_manage" x-cloak class="text-sm text-gray-600 dark:text-gray-400">{{ t('mcp.off_ask_admin') }}</p>
+
+            <div x-show="loaded && info.can_manage && !info.url" x-cloak
+                 class="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/30 rounded-lg p-3">
+                <p class="text-xs text-amber-700 dark:text-amber-300">{{ t('mcp.needs_domain') }}
+                    <a href="/proxy" class="underline">{{ t('mcp.open_proxy') }}</a></p>
+            </div>
+
+            <div x-show="info.enabled" x-cloak class="space-y-3">
+                <div>
+                    <label for="mcp-url" class="block text-sm text-gray-900 dark:text-white mb-1">{{ t('mcp.address') }}</label>
+                    <div class="flex items-center gap-2">
+                        <input id="mcp-url" type="text" readonly :value="info.url"
+                               class="flex-1 min-w-0 px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg font-mono text-sm text-gray-900 dark:text-gray-100">
+                        <button type="button" @click="copyText(info.url)"
+                                class="px-3 py-2 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-800">{{ t('common.copy') }}</button>
+                    </div>
+                </div>
+                <p class="text-xs text-gray-500">{{ t('mcp.how_to_connect') }}</p>
+                <p x-show="!info.standard_port" x-cloak class="text-xs text-amber-700 dark:text-amber-300">{{ t('mcp.port_warning') }}</p>
+            </div>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl overflow-x-auto">
+            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 px-5 py-4">{{ t('mcp.connections') }}</h3>
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 dark:bg-gray-800/50 text-xs uppercase tracking-wider text-gray-500">
+                    <tr>
+                        <th class="px-4 py-2 text-left font-medium">{{ t('mcp.col_client') }}</th>
+                        <th class="px-4 py-2 text-left font-medium">{{ t('mcp.col_access') }}</th>
+                        <th class="px-4 py-2 text-left font-medium">{{ t('mcp.col_connected') }}</th>
+                        <th class="px-4 py-2 text-left font-medium">{{ t('mcp.col_last_used') }}</th>
+                        <th class="px-4 py-2 text-right font-medium">{{ t('settings_index.col_actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100 dark:divide-gray-800/50">
+                    <template x-for="c in info.connections" :key="c.id">
+                        <tr>
+                            <td class="px-4 py-2 text-gray-900 dark:text-white" x-text="c.client"></td>
+                            <td class="px-4 py-2 text-gray-600 dark:text-gray-400" x-text="c.read_only ? text.readOnly : text.full"></td>
+                            <td class="px-4 py-2 text-xs text-gray-500" x-text="fmt(c.created_at)"></td>
+                            <td class="px-4 py-2 text-xs text-gray-500" x-text="fmt(c.last_used_at)"></td>
+                            <td class="px-4 py-2 text-right">
+                                <button type="button" @click="disconnect(c)" :disabled="busy"
+                                        class="px-2 py-0.5 text-[11px] font-medium bg-red-100 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/20 rounded">
+                                    {{ t('mcp.disconnect') }}
+                                </button>
+                            </td>
+                        </tr>
+                    </template>
+                    <tr x-show="!info.connections.length" x-cloak>
+                        <td colspan="5" class="px-4 py-4 text-center text-xs text-gray-500">{{ t('mcp.no_connections') }}</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- ── Tab: External Access ──────────────────────────────── -->
     <div x-show="tab === 'external-access'" x-cloak x-data="externalAccess()" x-init="load()"
          class="space-y-6">
@@ -657,6 +729,7 @@ function settingsPage() {
             { id: 'cleanup',         label: '{{ t('settings_index.tab_cleanup') }}' },
             { id: 'auto-healing',    label: '{{ t('settings_index.tab_auto_healing') }}' },
             { id: 'railpack',        label: '{{ t('settings_index.tab_railpack') }}' },
+            { id: 'ai',              label: {{ t('mcp.tab') | tojson }} },
             { id: 'external-access', label: '{{ t('settings_index.tab_external_access') }}' },
             { id: 'account',         label: '{{ t('settings_index.tab_account') }}' },
             { id: 'security',        label: '{{ t('settings_index.tab_security') }}' },
@@ -676,6 +749,44 @@ function settingsPage() {
         selectTab(id) {
             this.tab = id;
             history.replaceState(null, '', '#' + id);
+        },
+    };
+}
+
+function mcpSettings() {
+    return {
+        info: { enabled: false, url: null, standard_port: true, can_manage: false, connections: [] },
+        loaded: false,
+        busy: false,
+        text: {
+            turnOn: {{ t('mcp.turn_on') | tojson }},
+            turnOff: {{ t('mcp.turn_off') | tojson }},
+            confirmOff: {{ t('mcp.confirm_turn_off') | tojson }},
+            confirmDisconnect: {{ t('mcp.confirm_disconnect') | tojson }},
+            readOnly: {{ t('mcp.access_read_only') | tojson }},
+            full: {{ t('mcp.access_full') | tojson }},
+        },
+        async load() {
+            try { this.info = await api('/api/v1/account/mcp'); this.loaded = true; }
+            catch (e) { toast(e.message, 'error'); }
+        },
+        fmt(seconds) {
+            return seconds ? new Date(seconds * 1000).toLocaleString() : '—';
+        },
+        async run(call) {
+            this.busy = true;
+            try { await call(); await this.load(); }
+            catch (e) { toast(e.message, 'error'); }
+            this.busy = false;
+        },
+        toggle() {
+            if (this.info.enabled && !confirm(this.text.confirmOff)) return;
+            const enabled = !this.info.enabled;
+            return this.run(() => api('/api/v1/admin/settings/mcp', { method: 'PUT', body: JSON.stringify({ enabled }) }));
+        },
+        disconnect(c) {
+            if (!confirm(this.text.confirmDisconnect.replace('%{client}', () => c.client))) return;
+            return this.run(() => api('/api/v1/account/mcp/' + c.id, { method: 'DELETE' }));
         },
     };
 }

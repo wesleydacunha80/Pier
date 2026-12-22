@@ -230,6 +230,8 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         // `npm login --auth-type=web` — panel side of the flow.
         // CLI-side endpoints live under `/registry/npm/-/v1/...`.
         .merge(npm_web_login::protected_router())
+        // AI clients the user connected through MCP, and the consent answer.
+        .merge(crate::mcp::account_routes())
         // 2FA (TOTP) enrollment / disable
         .route("/account/2fa", get(account::two_fa_status))
         .route("/account/2fa/setup", post(account::two_fa_setup))
@@ -853,6 +855,7 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             "/admin/settings/railpack",
             get(settings_railpack::get).put(settings_railpack::put),
         )
+        .route("/admin/settings/mcp", put(crate::mcp::update_settings))
         .route_layer(axum::middleware::from_fn(require_global_admin));
 
     // Owner-only sub-router — highest-impact actions: global role changes,

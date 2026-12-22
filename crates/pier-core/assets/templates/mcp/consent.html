@@ -1,0 +1,89 @@
+{% extends "auth_base.html" %}
+{% block title %}{{ t('mcp.consent_title', client=client) }}{% endblock %}
+
+{% block content %}
+<div x-data="mcpConsent()" class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-6">
+    <h1 class="text-lg font-semibold text-gray-900 dark:text-white mb-1 break-words">{{ t('mcp.consent_title', client=client) }}</h1>
+    <p class="text-sm text-gray-500 dark:text-gray-400 mb-5">{{ t('mcp.consent_desc') }}</p>
+
+    <dl class="text-sm bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700 rounded-lg p-4 space-y-2 mb-5">
+        <div class="flex items-start justify-between gap-4">
+            <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.consent_account') }}</dt>
+            <dd class="font-medium text-gray-900 dark:text-gray-100 break-all text-right">{{ user }}</dd>
+        </div>
+        <div class="flex items-start justify-between gap-4">
+            <dt class="text-gray-500 dark:text-gray-400">{{ t('mcp.consent_destination') }}</dt>
+            <dd class="font-mono text-gray-900 dark:text-gray-100 break-all text-right">{{ destination }}</dd>
+        </div>
+    </dl>
+
+    <h2 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{{ t('mcp.consent_profile') }}</h2>
+    {% if is_admin %}
+    <p class="text-sm text-gray-600 dark:text-gray-400 mb-5">{{ t('mcp.consent_admin') }}</p>
+    {% elif projects %}
+    <ul class="text-sm divide-y divide-gray-100 dark:divide-gray-800/50 mb-5 max-h-48 overflow-y-auto">
+        {% for p in projects %}
+        <li class="flex items-start justify-between gap-4 py-1.5">
+            <span class="text-gray-900 dark:text-gray-100 break-all">{{ p[0] }}</span>
+            <span class="text-gray-500 dark:text-gray-400 text-right">{% if p[1] == "viewer" %}{{ t('mcp.role_viewer') }}{% else %}{{ t('mcp.role_editor') }}{% endif %}</span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-sm text-gray-600 dark:text-gray-400 mb-5">{{ t('mcp.consent_no_projects') }}</p>
+    {% endif %}
+
+    {% if can_write %}
+    <label class="flex items-start gap-3 mb-5 cursor-pointer">
+        <input type="checkbox" x-model="readOnly" class="mt-0.5 rounded">
+        <span>
+            <span class="block text-sm text-gray-900 dark:text-gray-100">{{ t('mcp.consent_read_only') }}</span>
+            <span class="block text-xs text-gray-500 mt-0.5">{{ t('mcp.consent_read_only_desc') }}</span>
+        </span>
+    </label>
+    {% endif %}
+
+    <p class="text-xs text-gray-500 mb-5">{{ t('mcp.consent_warning') }}</p>
+
+    <div x-show="error" x-cloak x-text="error" role="alert"
+         class="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2 mb-4"></div>
+
+    <div class="flex items-center gap-3">
+        <button type="button" @click="decide(true)" :disabled="busy"
+                class="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 rounded-lg text-sm font-medium text-white transition-colors">
+            {{ t('mcp.consent_allow') }}
+        </button>
+        <button type="button" @click="decide(false)" :disabled="busy"
+                class="py-2.5 px-4 border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50">
+            {{ t('mcp.consent_deny') }}
+        </button>
+    </div>
+</div>
+
+<script>
+function mcpConsent() {
+    return {
+        readOnly: false,
+        busy: false,
+        error: '',
+        async decide(approve) {
+            this.busy = true;
+            this.error = '';
+            try {
+                const res = await fetch('/api/v1/account/mcp/requests/' + {{ request_id | tojson }}, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ approve, read_only: this.readOnly }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || {{ t('common.request_failed') | tojson }});
+                location.href = data.redirect;
+            } catch (e) {
+                this.error = e.message;
+                this.busy = false;
+            }
+        },
+    };
+}
+</script>
+{% endblock %}

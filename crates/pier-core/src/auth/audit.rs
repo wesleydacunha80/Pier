@@ -45,6 +45,11 @@ pub enum AuthEvent {
     ServiceDeployed,
     // Emergency env/DB export (archive download)
     SecretsExported,
+    // AI clients connected through MCP
+    McpConnected,
+    McpDisconnected,
+    McpSettingsChanged,
+    McpAction,
 }
 
 impl AuthEvent {
@@ -73,6 +78,10 @@ impl AuthEvent {
             Self::ProjectMemberRemoved => "project.member_removed",
             Self::ServiceDeployed => "service.deployed",
             Self::SecretsExported => "secrets.exported",
+            Self::McpConnected => "mcp.connected",
+            Self::McpDisconnected => "mcp.disconnected",
+            Self::McpSettingsChanged => "mcp.settings_changed",
+            Self::McpAction => "mcp.action",
         }
     }
 }

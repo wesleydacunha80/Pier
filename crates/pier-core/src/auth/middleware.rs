@@ -28,7 +28,7 @@ fn is_api_path(full_path: &str) -> bool {
 }
 
 /// Extract the bearer value from an `Authorization: Bearer …` header.
-fn parse_bearer(header: &str) -> Option<&str> {
+pub(crate) fn parse_bearer(header: &str) -> Option<&str> {
     let trimmed = header.trim();
     let stripped = trimmed
         .strip_prefix("Bearer ")
@@ -139,6 +139,12 @@ pub struct AuthUser {
     pub is_peer: bool,
 }
 
+/// Marks a request that Pier itself made in-process for a user it has already
+/// authenticated (see `crate::mcp`). Request extensions exist only in memory,
+/// so nothing that arrives over the network can carry this.
+#[derive(Debug, Clone)]
+pub struct InternalCaller(pub AuthUser);
+
 /// Middleware that checks for a valid session cookie OR a peer-core bearer token.
 /// For protected routes: injects AuthUser into request extensions.
 /// If no valid auth: redirects to /login for UI routes, returns 401 for API routes.
@@ -147,6 +153,11 @@ pub async fn require_auth(
     mut req: Request,
     next: Next,
 ) -> Result<Response, AppError> {
+    if let Some(InternalCaller(user)) = req.extensions_mut().remove::<InternalCaller>() {
+        req.extensions_mut().insert(user);
+        return Ok(next.run(req).await);
+    }
+
     let path = req.uri().path();
     // Inside a `nest()`ed router axum rewrites `req.uri()` to the *stripped*
     // path (e.g. `/registry/npm/-/whoami` becomes `/-/whoami` once handed to

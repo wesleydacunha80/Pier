@@ -11,7 +11,7 @@ use crate::state::SharedState;
 type PageResult = Result<Response, AppError>;
 
 /// Helper to render a template with context.
-fn render(state: &SharedState, template: &str, ctx: minijinja::Value) -> PageResult {
+pub(crate) fn render(state: &SharedState, template: &str, ctx: minijinja::Value) -> PageResult {
     let tmpl = state
         .templates
         .get_template(template)

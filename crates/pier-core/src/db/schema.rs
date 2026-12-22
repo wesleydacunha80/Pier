@@ -1710,6 +1710,47 @@ const MIGRATIONS: &[&str] = &[
     WHERE catalog_id = 'amneziawg'
       AND compose_content LIKE '%:51820"%';
     "#,
+    // Migration 77: AI clients connected through MCP (see `crate::mcp`).
+    // Codes and tokens are kept only as sha256 hashes; times are Unix seconds.
+    r#"
+    CREATE TABLE IF NOT EXISTS mcp_clients (
+        id            TEXT PRIMARY KEY NOT NULL,
+        name          TEXT NOT NULL,
+        redirect_uris TEXT NOT NULL,
+        used          INTEGER NOT NULL DEFAULT 0,
+        created_at    INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS mcp_requests (
+        id             TEXT PRIMARY KEY NOT NULL,
+        client_id      TEXT NOT NULL REFERENCES mcp_clients(id) ON DELETE CASCADE,
+        redirect_uri   TEXT NOT NULL,
+        state          TEXT,
+        code_challenge TEXT NOT NULL,
+        user_id        TEXT REFERENCES users(id) ON DELETE CASCADE,
+        read_only      INTEGER NOT NULL DEFAULT 0,
+        code_hash      TEXT UNIQUE,
+        expires_at     INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS mcp_connections (
+        id                    TEXT PRIMARY KEY NOT NULL,
+        user_id               TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        client_id             TEXT NOT NULL REFERENCES mcp_clients(id) ON DELETE CASCADE,
+        read_only             INTEGER NOT NULL DEFAULT 0,
+        access_hash           TEXT NOT NULL UNIQUE,
+        access_expires_at     INTEGER NOT NULL,
+        refresh_hash          TEXT NOT NULL UNIQUE,
+        previous_refresh_hash TEXT,
+        refresh_expires_at    INTEGER NOT NULL,
+        refreshed_at          INTEGER NOT NULL,
+        created_at            INTEGER NOT NULL,
+        last_used_at          INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_mcp_connections_user ON mcp_connections(user_id);
+    CREATE INDEX IF NOT EXISTS idx_mcp_connections_previous
+        ON mcp_connections(previous_refresh_hash);
+    "#,
 ];
 
 /// One-time cleanup of `port_allocations` rows that repeat a container port.

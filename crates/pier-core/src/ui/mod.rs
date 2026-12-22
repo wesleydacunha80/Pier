@@ -38,6 +38,8 @@ pub fn ui_router(state: SharedState) -> Router<SharedState> {
         .route("/packages/{*name}", get(pages::package_detail))
         // `npm login --auth-type=web` confirmation page (Authorize CLI).
         .route("/login/cli/{session_id}", get(pages::cli_login_page))
+        // Where a person approves an AI client that wants to connect.
+        .route("/oauth/consent/{id}", get(crate::mcp::oauth::consent_page))
         .route("/logs", get(pages::system_logs))
         .route("/updates", get(pages::updates_page))
         .route("/notifications", get(pages::notifications_page))
