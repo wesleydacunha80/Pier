@@ -579,11 +579,26 @@ async fn reachable_directly(state: &SharedState, container: &str) -> anyhow::Res
             .any(|b| !matches!(b.host_ip.as_deref(), Some("127.0.0.1" | "::1"))))
 }
 
+/// What the last failed probe of Pier from inside Traefik said, for whoever
+/// asks why a service stays awake.
+static PROBE_ERROR: LazyLock<Mutex<String>> = LazyLock::new(|| Mutex::new(String::new()));
+
+pub(crate) fn probe_error() -> String {
+    PROBE_ERROR.lock().map(|e| e.clone()).unwrap_or_default()
+}
+
+/// The last line of what the probe printed, short enough for a message.
+fn probe_words(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let line = text.lines().rev().find(|l| !l.trim().is_empty());
+    line.unwrap_or_default().trim().chars().take(200).collect()
+}
+
 /// Ask for Pier from inside Traefik. A firewall in between would leave a
 /// sleeping service unreachable for good.
 async fn traefik_reaches_pier(state: &SharedState) -> bool {
     let url = format!("{}/health", pier_upstream(&state.config));
-    crate::docker::docker_cmd(state)
+    let out = crate::docker::docker_cmd(state)
         .args([
             "exec",
             crate::proxy::TRAEFIK_CONTAINER,
@@ -597,8 +612,17 @@ async fn traefik_reaches_pier(state: &SharedState) -> bool {
             &url,
         ])
         .output()
-        .await
-        .is_ok_and(|out| out.status.success())
+        .await;
+    let error = match out {
+        Ok(out) if out.status.success() => return true,
+        Ok(out) => probe_words(&out.stderr),
+        Err(e) => e.to_string(),
+    };
+    tracing::warn!("Traefik does not reach Pier at {url}: {error}");
+    if let Ok(mut last) = PROBE_ERROR.lock() {
+        *last = error;
+    }
+    false
 }
 
 /// Leave a word on why an idle service stays awake.
@@ -937,6 +961,14 @@ mod tests {
         let old = r#"{"since":"","container":"pier-web","port":3000,"token":"t"}"#;
         let entry: Asleep = serde_json::from_str(old).unwrap();
         assert!(!entry.paused && !entry.forward);
+    }
+
+    #[test]
+    fn the_probe_keeps_its_last_words() {
+        let said = b"Connecting to pier\nwget: No route to host\n\n";
+        assert_eq!(probe_words(said), "wget: No route to host");
+        assert_eq!(probe_words(b""), "");
+        assert_eq!(probe_words("x".repeat(500).as_bytes()).len(), 200);
     }
 
     #[test]

@@ -3782,7 +3782,13 @@ pub async fn sleep_now(
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
     if let Some(reason) = crate::healing::sleep::force(&state, &id).await? {
-        return Err(AppError::BadRequest(crate::i18n::te(&reason)));
+        let mut message = crate::i18n::te(&reason);
+        // What the probe itself said tells a firewall from a missing tool.
+        let probe = crate::healing::sleep::probe_error();
+        if reason.ends_with("sleep_refused_traefik") && !probe.is_empty() {
+            message.push_str(&format!(" ({probe})"));
+        }
+        return Err(AppError::BadRequest(message));
     }
     Ok(Json(serde_json::json!({"ok": true})))
 }
