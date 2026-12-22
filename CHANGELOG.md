@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.104] - 2026-12-22
+
 ### Added
 - **Auto-healing** (**Settings → Auto-healing**). On by default:
   - Services stuck in a restart loop, never started or without their container
