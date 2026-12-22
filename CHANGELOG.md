@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.102] - 2026-12-22
+
 ### Added
 - Alerts and test messages (email, Telegram, Discord, Slack) are sent in the
   language chosen in **Settings → Notifications**; they were always in English.
