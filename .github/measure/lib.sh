@@ -1,6 +1,6 @@
 # Shared by measure.sh and panel.sh: start a Pier on this machine with a fresh
 # data dir and an admin, the way a new install comes up (self-signed TLS).
-PORT=18443
+PORT="${PORT:-18443}"
 BASE="https://127.0.0.1:$PORT"
 ADMIN=bench
 # Made up for this run and gone with the runner.

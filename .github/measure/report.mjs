@@ -30,5 +30,17 @@ lines.push('binary (kB)'.padEnd(42) + cell([oldBin]) + cell([newBin]), '',
   'API requests of the tab in 180s, first run of each:',
   'before  ' + JSON.stringify(runs.find(r => r.version === 'old').asked),
   'after   ' + JSON.stringify(runs.find(r => r.version === 'new').asked), '```', '');
+const disk = fs.readFileSync(out + '/disk.jsonl', 'utf8').trim().split('\n').map(l => JSON.parse(l));
+const od = (v, k) => disk.filter(r => r.version === v).map(r => r[k]);
+lines.push('## One deploy with a 4000-line build log', '', '```',
+  ''.padEnd(42) + 'before'.padStart(20) + 'after'.padStart(20) + 'change'.padStart(9));
+for (const [label, k] of [['deploy: result', 'status'], ['deploy: seconds', 'seconds'], ['log kept: lines', 'log_lines'],
+  ['log kept: bytes', 'log_bytes'], ['pier wrote to disk (bytes)', 'written_bytes'], ['pier write calls', 'write_calls'],
+  ['database file after (bytes)', 'db_bytes'], ['write-ahead log after (bytes)', 'wal_bytes']]) {
+  const a = od('old', k), b = od('new', k);
+  const change = typeof a[0] === 'number' && mean(a) ? Math.round((mean(b) / mean(a) - 1) * 100) + '%' : '';
+  lines.push(label.padEnd(42) + cell(a) + cell(b) + change.padStart(9));
+}
+lines.push('```', '');
 fs.writeFileSync(out + '/1-measure.txt', lines.join('\n'));
 console.log(lines.join('\n'));

@@ -13,7 +13,7 @@ permissions:
 jobs:
   measure:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 110
     env:
       BASELINE: fb626c3
     steps:
@@ -59,6 +59,14 @@ jobs:
           npm install --no-audit --no-fund playwright >/dev/null
           npx playwright install --with-deps chromium >/dev/null
 
+      # Started first and left alone: its sweep comes an hour after start.
+      - name: Start the Pier whose old history is to be swept
+        run: |
+          sudo apt-get install -y sqlite3 >/dev/null
+          nohup bash "$RUNNER_TEMP/measure/retention.sh" "$RUNNER_TEMP/bin/pier-new" "$RUNNER_TEMP/out" \
+            >"$RUNNER_TEMP/retention.log" 2>&1 &
+          sleep 20
+
       - name: Measure both versions
         run: bash "$RUNNER_TEMP/measure/measure.sh" "$RUNNER_TEMP/bin" "$RUNNER_TEMP/out"
 
@@ -67,6 +75,12 @@ jobs:
         working-directory: ${{ runner.temp }}/measure
         run: |
           bash panel.sh "$RUNNER_TEMP/bin/pier-new" "$RUNNER_TEMP/out"
+
+      - name: Wait for the sweep
+        if: ${{ !cancelled() }}
+        run: |
+          while pgrep -f retention.sh >/dev/null; do sleep 30; done
+          cat "$RUNNER_TEMP/retention.log"
 
       - name: Summary
         if: ${{ !cancelled() }}
