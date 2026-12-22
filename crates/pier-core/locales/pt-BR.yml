@@ -1787,7 +1787,7 @@ settings_index:
   healing_disk_orphans: "Remover também imagens com tag que nada usa"
   healing_run_disk: "Limpar agora"
   healing_ssl: "Tentar de novo certificados perto de vencer"
-  healing_ssl_desc: "O Traefik renova os certificados 30 dias antes. Se algum continuar sem renovar, o Pier reinicia o Traefik para ele tentar de novo: uma vez por dia, entre 3h e 5h, até 3 vezes. Os sites ficam fora do ar por alguns segundos."
+  healing_ssl_desc: "O Traefik renova os certificados 30 dias antes. Se algum continuar sem renovar, o Pier reinicia o Traefik para ele tentar de novo: uma vez por dia, entre 3h e 5h (a qualquer hora quando faltarem menos de 3 dias), até 3 vezes. Os sites ficam fora do ar por alguns segundos."
   healing_ssl_days: "Tentar quando faltarem menos de"
   healing_days: "dias"
   healing_run_ssl: "Tentar agora"

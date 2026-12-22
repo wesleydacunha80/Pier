@@ -62,11 +62,17 @@ fn used_percent(data_dir: &Path) -> Option<f64> {
 
 /// Bytes freed according to the summary of `cleanup::run_once`.
 fn reclaimed(summary: &str) -> u64 {
+    // "(reclaimed N bytes)", or "(removed M, reclaimed N bytes)" for orphan images.
     summary
-        .split("(reclaimed ")
+        .split("reclaimed ")
         .skip(1)
         .filter_map(|s| s.split(' ').next()?.parse::<u64>().ok())
         .sum()
+}
+
+/// Whether a target of the summary failed, wholly or in part.
+fn has_failures(summary: &str) -> bool {
+    summary.contains("=error (") || summary.contains("=partial (")
 }
 
 /// Decimal units, as Docker prints them.
@@ -156,7 +162,7 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
     let percent = |v: Option<f64>| v.map_or("?".to_string(), |v| format!("{v:.0}%"));
     let (before, now_used) = (percent(used), percent(after));
     let usage = [("before", before.as_str()), ("after", now_used.as_str())];
-    let failed = summary.contains("=error (");
+    let failed = has_failures(&summary);
     let note = if failed {
         Note::new("disk_failed", &[usage[0], usage[1], ("error", &summary)])
     } else {
@@ -197,6 +203,11 @@ mod tests {
             "images=ok (reclaimed 3200000000 bytes) | build_cache=ok (reclaimed 500 bytes)";
         assert_eq!(reclaimed(summary), 3_200_000_500);
         assert_eq!(reclaimed("images=error (no space)"), 0);
+        let orphans = "orphan_images=ok (removed 3, reclaimed 1500 bytes)";
+        assert_eq!(reclaimed(&format!("{summary} | {orphans}")), 3_200_002_000);
+        assert!(!has_failures(orphans));
+        assert!(has_failures("orphan_images=partial (removed 2, 1 errors)"));
+        assert!(has_failures("images=error (no space)"));
         assert_eq!(human_size(3_200_000_500), "3.2 GB");
         assert_eq!(human_size(999), "999 B");
         assert_eq!(human_size(0), "0 B");

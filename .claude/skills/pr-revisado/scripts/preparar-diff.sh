@@ -4,6 +4,8 @@
 # Uso: preparar-diff.sh [commit-inicial]   (sem argumento: tudo desde a main)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/comum.sh"
+# O pathspec "." do diff vale a partir da pasta atual.
+cd "$(git rev-parse --show-toplevel)"
 git fetch -q origin "$BASE"
 de=${1:-$(git merge-base "origin/$BASE" HEAD)}
 ate=$(git rev-parse HEAD)

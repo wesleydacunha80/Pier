@@ -35,6 +35,10 @@ const NOISE: u64 = 100;
 const GRACE: i64 = 300;
 /// Time for Traefik to take the new route before the container stops.
 const ROUTE_SETTLES: Duration = Duration::from_secs(4);
+/// Waits, in seconds, between the tries Pier makes on its own to wake a service
+/// that does not start. As many tries as waits; after them it is left for a
+/// visit or its owner.
+const WAKE_WAITS: [i64; 5] = [60, 300, 900, 1800, 3600];
 
 const MINUTES_PREFIX: &str = "auto_sleep.minutes.";
 const ASLEEP_PREFIX: &str = "auto_sleep.asleep.";
@@ -58,6 +62,12 @@ pub(crate) struct Asleep {
     /// A failure to wake it was already reported.
     #[serde(default)]
     pub alerted: bool,
+    /// Tries Pier made on its own to wake it.
+    #[serde(default)]
+    pub tries: u32,
+    /// Earliest time of the next of those.
+    #[serde(default)]
+    pub next_try: i64,
 }
 
 /// Minutes of idleness after which the service sleeps; 0 is never.
@@ -164,11 +174,38 @@ pub(crate) fn facts(db: &Connection, service_id: &str) -> rusqlite::Result<Sleep
         needed_by_others: count(
             "SELECT COUNT(*) FROM service_dependencies WHERE depends_on_service_id = ?1",
         )? > 0,
-        scheduled: count(
-            "SELECT COUNT(*) FROM schedules
-             WHERE enabled = 1 AND is_system = 0 AND instr(action_config, ?1) > 0",
-        )? > 0,
+        scheduled: used_by_schedule(db, &row)?,
         migrating: row.migrating,
+    })
+}
+
+/// Whether a scheduled task needs the service's container. The schedule names
+/// only the task template, so it is the command and its variables that are read.
+fn used_by_schedule(db: &Connection, service: &ServiceRow) -> rusqlite::Result<bool> {
+    let stack = format!("pier-{}", service.name.to_lowercase().replace(' ', "-"));
+    let stored = service.container_id.as_deref().filter(|s| s.len() >= 3);
+    let mut stmt = db.prepare(
+        "SELECT t.command || ' ' || t.default_env_json
+         FROM schedules s JOIN task_templates t ON instr(s.action_config, t.id) > 0
+         WHERE s.enabled = 1 AND s.action_type = 'task'",
+    )?;
+    let tasks = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    for task in tasks {
+        let task = task?;
+        if mentions(&task, &stack) || stored.is_some_and(|name| mentions(&task, name)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `text` names the container `name`, and not a longer one that only
+/// begins or ends with it.
+fn mentions(text: &str, name: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    text.match_indices(name).any(|(at, _)| {
+        let (before, after) = (&text[..at], &text[at + name.len()..]);
+        !before.ends_with(part) && !after.starts_with(part)
     })
 }
 
@@ -387,10 +424,39 @@ fn check_sleeping(state: &SharedState, id: &str, list: &[ContainerInfo]) -> anyh
         .any(|c| c.state == "running");
     match upkeep(&row.status, started, minutes > 0 && blocked.is_none()) {
         Upkeep::Keep => {}
-        Upkeep::Wake => wake::begin(state, id),
+        Upkeep::Wake => {
+            let due = {
+                let db = state
+                    .db
+                    .lock()
+                    .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+                take_try(&db, id, chrono::Utc::now().timestamp())?
+            };
+            if due {
+                wake::begin(state, id);
+            }
+        }
         Upkeep::Settle => mark_awake(state, id),
     }
     Ok(())
+}
+
+/// Count one more try to wake a sleeping service on Pier's own account. `false`
+/// when the next one is not due yet or there were enough.
+fn take_try(db: &Connection, service_id: &str, now: i64) -> anyhow::Result<bool> {
+    let Some(mut entry) = asleep(db, service_id) else {
+        return Ok(false);
+    };
+    let Some(wait) = WAKE_WAITS.get(entry.tries as usize) else {
+        return Ok(false);
+    };
+    if now < entry.next_try {
+        return Ok(false);
+    }
+    entry.tries += 1;
+    entry.next_try = now + wait;
+    settings::put_json(db, &asleep_key(service_id), &entry)?;
+    Ok(true)
 }
 
 /// An idle service that can be put to sleep now.
@@ -527,6 +593,8 @@ async fn put_to_sleep(
         port,
         token: hex::encode(token),
         alerted: false,
+        tries: 0,
+        next_try: 0,
     };
     {
         let db = state
@@ -641,14 +709,60 @@ mod tests {
         assert_eq!(reason("web"), Some("dependency"));
         db.execute("DELETE FROM service_dependencies", []).unwrap();
 
+        // A scheduled task names its template, not the service.
         db.execute(
-            "INSERT INTO schedules (id, name, cron_expression, action_type, action_config)
-             VALUES ('s', 's', '* * * * *', 'task', '{\"service_id\":\"web\"}')",
+            "INSERT INTO task_templates (id, name, command, created_by)
+             VALUES ('t', 't', 'docker exec pier-web-api true', 'u')",
             [],
         )
         .unwrap();
+        db.execute(
+            "INSERT INTO schedules (id, name, cron_expression, action_type, action_config)
+             VALUES ('s', 's', '* * * * *', 'task', '{\"template_id\":\"t\",\"server_id\":\"local\"}')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(reason("web"), None, "another container");
+        let command = |command: &str| {
+            db.execute("UPDATE task_templates SET command = ?1", [command])
+                .unwrap();
+        };
+        command("docker exec pier-web ./cron.sh");
         assert_eq!(reason("web"), Some("scheduled"));
+        // The name its compose file gave the container.
+        db.execute(
+            "UPDATE services SET container_id = 'shop' WHERE id = 'web'",
+            [],
+        )
+        .unwrap();
+        command("docker restart \"shop\"");
+        assert_eq!(reason("web"), Some("scheduled"));
+        db.execute("UPDATE schedules SET enabled = 0", []).unwrap();
+        assert_eq!(reason("web"), None);
         assert!(facts(&db, "nobody").is_err());
+    }
+
+    #[test]
+    fn a_service_that_does_not_start_is_tried_a_few_times() {
+        let db = db();
+        let entry = Asleep {
+            since: String::new(),
+            container: "pier-web".into(),
+            port: 3000,
+            token: String::new(),
+            alerted: true,
+            tries: 0,
+            next_try: 0,
+        };
+        settings::put_json(&db, &asleep_key("web"), &entry).unwrap();
+        let mut now = 1_000;
+        for wait in WAKE_WAITS {
+            assert!(take_try(&db, "web", now).unwrap());
+            assert!(!take_try(&db, "web", now + wait - 1).unwrap());
+            now += wait;
+        }
+        assert!(!take_try(&db, "web", now + 1_000_000).unwrap());
+        assert!(!take_try(&db, "awake", now).unwrap());
     }
 
     #[test]

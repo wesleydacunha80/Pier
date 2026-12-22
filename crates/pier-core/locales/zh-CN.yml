@@ -640,6 +640,21 @@ catalog_info_modal:
   deploy_this_service: 部署此服务
 
 resources_detail:
+  sleeping_hint: "因长时间未使用而停止。下次访问时会启动。"
+  auto_sleep: "空闲时休眠"
+  auto_sleep_desc: "超过此时长没有流量时停止容器；下次访问会启动它并等待其就绪。爬虫和可用性监控会唤醒它，休眠期间提交的表单需要重新提交。不适用于在后台执行任务的应用。"
+  auto_sleep_off: "关闭"
+  auto_sleep_saved: "已保存"
+  auto_sleep_blocked_remote: "不可用：该服务运行在另一台服务器上。"
+  auto_sleep_blocked_database: "数据库不支持此功能。"
+  auto_sleep_blocked_cluster: "集群不支持此功能。"
+  auto_sleep_blocked_scaled: "服务有多个副本时不可用。"
+  auto_sleep_blocked_multi_container: "包含多个容器的服务不支持此功能。"
+  auto_sleep_blocked_no_domain: "需要一个已启用的域名：只有访问才能唤醒服务。"
+  auto_sleep_blocked_public_port: "存在公开端口时不可用：连接该端口无法唤醒服务。"
+  auto_sleep_blocked_dependency: "不可用：有其他服务依赖此服务。"
+  auto_sleep_blocked_scheduled: "不可用：有定时任务在使用此服务。"
+  auto_sleep_blocked_migrating: "服务迁移期间不可用。"
   page_title: 资源
   rename_hint: 双击以重命名
   save: 保存
@@ -1721,6 +1736,37 @@ compose_editor:
   toast_deployed: 堆栈已部署
 
 settings_index:
+  tab_auto_healing: "自动修复"
+  healing_title: "自动修复"
+  healing_desc: "Pier 会自行解决的问题。"
+  healing_crash: "重启崩溃的服务"
+  healing_crash_desc: "单纯崩溃的容器由 Docker 重启。当容器陷入重启循环、从未启动或已经消失时，由 Pier 接手：最多尝试 5 次，然后发送一次告警。您手动停止的容器不会被改动。"
+  healing_unhealthy: "同时重启健康检查失败的容器（数据库除外）"
+  healing_disk: "磁盘将满时清理"
+  healing_disk_desc: "删除悬空镜像和旧的构建缓存，最多每 6 小时一次。绝不删除容器和数据卷。"
+  healing_disk_threshold: "使用率达到此值时清理"
+  healing_disk_orphans: "同时删除无人使用的带标签镜像"
+  healing_run_disk: "立即清理"
+  healing_ssl: "重试即将过期的证书"
+  healing_ssl_desc: "Traefik 会提前 30 天续期证书。若仍有证书未续期，Pier 会重启 Traefik 让其重试：每天一次，在凌晨 3 点到 5 点之间（剩余不足 3 天时任意时间），最多 3 次。期间站点会中断几秒钟。"
+  healing_ssl_days: "剩余天数少于此值时重试"
+  healing_days: "天"
+  healing_run_ssl: "立即重试"
+  healing_confirm_ssl: "如果有证书即将过期，Traefik 将重启，所有站点会中断几秒钟。是否继续？"
+  healing_sleep: "让空闲服务休眠"
+  healing_sleep_desc: "在各服务页面的「高级」中设置。当前休眠中的服务："
+  healing_problems: "出现问题的服务"
+  healing_gave_up: "已放弃"
+  healing_attempts: "已尝试 %{count} 次"
+  healing_events: "最近活动"
+  healing_no_events: "暂无记录。"
+  healing_running: "执行中…"
+  healing_nothing: "无需处理。"
+  healing_kind_crash: "重启"
+  healing_kind_disk: "磁盘"
+  healing_kind_ssl: "证书"
+  healing_kind_sleep: "休眠"
+  healing_kind_wake: "唤醒"
   page_title: 设置
   heading: 设置
   subheading: 应用配置
@@ -2454,7 +2500,38 @@ support_modal:
   maybe_next_time: 下次再说
   support_project: 支持项目
 
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "正在启动…"
+  starting: "本站点此前处于休眠状态，正在启动。页面会自动刷新。"
+  failed: "本站点无法启动。请一分钟后再试。"
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "处于重启循环"
+  problem_exited: "处于停止状态"
+  problem_missing: "缺少容器"
+  problem_unhealthy: "健康检查未通过"
+  crash_restarted: "服务此前%{problem}。已重启（第 %{attempt} 次尝试）。"
+  crash_failed: "服务此前%{problem}。第 %{attempt} 次尝试失败：%{error}"
+  crash_gave_up: "尝试 %{attempts} 次后服务仍%{problem}。在其恢复或您修改它之前，Pier 不会再尝试。"
+  disk_cleaned: "磁盘使用率从 %{before} 变为 %{after}。已释放 %{freed}。"
+  disk_failed: "磁盘使用率从 %{before} 变为 %{after}，但有错误：%{error}"
+  ssl_retried: "已重启 Traefik 以续期：%{domains}"
+  ssl_failed: "无法重启 Traefik 为 %{domains} 续期：%{error}"
+  ssl_gave_up: "最后一次尝试后仍未续期：%{domains}"
+  sleep_done: "没有流量。容器已停止。"
+  sleep_refused_port: "未休眠：该服务有对其他机器开放的端口或使用服务器网络，通过那里的连接无法唤醒它。"
+  sleep_refused_traefik: "未休眠：Traefik 无法访问 Pier，因此访问无法唤醒它。"
+  wake_done: "已在 %{seconds} 秒内启动。"
+  wake_failed: "无法启动：%{error}"
+  wake_silent: "已启动，但端口 %{port} 上没有任何响应。"
+
 errors:
+  healing:
+    invalid_disk_threshold: "磁盘使用率必须在 50% 到 98% 之间"
+    invalid_ssl_days: "天数必须在 3 到 25 之间"
+    invalid_minutes: "不支持的空闲时长"
   unauthorized: 未授权
   docker: Docker 错误
   database: 数据库错误
@@ -2976,6 +3053,11 @@ state_labels:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} 已停止运行，Pier 正在重启它"
+  healing_gave_up: "尝试 %{attempts} 次后 %{service} 仍未恢复；Pier 已停止尝试"
+  healing_wake_failed: "%{service} 处于休眠状态且无法启动"
+  healing_disk_still_full: "清理后磁盘使用率仍为 %{percent}"
+  healing_ssl_gave_up: "尝试 3 次后证书仍未续期：%{domains}"
   resolved: "已恢复"
   severity_info: "信息"
   severity_warning: "警告"

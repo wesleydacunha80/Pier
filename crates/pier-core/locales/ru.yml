@@ -683,6 +683,21 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  sleeping_hint: "Остановлен из-за простоя. Следующее посещение запустит его."
+  auto_sleep: "Засыпать при простое"
+  auto_sleep_desc: "Останавливает контейнер после такого времени без трафика; следующее посещение запускает его и ждёт запуска. Боты и мониторы доступности будят его, а форму, отправленную во время сна, придётся отправить заново. Не подходит для приложений, работающих в фоне."
+  auto_sleep_off: "Выкл."
+  auto_sleep_saved: "Сохранено"
+  auto_sleep_blocked_remote: "Недоступно: сервис работает на другом сервере."
+  auto_sleep_blocked_database: "Недоступно для баз данных."
+  auto_sleep_blocked_cluster: "Недоступно для кластеров."
+  auto_sleep_blocked_scaled: "Недоступно, пока у сервиса несколько реплик."
+  auto_sleep_blocked_multi_container: "Недоступно для сервисов с несколькими контейнерами."
+  auto_sleep_blocked_no_domain: "Нужен активный домен: разбудить сервис может только посещение."
+  auto_sleep_blocked_public_port: "Недоступно при публичном порте: подключение к нему не смогло бы разбудить сервис."
+  auto_sleep_blocked_dependency: "Недоступно: от этого сервиса зависит другой."
+  auto_sleep_blocked_scheduled: "Недоступно: этот сервис используется в расписании."
+  auto_sleep_blocked_migrating: "Недоступно, пока сервис переносится."
   page_title: Ресурс
   rename_hint: Дважды щёлкните, чтобы переименовать
   save: Сохранить
@@ -1821,6 +1836,37 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_auto_healing: "Самовосстановление"
+  healing_title: "Самовосстановление"
+  healing_desc: "Проблемы, которые Pier устраняет сам."
+  healing_crash: "Перезапускать упавшие сервисы"
+  healing_crash_desc: "Контейнер, который просто падает, перезапускает Docker. Pier берётся за дело, когда тот зациклился на перезапусках, так и не запустился или пропал: до 5 попыток, затем одно оповещение. Контейнер, остановленный вами, не трогается."
+  healing_unhealthy: "Перезапускать и контейнеры, не прошедшие проверку здоровья (кроме баз данных)"
+  healing_disk: "Очищать диск, когда он заполняется"
+  healing_disk_desc: "Удаляет висячие образы и старый кэш сборки, не чаще раза в 6 часов. Контейнеры и тома никогда не удаляются."
+  healing_disk_threshold: "Очищать при заполнении от"
+  healing_disk_orphans: "Удалять и образы с тегами, которые ничем не используются"
+  healing_run_disk: "Очистить сейчас"
+  healing_ssl: "Повторять выпуск истекающих сертификатов"
+  healing_ssl_desc: "Traefik продлевает сертификаты за 30 дней до окончания. Если какой-то всё ещё не продлён, Pier перезапускает Traefik, чтобы тот попробовал снова: раз в сутки с 3 до 5 часов (в любое время, когда остаётся меньше 3 дней), не более 3 раз. Сайты недоступны несколько секунд."
+  healing_ssl_days: "Повторять, когда осталось меньше"
+  healing_days: "дней"
+  healing_run_ssl: "Повторить сейчас"
+  healing_confirm_ssl: "Если какой-то сертификат скоро истекает, Traefik перезапустится и все сайты будут недоступны несколько секунд. Продолжить?"
+  healing_sleep: "Усыплять простаивающие сервисы"
+  healing_sleep_desc: "Выбирается для каждого сервиса на его странице, в разделе «Дополнительно». Сейчас спят:"
+  healing_problems: "Сервисы с проблемами"
+  healing_gave_up: "попытки прекращены"
+  healing_attempts: "Попыток: %{count}"
+  healing_events: "Недавние действия"
+  healing_no_events: "Пока ничего."
+  healing_running: "Выполняется…"
+  healing_nothing: "Делать нечего."
+  healing_kind_crash: "Перезапуск"
+  healing_kind_disk: "Диск"
+  healing_kind_ssl: "Сертификаты"
+  healing_kind_sleep: "Засыпание"
+  healing_kind_wake: "Пробуждение"
   page_title: Настройки
   heading: Настройки
   subheading: Конфигурация приложения
@@ -2586,10 +2632,41 @@ db_field:
   hint_existing: Pier создаст базу данных и пользователя для этого сервиса в выбранном PostgreSQL.
   hint_url: База данных должна уже существовать и быть доступна с этого сервера.
 
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "Запуск…"
+  starting: "Этот сайт был в спящем режиме и запускается. Страница обновится сама."
+  failed: "Не удалось запустить этот сайт. Повторите попытку через минуту."
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "зациклен на перезапусках"
+  problem_exited: "остановлен"
+  problem_missing: "без контейнера"
+  problem_unhealthy: "с неудачной проверкой здоровья"
+  crash_restarted: "Сервис был %{problem}. Перезапущен (попытка %{attempt})."
+  crash_failed: "Сервис был %{problem}. Попытка %{attempt} не удалась: %{error}"
+  crash_gave_up: "После %{attempts} попыток сервис всё ещё %{problem}. Pier не будет пробовать снова, пока тот не восстановится или вы его не измените."
+  disk_cleaned: "Заполнение диска изменилось с %{before} до %{after}. Освобождено %{freed}."
+  disk_failed: "Заполнение диска изменилось с %{before} до %{after}, с ошибками: %{error}"
+  ssl_retried: "Traefik перезапущен для продления: %{domains}"
+  ssl_failed: "Не удалось перезапустить Traefik для продления %{domains}: %{error}"
+  ssl_gave_up: "Не продлены и после последней попытки: %{domains}"
+  sleep_done: "Нет трафика. Контейнер остановлен."
+  sleep_refused_port: "Не усыплён: у него есть порт, открытый для других машин, или он использует сеть сервера, и подключение туда не смогло бы его разбудить."
+  sleep_refused_traefik: "Не усыплён: Traefik не может связаться с Pier, поэтому посещение не разбудило бы его."
+  wake_done: "Запущен за %{seconds} с."
+  wake_failed: "Не удалось запустить: %{error}"
+  wake_silent: "Запущен, но на порту %{port} никто не отвечает."
+
 # API error messages (AppError). Framework-level errors are resolved in
 # error.rs; per-handler messages are wrapped with `i18n::te(..)` at the call
 # site. Interpolated values use `%{name}` placeholders filled by `te_args`.
 errors:
+  healing:
+    invalid_disk_threshold: "Заполнение диска должно быть от 50 до 98 процентов"
+    invalid_ssl_days: "Число дней должно быть от 3 до 25"
+    invalid_minutes: "Неподдерживаемое время простоя"
   unauthorized: Требуется авторизация
   docker: Ошибка Docker
   database: Ошибка базы данных
@@ -3100,6 +3177,11 @@ state_labels:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} не работал, и Pier его перезапускает"
+  healing_gave_up: "%{service} всё ещё не работает после %{attempts} попыток; Pier прекратил попытки"
+  healing_wake_failed: "%{service} спал, и запустить его не удалось"
+  healing_disk_still_full: "После очистки диск всё ещё заполнен на %{percent}"
+  healing_ssl_gave_up: "Сертификаты не продлены после 3 попыток: %{domains}"
   resolved: "Решено"
   severity_info: "информация"
   severity_warning: "предупреждение"

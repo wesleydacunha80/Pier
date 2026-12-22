@@ -64,11 +64,23 @@ before(async () => {
     const needs = req.method === 'GET' && m[2] !== 'env' ? 'viewer' : 'editor';
     if (!can(service.project_id, needs)) return send(403, { error: `requer ${needs}` });
     if (m[2] === 'env') {
-      if (req.method === 'PUT') env = body.env;
-      return send(200, req.method === 'PUT' ? { ok: true } : env);
+      if (req.method === 'PUT') {
+        env = body.env;
+        return send(200, { ok: true });
+      }
+      // Slow to answer, so that two changes at once would read the same map.
+      const stored = env;
+      await new Promise((r) => setTimeout(r, 50));
+      return send(200, stored);
     }
     if (m[2]?.startsWith('deployments/')) return send(200, { status: 'failed', build_log: 'a'.repeat(2000) + 'FIM' });
-    return send(200, { ...service, container_name: `pier-${service.name}`, ok: true });
+    return send(200, {
+      ...service,
+      container_name: `pier-${service.name}`,
+      compose_content: 'POSTGRES_PASSWORD: "abc123"',
+      cluster_config_json: null,
+      ok: true,
+    });
   });
   await new Promise((r) => http.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${http.address().port}`;
@@ -163,6 +175,30 @@ test('variáveis: valores ocultos, e alterar mantém as outras', async () => {
   assert.equal(r.error, false);
   assert.deepEqual(env, { SENHA: 'abc123', version: '16', NOVA: '1' });
   assert.equal((await s.call('pier_update_env', { service_id: 's1', remove: ['version'] })).error, true);
+});
+
+test('serviço: compose oculto, e reveal exige editor', async () => {
+  const viewer = await connect('tok-viewer');
+  const hidden = await viewer.call('pier_get_service', { service_id: 's1' });
+  assert.doesNotMatch(hidden.text, /abc123/);
+  assert.equal(JSON.parse(hidden.text).compose_content, '(oculto)');
+  assert.equal(JSON.parse(hidden.text).cluster_config_json, null);
+  const denied = await viewer.call('pier_get_service', { service_id: 's1', reveal: true });
+  assert.equal(denied.error, true);
+  assert.doesNotMatch(denied.text, /abc123/);
+
+  const editor = await connect('tok-editor');
+  assert.match((await editor.call('pier_get_service', { service_id: 's1', reveal: true })).text, /POSTGRES_PASSWORD/);
+});
+
+test('variáveis: duas alterações ao mesmo tempo ficam ambas', async () => {
+  const s = await connect('tok-editor');
+  const results = await Promise.all([
+    s.call('pier_update_env', { service_id: 's1', set: { A: '1' } }),
+    s.call('pier_update_env', { service_id: 's1', set: { B: '2' } }),
+  ]);
+  assert.ok(results.every((r) => !r.error));
+  assert.deepEqual(env, { SENHA: 'abc123', MODO: 'prod', version: '16', A: '1', B: '2' });
 });
 
 test('log de build traz o final', async () => {

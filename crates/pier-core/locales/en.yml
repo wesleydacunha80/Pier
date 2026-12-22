@@ -1792,7 +1792,7 @@ settings_index:
   healing_disk_orphans: "Also remove tagged images that nothing uses"
   healing_run_disk: "Clean now"
   healing_ssl: "Retry expiring certificates"
-  healing_ssl_desc: "Traefik renews certificates 30 days ahead. If one is still not renewed, Pier restarts Traefik so it tries again: once a day between 3 and 5 am, up to 3 times. Sites are down for a few seconds."
+  healing_ssl_desc: "Traefik renews certificates 30 days ahead. If one is still not renewed, Pier restarts Traefik so it tries again: once a day between 3 and 5 am (at any hour when fewer than 3 days are left), up to 3 times. Sites are down for a few seconds."
   healing_ssl_days: "Retry with fewer days left than"
   healing_days: "days"
   healing_run_ssl: "Retry now"
