@@ -27,12 +27,17 @@ Update a running panel from **Settings → Updates**.
   domain and no public port; not for databases.
 - The built-in alerts "container down" and "container restarts" are now sent;
   nothing triggered them before.
+- The dashboard shows host facts, gauges and 24-hour charts of CPU, memory and
+  disk. The history is kept in memory and starts over when Pier restarts.
 
 ### Fixed
 - A domain shown as "expiring" or "expired" stayed that way after its
   certificate was renewed, and the expiry of most certificates was not read.
 - Starting or restarting a service with an image from a private registry sends
   the registry credentials of its project.
+- The containers and images pages follow the light theme.
+- On narrow screens the sidebar can be closed and wide tables scroll sideways.
+- Icon-only buttons have labels and switches show keyboard focus.
 
 ## [1.9.103] - 2026-12-22
 
