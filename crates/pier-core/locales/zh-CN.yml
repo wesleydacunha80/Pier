@@ -2455,6 +2455,8 @@ errors:
     github_app_requires_https: GitHub App 需要 HTTPS URL
     resource_not_found: 未找到资源 %{id}
     service_has_databases: 服务有 %{count} 个数据库。请先删除它们。
+    service_is_deploying: "服务正在部署。请等待部署完成或取消部署，然后再删除服务。"
+    containers_not_removed: "服务未删除：无法移除其全部容器（%{reason}）。请重试。"
     no_compose_content: 未找到 compose 内容
     not_a_cluster: 资源不是集群
     catalog_no_cluster_support: 未找到目录或不支持集群

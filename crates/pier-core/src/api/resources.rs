@@ -3305,7 +3305,53 @@ async fn agent_teardown(
         .await;
 }
 
+/// Whether a deploy of the service is running. Same two hours as the updates
+/// page: an older row is stuck, and must not keep the service forever.
+fn is_deploying(db: &rusqlite::Connection, service_id: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT COUNT(*) FROM services
+         WHERE id = ?1 AND status = 'deploying' AND updated_at > datetime('now', '-2 hours')",
+        [service_id],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+}
+
+/// Servers other than the service's own where its load balancer put replicas.
+fn replica_servers(db: &rusqlite::Connection, service_id: &str) -> Vec<String> {
+    let Ok(mut stmt) = db.prepare(
+        "SELECT DISTINCT server_id FROM service_replicas
+         WHERE service_id = ?1 AND COALESCE(server_id, '') <> ''",
+    ) else {
+        return Vec::new();
+    };
+    stmt.query_map([service_id], |row| row.get::<_, String>(0))
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+}
+
+/// Remove every container of the service from this server, or say which ones
+/// are still there. The caller keeps the service then: a container without one
+/// would run on with nothing in the panel to stop it.
+pub(crate) async fn remove_service_containers(
+    state: &SharedState,
+    service_id: &str,
+) -> AppResult<()> {
+    docker::service_containers::remove_all(&state.docker, service_id)
+        .await
+        .map_err(|e| {
+            tracing::error!("Service {service_id} not deleted, containers left: {e}");
+            AppError::OperationFailed(crate::i18n::te_args(
+                "errors.resources.containers_not_removed",
+                &[("reason", &e.to_string())],
+            ))
+        })
+}
+
 /// DELETE /api/v1/resources/{id} — stop and remove a resource.
+///
+/// Every container of the service goes with it, replicas included. When one
+/// cannot be removed the service stays, so the deletion can be tried again.
 ///
 /// Refuses to proceed if the service still owns user-created databases
 /// (tracked in `database_credentials`); the user must drop those through the
@@ -3370,6 +3416,13 @@ pub async fn remove(
 
         security::verify_delete_password(&db, &user.id, body.password.as_deref())?;
 
+        // The deploy would bring the containers back after they are removed.
+        if is_deploying(&db, &id)? {
+            return Err(AppError::Conflict(crate::i18n::te(
+                "errors.resources.service_is_deploying",
+            )));
+        }
+
         if delete_backups {
             let mut stmt =
                 db.prepare("SELECT s3_storage_id, s3_key FROM backups WHERE service_id = ?1")?;
@@ -3384,13 +3437,6 @@ pub async fn remove(
             Vec::new()
         }
     };
-
-    if delete_backups && !backup_blobs.is_empty() {
-        // Best-effort: log failures and keep going. The SQL CASCADE below
-        // will still drop the rows; we'd rather end up with a few orphan
-        // blobs than half a deletion.
-        purge_backup_blobs(&state, &backup_blobs).await;
-    }
 
     tracing::info!(
         "Deleting resource '{name}' (id={id}, stack={stack_name}, delete_volumes={delete_volumes}, delete_backups={delete_backups})"
@@ -3441,6 +3487,7 @@ pub async fn remove(
                     .unwrap_or_else(|| "local".to_string()),
             );
         }
+        set.extend(replica_servers(&db, &id));
         set.into_iter().collect()
     };
 
@@ -3475,6 +3522,10 @@ pub async fn remove(
             Some(c) => agent_teardown(&c, &stack_name, &id, delete_volumes).await,
             None => {
                 had_local = true;
+                // Before `down`, which only knows the containers in the
+                // current compose file and cannot remove a volume or network
+                // that another one still uses.
+                remove_service_containers(&state, &id).await?;
                 let result = if delete_volumes {
                     docker::compose::down_stack_with_volumes(&stack_name, &state.config).await
                 } else {
@@ -3486,6 +3537,15 @@ pub async fn remove(
                 }
             }
         }
+    }
+
+    // Only now: a deletion that failed above keeps the service, and with it its
+    // backups.
+    if delete_backups && !backup_blobs.is_empty() {
+        // Best-effort: log failures and keep going. The SQL CASCADE below
+        // will still drop the rows; we'd rather end up with a few orphan
+        // blobs than half a deletion.
+        purge_backup_blobs(&state, &backup_blobs).await;
     }
 
     // Remove the local stack directory if a local node existed (agents drop
@@ -6681,6 +6741,60 @@ pub async fn rename(
 
 #[cfg(test)]
 mod tests {
+
+    // ─── deleting a service ──────────────────────────────────────────────
+
+    fn services_db() -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::schema::run_migrations(&db).unwrap();
+        db.execute(
+            "INSERT INTO services (id, name, service_type) VALUES ('svc', 'api', 'compose')",
+            [],
+        )
+        .unwrap();
+        db
+    }
+
+    #[test]
+    fn only_a_recent_deploy_blocks_the_deletion() {
+        let db = services_db();
+        assert!(!super::is_deploying(&db, "svc").unwrap());
+
+        db.execute(
+            "UPDATE services SET status = 'deploying', updated_at = datetime('now')",
+            [],
+        )
+        .unwrap();
+        assert!(super::is_deploying(&db, "svc").unwrap());
+        assert!(!super::is_deploying(&db, "other").unwrap());
+
+        db.execute(
+            "UPDATE services SET updated_at = datetime('now', '-3 hours')",
+            [],
+        )
+        .unwrap();
+        assert!(!super::is_deploying(&db, "svc").unwrap());
+    }
+
+    #[test]
+    fn replica_servers_lists_each_server_once() {
+        let db = services_db();
+        db.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        for (id, server, idx) in [
+            ("r1", Some("arm"), 1),
+            ("r2", Some("arm"), 2),
+            ("r3", None, 3),
+        ] {
+            db.execute(
+                "INSERT INTO service_replicas (id, service_id, server_id, replica_idx, host_port)
+                 VALUES (?1, 'svc', ?2, ?3, ?3)",
+                rusqlite::params![id, server, idx],
+            )
+            .unwrap();
+        }
+        assert_eq!(super::replica_servers(&db, "svc"), ["arm"]);
+        assert!(super::replica_servers(&db, "other").is_empty());
+    }
 
     // ─── compose_networks_blocks ─────────────────────────────────────────
     //

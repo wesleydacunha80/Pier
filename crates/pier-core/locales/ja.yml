@@ -2480,6 +2480,8 @@ errors:
     github_app_requires_https: GitHub AppにはHTTPSのURLが必要です
     resource_not_found: リソース%{id}が見つかりません
     service_has_databases: このサービスには%{count}個のデータベースがあります。先に削除してください。
+    service_is_deploying: "サービスはデプロイ中です。デプロイの完了を待つか、キャンセルしてから削除してください。"
+    containers_not_removed: "サービスは削除されませんでした。一部のコンテナを削除できませんでした（%{reason}）。もう一度お試しください。"
     no_compose_content: Composeの内容が見つかりません
     not_a_cluster: このリソースはクラスターではありません
     catalog_no_cluster_support: カタログが見つからないか、クラスターに対応していません

@@ -9,6 +9,15 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Fixed
+- Deleting a service removes every container it has: all replicas, including
+  those on other servers, the temporary one of a redeploy without downtime and
+  leftovers of a failed deploy. When one cannot be removed the service is kept
+  and the panel says which, instead of leaving it running unseen.
+- A service can no longer be deleted in the middle of a deploy, which could
+  bring its containers back.
+- Backups chosen for deletion are only deleted once the containers are gone.
+
 ## [1.9.101] - 2026-12-22
 
 ### Fixed
