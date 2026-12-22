@@ -25,10 +25,13 @@ set -euo pipefail
 # PIER_SKIP_FIREWALL=1 (honoured by install.sh).
 # ============================================================================
 
-REPO="joveptesg/pier"
+REPO="${PIER_REPO:-wesleydacunha80/Pier}"
 REF="${PIER_REF:-main}"
 RELEASE_TAG="${PIER_RELEASE_TAG:-latest}"
-BINARY_NAME="pier-linux-amd64"
+# Release asset suffix for this host: amd64 or arm64 (set by the arch check
+# below, before anything is downloaded).
+PIER_ARCH=""
+BINARY_NAME=""
 
 PIER_PORT=8443
 
@@ -121,10 +124,15 @@ For RHEL/Fedora/Alpine, follow the manual steps in INSTALL.md:
 fi
 
 ARCH=$(uname -m)
-if [[ "$ARCH" != "x86_64" ]]; then
-    error "Only x86_64 is published in releases right now (got: $ARCH).
+case "$ARCH" in
+    x86_64|amd64)   PIER_ARCH=amd64 ;;
+    aarch64|arm64)  PIER_ARCH=arm64 ;;
+    *)
+        error "Only x86_64 and aarch64 are published in releases (got: $ARCH).
 Build from source via INSTALL.md for other architectures."
-fi
+        ;;
+esac
+BINARY_NAME="pier-linux-${PIER_ARCH}"
 
 # ── Workspace ────────────────────────────────────────────────────────────────
 
@@ -247,7 +255,7 @@ chmod +x "${WORK_DIR}/pier"
 # the .sha256 asset is still accepted (older releases), with a warning.
 step "Downloading agent binaries (pier-agent, pier-net-helper)..."
 for _agbin in pier-agent pier-net-helper; do
-    _agurl="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${_agbin}-linux-amd64"
+    _agurl="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${_agbin}-linux-${PIER_ARCH}"
     if fetch "$_agurl" "${WORK_DIR}/${_agbin}"; then
         if fetch "${_agurl}.sha256" "${WORK_DIR}/${_agbin}.sha256"; then
             _exp=$(awk '{print $1}' "${WORK_DIR}/${_agbin}.sha256")

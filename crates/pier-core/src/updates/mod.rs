@@ -138,7 +138,7 @@ pub async fn refresh(state: &SharedState) {
         .into_iter()
         .partition(|p| apt::is_docker_package(p));
     let (pier, traefik, docker, os) = tokio::join!(
-        latest_release("joveptesg/pier"),
+        latest_release("wesleydacunha80/Pier"),
         latest_release("traefik/traefik"),
         collect_docker(
             state,

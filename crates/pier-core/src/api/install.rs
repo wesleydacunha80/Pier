@@ -80,7 +80,11 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 PIER_CORE_URL="{scheme}://{server_authority}"
-HELPER_URL="https://github.com/joveptesg/pier/releases/download/latest/pier-net-helper-linux-amd64"
+case "$(uname -m)" in
+    aarch64|arm64) HELPER_ARCH=arm64 ;;
+    *)             HELPER_ARCH=amd64 ;;
+esac
+HELPER_URL="https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-net-helper-linux-$HELPER_ARCH"
 
 echo "=== Pier Network Helper Retrofit ==="
 echo "Core server:   $PIER_CORE_URL"
@@ -102,7 +106,7 @@ fi
 echo "Downloading pier-net-helper..."
 curl -fsSL -o /usr/local/bin/pier-net-helper.new "$HELPER_URL" || {{
     echo "Error: could not download pier-net-helper from $HELPER_URL" >&2
-    echo "If your platform isn't linux-amd64, build from source:" >&2
+    echo "If your platform isn't linux-amd64 or linux-arm64, build from source:" >&2
     echo "  cargo build --release -p pier-net-helper" >&2
     echo "  install -m 0755 target/release/pier-net-helper /usr/local/bin/" >&2
     rm -f /usr/local/bin/pier-net-helper.new

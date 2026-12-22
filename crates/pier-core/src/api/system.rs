@@ -558,7 +558,12 @@ pub async fn cleanup_settings_get(
 // Docker size strings are parsed in `crate::docker::cleanup`, next to the
 // prune passes whose output they describe.
 
-const GITHUB_RELEASE_URL: &str = "https://api.github.com/repos/joveptesg/pier/releases/tags/latest";
+const GITHUB_RELEASE_URL: &str =
+    "https://api.github.com/repos/wesleydacunha80/Pier/releases/tags/latest";
+/// The release asset built for the architecture this binary runs on.
+#[cfg(target_arch = "aarch64")]
+const BINARY_ASSET_NAME: &str = "pier-linux-arm64";
+#[cfg(not(target_arch = "aarch64"))]
 const BINARY_ASSET_NAME: &str = "pier-linux-amd64";
 
 /// GET /api/v1/system/update-settings

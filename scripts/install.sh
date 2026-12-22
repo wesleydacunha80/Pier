@@ -149,13 +149,18 @@ case "${PIER_SKIP_RAILPACK-unset}" in
 esac
 
 install_railpack() { # release tag
-    local tag="$1" tmp bin
+    local tag="$1" tmp bin rp_arch
+    # railpack names its Linux tarballs x86_64-… and arm64-….
+    case "$(uname -m)" in
+        aarch64|arm64) rp_arch=arm64 ;;
+        *)             rp_arch=x86_64 ;;
+    esac
     # Not in /tmp: the new binary is run below, and /tmp may be noexec.
     tmp=$(mktemp -d /usr/local/lib/railpack.XXXXXX)
     # railpack ships a versioned musl tarball (the old flat
     # railpack-linux-amd64 asset name 404s on current releases).
     if curl -fsSL --connect-timeout 10 --max-time 180 --retry 3 --retry-all-errors -o "${tmp}/railpack.tgz" \
-        "https://github.com/railwayapp/railpack/releases/download/${tag}/railpack-${tag}-x86_64-unknown-linux-musl.tar.gz" 2>/dev/null \
+        "https://github.com/railwayapp/railpack/releases/download/${tag}/railpack-${tag}-${rp_arch}-unknown-linux-musl.tar.gz" 2>/dev/null \
         && tar xzf "${tmp}/railpack.tgz" -C "$tmp" 2>/dev/null \
         && bin=$(find "$tmp" -maxdepth 2 -name railpack -type f | head -n1) \
         && [[ -n "$bin" ]] && chmod 755 "$bin" && "$bin" --version >/dev/null 2>&1 \
@@ -368,7 +373,7 @@ if [[ -f "$HELPER_SRC" ]]; then
     install -m755 "$HELPER_SRC" "$HELPER_BIN"
     info "Installed pier-net-helper from $HELPER_SRC"
 elif curl -fsSL -o "$HELPER_BIN" \
-        "https://github.com/joveptesg/pier/releases/download/latest/pier-net-helper-linux-amd64" 2>/dev/null; then
+        "https://github.com/${PIER_REPO:-wesleydacunha80/Pier}/releases/download/latest/pier-net-helper-linux-$(case "$(uname -m)" in aarch64|arm64) echo arm64 ;; *) echo amd64 ;; esac)" 2>/dev/null; then
     chmod 0755 "$HELPER_BIN"
     info "Installed pier-net-helper from release"
 else
