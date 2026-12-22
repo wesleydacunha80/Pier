@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.106] - 2026-12-22
+
 ### Added
 - **Fast wake** for services that sleep when idle, off by default (service page,
   Advanced, or `auto_sleep_fast` in `PUT /resources/{id}/settings`). The idle
