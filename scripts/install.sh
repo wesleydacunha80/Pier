@@ -118,6 +118,27 @@ if ! command -v curl &>/dev/null; then
     error "curl is not installed. Install: apt install curl / yum install curl"
 fi
 
+# Prints an error and leaves with 75 ("try again later"), which pier-update
+# reports as such.
+stop_during_deploy() {
+    echo -e "${RED}[ERROR]${NC} A deployment is still running, and updating Pier would cut it off." \
+        "Try again when it finishes, or set PIER_IGNORE_DEPLOYS=1. Nothing was stopped." >&2
+    exit 75
+}
+
+if [[ -f "${SCRIPT_DIR}/lib-upgrade.sh" ]]; then
+    # shellcheck source=lib-upgrade.sh
+    source "${SCRIPT_DIR}/lib-upgrade.sh"
+    # Here already: the buildkit update below cuts off a running build too.
+    if systemctl is-active --quiet pier 2>/dev/null; then
+        wait_for_deploys "${PIER_DATA}/pier.db" || stop_during_deploy
+    fi
+    ensure_live_restore || warn "Could not turn on Docker's live-restore"
+else
+    warn "lib-upgrade.sh not found next to install.sh - running deployments are not checked"
+    wait_for_deploys() { :; }
+fi
+
 info "All prerequisites OK: Docker $(docker --version | grep -oP '\d+\.\d+\.\d+'), Compose $(docker compose version --short), git $(git --version | grep -oP '\d+\.\d+\.\d+')"
 
 # ── Railpack auto-build (optional) ───────────────────────────────────────────
@@ -247,6 +268,8 @@ fi
 
 UPGRADE=false
 if systemctl is-active --quiet pier 2>/dev/null; then
+    # Again: one may have started since the first check.
+    wait_for_deploys "${PIER_DATA}/pier.db" || stop_during_deploy
     UPGRADE=true
     info "Existing Pier installation detected — upgrading..."
     systemctl stop pier

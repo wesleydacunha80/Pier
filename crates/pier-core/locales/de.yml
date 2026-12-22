@@ -2972,6 +2972,7 @@ errors:
     invalid_timezone: "Ungültige IANA-Zeitzone: %{v}"
     self_update_disabled: "Updates über das Panel sind auf diesem Server deaktiviert. Neue Versionen installiert der Administrator von Hand."
     update_in_progress: "Auf diesem Server läuft noch ein anderes Update. Versuche es erneut, sobald es fertig ist."
+    deploy_in_progress: "Gerade wird ein Dienst bereitgestellt, und das Update würde ihn unterbrechen. Versuche es erneut, sobald die Bereitstellung fertig ist."
     update_interrupted: "Das Update wurde unterbrochen, wahrscheinlich durch einen Neustart des Servers. Starte es erneut, um es abzuschließen."
     maintenance_not_installed: "Dieser Server hat den Wartungsdienst noch nicht. Führe das Installationsprogramm einmal per SSH aus: curl -fsSL https://pier.team/install | sudo bash"
   pages:

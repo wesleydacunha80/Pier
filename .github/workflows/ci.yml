@@ -46,3 +46,44 @@ jobs:
       - name: Tests
         if: ${{ !cancelled() }}
         run: cargo test --workspace --locked --no-fail-fast
+
+  # Test build for a server, only on `teste-*` branches. It is an artifact of
+  # the run, never a release, so no panel can update to it.
+  build-arm64:
+    if: startsWith(github.ref_name, 'teste-')
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry & build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-arm64-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-arm64-cargo-
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      # A tarball keeps the executable bits, which artifacts drop. The binaries
+      # sit next to install.sh, where it looks for them.
+      - name: Pack binaries and scripts
+        run: |
+          mkdir -p pier-teste
+          cp target/release/{pier,pier-agent,pier-net-helper} pier-teste/
+          cp scripts/*.sh scripts/*.service scripts/*.path pier-teste/
+          tar czf pier-teste-arm64.tar.gz pier-teste
+          sha256sum pier-teste-arm64.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pier-teste-arm64
+          path: pier-teste-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 7

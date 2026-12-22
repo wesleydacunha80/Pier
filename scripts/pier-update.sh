@@ -91,6 +91,10 @@ rc=$?
 if [[ $rc -eq 0 ]]; then
     echo "[pier-update] done" >>"$LOG"
     write_status success "Update installed"
+elif [[ $rc -eq 75 ]]; then
+    # install.sh waited for it and gave up before stopping anything.
+    echo "[pier-update] a deployment is still running, update not installed" >>"$LOG"
+    write_status failed "A deployment is still running. Try again when it finishes"
 else
     echo "[pier-update] installer exited with code ${rc}" >>"$LOG"
     write_status failed "The installer failed, see the log"

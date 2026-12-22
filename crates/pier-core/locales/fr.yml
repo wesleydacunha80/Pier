@@ -2928,6 +2928,7 @@ errors:
     invalid_timezone: "Fuseau horaire IANA invalide : %{v}"
     self_update_disabled: "Les mises à jour depuis le panneau sont désactivées sur ce serveur. L’administrateur installe les nouvelles versions manuellement."
     update_in_progress: "Une autre mise à jour est encore en cours sur ce serveur. Réessayez quand elle sera terminée."
+    deploy_in_progress: "Un service est en cours de déploiement et la mise à jour l’interromprait. Réessayez quand le déploiement sera terminé."
     update_interrupted: "La mise à jour a été interrompue, probablement par un redémarrage du serveur. Relancez-la pour la terminer."
     maintenance_not_installed: "Ce serveur n’a pas encore le service de maintenance. Exécutez l’installateur une fois en SSH : curl -fsSL https://pier.team/install | sudo bash"
   pages:

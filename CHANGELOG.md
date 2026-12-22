@@ -17,8 +17,22 @@ Update a running panel from **Settings → Updates**.
   container back on the new image. If the new version does not start, the
   running one stays. A service scaled to several replicas is replaced one
   replica at a time. Services with volumes are redeployed as before.
+- The installer and updates turn on Docker's `live-restore`, so containers keep
+  running while Docker itself restarts. Other settings in
+  `/etc/docker/daemon.json` are kept, and Docker is reloaded, not restarted.
+  `PIER_SKIP_LIVE_RESTORE=1` turns this off.
+
+### Changed
+- An update from the panel is refused while a service is being deployed, and
+  the installer waits up to 10 minutes for running deployments before it stops
+  Pier. `PIER_IGNORE_DEPLOYS=1` skips the wait.
+- Certificates of removed domains are cleaned up when Traefik is recreated or
+  restarted from the panel, no longer at every start of Pier.
 
 ### Fixed
+- Restarting or updating Pier no longer recreates a Traefik that already runs
+  with the right configuration, which took every site offline for a moment.
+- A proxy turned off in the settings stays off when Pier restarts.
 - Redeploying, restarting or changing the env of a scaled catalog service keeps
   its replicas. It used to come back as a single container while Traefik still
   routed to the replicas, so its domains answered 502 until it was scaled again.

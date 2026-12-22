@@ -1,15 +1,15 @@
 pub mod acme_gc;
 pub mod config;
+mod container;
 pub mod dns_check;
 pub mod ssl_monitor;
 pub mod watchdog;
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::Result;
 use bollard::auth::DockerCredentials;
-use bollard::models::{ContainerCreateBody, HostConfig, NetworkCreateRequest, PortBinding};
+use bollard::models::NetworkCreateRequest;
 use bollard::query_parameters::{
     CreateContainerOptions, CreateImageOptions, RemoveContainerOptions, StartContainerOptions,
 };
@@ -70,6 +70,12 @@ pub fn read_acme_email(db: &rusqlite::Connection) -> String {
 /// `Some`, certificates for hosts that are neither there nor routed by any
 /// dynamic config are pruned from `acme.json` while Traefik is stopped — see
 /// [`acme_gc`]. `None` skips pruning.
+///
+/// `force`: recreate the container even when it is already what we want. With
+/// `false` (Pier starting) a running Traefik with the same configuration is
+/// left alone, because recreating it takes every site offline for a moment.
+/// `acme.json` is then not pruned either: that has to wait until Traefik is
+/// stopped for some other reason, or for the "Restart" button.
 pub async fn deploy_traefik(
     docker: &Docker,
     data_dir: &Path,
@@ -77,6 +83,7 @@ pub async fn deploy_traefik(
     dashboard: bool,
     version: &str,
     acme_keep: Option<Vec<String>>,
+    force: bool,
 ) -> Result<()> {
     let docker = docker.clone();
     let data_dir = data_dir.to_path_buf();
@@ -90,6 +97,7 @@ pub async fn deploy_traefik(
             dashboard,
             &version,
             acme_keep,
+            force,
         )
         .await
     })
@@ -98,7 +106,8 @@ pub async fn deploy_traefik(
 }
 
 /// Redeploy Traefik at `version`, reading the ACME contact, dashboard flag and
-/// the certificate keep-list fresh from the database.
+/// the certificate keep-list fresh from the database. Always recreates the
+/// container: every caller either changed something or was asked to restart it.
 pub async fn redeploy_from_settings(
     state: &crate::state::SharedState,
     version: &str,
@@ -129,6 +138,7 @@ pub async fn redeploy_from_settings(
         dashboard,
         version,
         acme_keep,
+        true,
     )
     .await
 }
@@ -157,13 +167,11 @@ async fn deploy_traefik_inner(
     dashboard: bool,
     version: &str,
     acme_keep: Option<Vec<String>>,
+    force: bool,
 ) -> Result<()> {
     // Serialize concurrent redeploys (e.g. two near-simultaneous public-port
     // toggles) so stop→remove→create isn't racing against itself.
     let _guard = TRAEFIK_DEPLOY_LOCK.lock().await;
-
-    // Write Traefik config files
-    config::write_static_config(data_dir, acme_email, dashboard)?;
 
     // Detect the data volume/path for sharing configs with Traefik.
     // Supports: env var override, Docker named volume (containerized), or host path (native).
@@ -173,9 +181,40 @@ async fn deploy_traefik_inner(
     // Ensure pier-net network exists
     ensure_network(docker).await?;
 
+    let mut body = container::body(&traefik_image(version), &data_volume, dashboard);
+    let static_config = config::generate_static_config(acme_email, dashboard);
+    let hash = container::config_hash(&body, &static_config);
+
+    if !force {
+        let existing = inspect_traefik(docker).await?;
+        // Read before anything below rewrites it: this is what the existing
+        // container was started with.
+        let on_disk = std::fs::read_to_string(data_dir.join("traefik/traefik.yml")).ok();
+        let same_static = on_disk.as_deref() == Some(static_config.as_str());
+        match container::decide(existing.as_ref(), &body, &hash, same_static) {
+            container::Action::Keep => {
+                config::write_static_config(data_dir, acme_email, dashboard)?;
+                tracing::info!("Traefik is already running with this configuration, left as is");
+                return Ok(());
+            }
+            container::Action::Start => {
+                config::write_static_config(data_dir, acme_email, dashboard)?;
+                // Stopped, so the store can be edited.
+                prune_acme(data_dir, acme_keep.as_deref());
+                match start_and_verify(docker).await {
+                    Ok(()) => return Ok(()),
+                    Err(e) => tracing::warn!("Existing Traefik did not start, recreating it: {e}"),
+                }
+            }
+            container::Action::Recreate => {}
+        }
+    }
+
     // Pull image if not present (resilient: retries + Docker Hub mirror fallback)
-    let image = traefik_image(version);
     pull_traefik_image(docker, version).await?;
+
+    // After the pull: should that fail, the file still matches the container.
+    config::write_static_config(data_dir, acme_email, dashboard)?;
 
     // Remove old container if exists. Log at debug — errors are usually
     // just "no such container" on first deploy, but capturing them helps
@@ -198,73 +237,11 @@ async fn deploy_traefik_inner(
 
     // Traefik keeps acme.json in memory and rewrites it, so the store can only
     // be edited while the container is down — i.e. right here.
-    if let Some(keep) = acme_keep {
-        match acme_gc::prune_acme_store(data_dir, &keep) {
-            Ok(removed) if !removed.is_empty() => tracing::info!(
-                "acme.json: dropped {} certificate(s) for domains no longer on this server: {}",
-                removed.len(),
-                removed.join(", ")
-            ),
-            Ok(_) => {}
-            Err(e) => tracing::warn!("acme.json cleanup skipped: {e}"),
-        }
-    }
+    prune_acme(data_dir, acme_keep.as_deref());
 
-    // Bridge mode + pier-net: Traefik accesses services via Docker DNS (container names).
-    // Port bindings: 80, 443 only (+ 8080 for dashboard). Raw TCP exposure
-    // for user services is done via direct Docker `-p` on the service
-    // container itself, so Traefik never needs to restart when an operator
-    // toggles "Make publicly available" — this is the whole point of the
-    // Coolify-style architecture: HTTP routes hot-reload via file provider,
-    // TCP doesn't touch Traefik at all.
-    let mut port_bindings = std::collections::HashMap::new();
-    port_bindings.insert(
-        "80/tcp".to_string(),
-        Some(vec![PortBinding {
-            host_ip: Some("0.0.0.0".to_string()),
-            host_port: Some("80".to_string()),
-        }]),
-    );
-    port_bindings.insert(
-        "443/tcp".to_string(),
-        Some(vec![PortBinding {
-            host_ip: Some("0.0.0.0".to_string()),
-            host_port: Some("443".to_string()),
-        }]),
-    );
-    if dashboard {
-        port_bindings.insert(
-            "8080/tcp".to_string(),
-            Some(vec![PortBinding {
-                host_ip: Some("0.0.0.0".to_string()),
-                host_port: Some("8080".to_string()),
-            }]),
-        );
-    }
-
-    let host_config = HostConfig {
-        port_bindings: Some(port_bindings),
-        binds: Some(vec![format!("{data_volume}:/data")]),
-        network_mode: Some(PIER_NETWORK.to_string()),
-        restart_policy: Some(bollard::models::RestartPolicy {
-            name: Some(bollard::models::RestartPolicyNameEnum::UNLESS_STOPPED),
-            ..Default::default()
-        }),
-        extra_hosts: Some(vec!["host.docker.internal:host-gateway".to_string()]),
-        ..Default::default()
-    };
-
-    let config = ContainerCreateBody {
-        image: Some(image.clone()),
-        cmd: Some(vec!["--configFile=/data/traefik/traefik.yml".to_string()]),
-        hostname: Some(TRAEFIK_CONTAINER.to_string()),
-        host_config: Some(host_config),
-        labels: Some(HashMap::from([
-            ("pier.managed".to_string(), "true".to_string()),
-            ("pier.role".to_string(), "proxy".to_string()),
-        ])),
-        ..Default::default()
-    };
+    body.labels
+        .get_or_insert_default()
+        .insert(container::HASH_LABEL.to_string(), hash);
 
     docker
         .create_container(
@@ -272,10 +249,44 @@ async fn deploy_traefik_inner(
                 name: Some(TRAEFIK_CONTAINER.to_string()),
                 ..Default::default()
             }),
-            config,
+            body,
         )
         .await?;
 
+    start_and_verify(docker).await
+}
+
+/// The existing container, `None` when there is none.
+async fn inspect_traefik(
+    docker: &Docker,
+) -> Result<Option<bollard::models::ContainerInspectResponse>> {
+    match docker.inspect_container(TRAEFIK_CONTAINER, None).await {
+        Ok(info) => Ok(Some(info)),
+        Err(bollard::errors::Error::DockerResponseServerError {
+            status_code: 404, ..
+        }) => Ok(None),
+        Err(e) => Err(anyhow::anyhow!("Inspect Traefik: {e}")),
+    }
+}
+
+/// Prune `acme.json`. Call only while Traefik is stopped.
+fn prune_acme(data_dir: &Path, keep: Option<&[String]>) {
+    let Some(keep) = keep else {
+        return;
+    };
+    match acme_gc::prune_acme_store(data_dir, keep) {
+        Ok(removed) if !removed.is_empty() => tracing::info!(
+            "acme.json: dropped {} certificate(s) for domains no longer on this server: {}",
+            removed.len(),
+            removed.join(", ")
+        ),
+        Ok(_) => {}
+        Err(e) => tracing::warn!("acme.json cleanup skipped: {e}"),
+    }
+}
+
+/// Start the created container and make sure it stays up.
+async fn start_and_verify(docker: &Docker) -> Result<()> {
     docker
         .start_container(TRAEFIK_CONTAINER, None::<StartContainerOptions>)
         .await?;
@@ -368,7 +379,7 @@ pub struct TraefikStatus {
 }
 
 /// Ensure the pier-net Docker network exists.
-async fn ensure_network(docker: &Docker) -> Result<()> {
+pub async fn ensure_network(docker: &Docker) -> Result<()> {
     match docker.inspect_network(PIER_NETWORK, None).await {
         Ok(_) => {}
         Err(_) => {
