@@ -18,7 +18,8 @@ use crate::state::AppState;
 /// How often a running build writes its log to the database. Each write stores
 /// the whole log so far and is one fsync: doing it every few lines made the
 /// bytes written grow with the square of the log length. The page polls every
-/// 5s, and both streaming loops write once more when the output ends.
+/// 2s. A build that goes silent has what it said so far written out after this
+/// long, and both streaming loops write once more when the output ends.
 const LOG_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Information about the commit that triggered the deploy.
@@ -516,19 +517,34 @@ pub async fn run_pipeline_with_id(
                     match child {
                         Ok(mut proc) => {
                             use tokio::io::{AsyncBufReadExt, BufReader};
+                            use tokio::time::timeout;
 
                             if let Some(out) = proc.stdout.take() {
                                 let mut reader = BufReader::new(out).lines();
                                 let mut last_flush = Instant::now();
-                                while let Ok(Some(line)) = reader.next_line().await {
-                                    if quiet && docker::pull::is_layer_noise(&line) {
-                                        continue;
+                                let mut unsaved = false;
+                                let pause = LOG_FLUSH_INTERVAL;
+                                loop {
+                                    // Not a plain wait for the next line: a
+                                    // step can be silent for minutes, and its
+                                    // name is in what came just before.
+                                    let next = timeout(pause, reader.next_line()).await;
+                                    match next {
+                                        Ok(Ok(Some(line))) => {
+                                            if quiet && docker::pull::is_layer_noise(&line) {
+                                                continue;
+                                            }
+                                            log.push_str(&line);
+                                            log.push('\n');
+                                            unsaved = true;
+                                        }
+                                        Ok(_) => break,
+                                        Err(_) => {}
                                     }
-                                    log.push_str(&line);
-                                    log.push('\n');
-                                    if last_flush.elapsed() >= LOG_FLUSH_INTERVAL {
+                                    if unsaved && last_flush.elapsed() >= pause {
                                         flush_log(&state, &deploy_id, &log);
                                         last_flush = Instant::now();
+                                        unsaved = false;
                                     }
                                 }
                             }
@@ -653,6 +669,7 @@ pub async fn run_pipeline_with_id(
             // deployment page renders progress live — same cadence as the
             // docker-compose branch above.
             let mut last_flush = Instant::now();
+            let mut unsaved = false;
             let previous = rolling::built_previous(&state, &service_id, &stack_name).await;
             let build_result = build::railpack_build(
                 &context_dir,
@@ -661,11 +678,15 @@ pub async fn run_pipeline_with_id(
                 start_cmd,
                 no_cache,
                 |line| {
-                    log.push_str(line);
-                    log.push('\n');
-                    if last_flush.elapsed() >= LOG_FLUSH_INTERVAL {
+                    if let Some(line) = line {
+                        log.push_str(line);
+                        log.push('\n');
+                        unsaved = true;
+                    }
+                    if unsaved && last_flush.elapsed() >= LOG_FLUSH_INTERVAL {
                         flush_log(&state, &deploy_id, &log);
                         last_flush = Instant::now();
+                        unsaved = false;
                     }
                 },
             )

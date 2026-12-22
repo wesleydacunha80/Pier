@@ -103,6 +103,16 @@ async fn handle(
 static DEPLOYING: LazyLock<watch::Sender<String>> =
     LazyLock::new(|| watch::channel(String::new()).0);
 
+/// Set once Pier has been asked to stop; see [`close_streams`].
+static CLOSING: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::channel(false).0);
+
+/// End every open event stream. Called when the process is asked to stop: a
+/// graceful shutdown waits for responses in flight, and an event stream is a
+/// response that would otherwise never finish.
+pub fn close_streams() {
+    CLOSING.send_modify(|closing| *closing = true);
+}
+
 /// How often the watcher looks while somebody is listening.
 const DEPLOY_WATCH_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -159,10 +169,14 @@ pub async fn deploys_ws(ws: WebSocketUpgrade) -> impl IntoResponse {
 /// over HTTP/1.1 a browser keeps at most six connections to a host and each
 /// event stream holds one, so a few open tabs would starve the panel.
 pub async fn deploys_sse() -> impl IntoResponse {
-    let changes = futures_util::stream::unfold(DEPLOYING.subscribe(), |mut rx| async move {
-        rx.changed().await.ok()?;
+    let state = (DEPLOYING.subscribe(), CLOSING.subscribe());
+    let changes = futures_util::stream::unfold(state, |(mut rx, mut closing)| async move {
+        tokio::select! {
+            changed = rx.changed() => changed.ok()?,
+            _ = closing.changed() => return None,
+        }
         let event = Event::default().data("changed");
-        Some((Ok::<_, Infallible>(event), rx))
+        Some((Ok::<_, Infallible>(event), (rx, closing)))
     });
     Sse::new(changes).keep_alive(KeepAlive::default())
 }

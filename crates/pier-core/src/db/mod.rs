@@ -101,21 +101,23 @@ pub fn user_count(conn: &Connection) -> Result<u32> {
 /// first in the comment, each taking the age as `?1` (`-90 days`).
 ///
 /// Output is emptied and the row kept, so the lists of deployments and runs
-/// stay whole and a rollback still finds its image; only rows that are pure
-/// log (alert events, the SQL runner's history) are deleted. Nothing still
-/// running is touched.
-const HISTORY_SWEEPS: [&str; 6] = [
+/// stay whole and a rollback still finds its image; only alert events, which
+/// are pure log, are deleted. Nothing still running is touched, and neither is
+/// `db_query_log`: that one is the audit of what was run on users' databases.
+///
+/// The date comes first in each condition: the text columns are large, and
+/// they are then read only for the old rows, not for every row every day.
+const HISTORY_SWEEPS: [&str; 5] = [
     "UPDATE deployments SET build_log = ''
-     WHERE build_log != '' AND finished_at IS NOT NULL AND started_at < datetime('now', ?1)",
+     WHERE started_at < datetime('now', ?1) AND finished_at IS NOT NULL AND build_log != ''",
     "UPDATE deployment_logs SET output = ''
-     WHERE output != '' AND finished_at IS NOT NULL AND started_at < datetime('now', ?1)",
+     WHERE started_at < datetime('now', ?1) AND finished_at IS NOT NULL AND output != ''",
     "UPDATE task_runs SET stdout = '', stderr = ''
-     WHERE (stdout != '' OR stderr != '') AND finished_at IS NOT NULL
-       AND started_at < datetime('now', ?1)",
+     WHERE started_at < datetime('now', ?1) AND finished_at IS NOT NULL
+       AND (stdout != '' OR stderr != '')",
     "UPDATE schedule_runs SET output = ''
-     WHERE output != '' AND finished_at IS NOT NULL AND started_at < datetime('now', ?1)",
+     WHERE started_at < datetime('now', ?1) AND finished_at IS NOT NULL AND output != ''",
     "DELETE FROM alert_events WHERE created_at < datetime('now', ?1)",
-    "DELETE FROM db_query_log WHERE created_at < datetime('now', ?1)",
 ];
 
 /// Days of build logs, task output and alert history kept when the setting

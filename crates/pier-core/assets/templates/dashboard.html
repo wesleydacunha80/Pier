@@ -15,7 +15,7 @@
     .dash-dot { position: absolute; width: 10px; height: 10px; border-radius: 9999px; border-width: 2px; transform: translate(-50%, -50%); pointer-events: none; }
     .dash-x { position: relative; height: 1.125rem; margin-left: 2.25rem; font-size: 10px; font-variant-numeric: tabular-nums; }
     .dash-x span { position: absolute; top: .25rem; transform: translateX(-50%); white-space: nowrap; }
-    .dash-x span:first-child { transform: none; }
+    .dash-x span:first-of-type { transform: none; }
     .dash-x span:last-child { left: auto !important; right: 0; transform: none; }
     .dash-plot svg { display: block; width: 100%; height: 100%; }
     .dash-cursor { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
@@ -349,7 +349,7 @@ function dashboardData() {
         _dockerStale: false,
         listenDocker() {
             pierSocket('/api/v1/events/ws', ev => {
-                if (/"(lagged|action":"(start|stop|die|destroy|create))/.test(ev.data)) this._dockerStale = true;
+                if (/"(lagged|action":"(start|stop|die|destroy|create|pause|unpause))/.test(ev.data)) this._dockerStale = true;
             }, up => { this._live = up; });
         },
         async init() {
@@ -359,6 +359,9 @@ function dashboardData() {
                 this.refreshMetrics();
                 if (++this.ticks % 12 === 0) this.refreshHistory();
             }, 5000);
+            // Back from the background: the chart's times are as old as the
+            // tab was hidden.
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refreshHistory(); });
         },
         async refresh() {
             await Promise.all([this.refreshMetrics(), this.refreshProjects(), this.refreshServers(), this.refreshHistory()]);
@@ -370,11 +373,12 @@ function dashboardData() {
             } catch { this.remoteServers = []; }
         },
         async refreshMetrics() {
+            let askDocker = false;
             try {
-                // Docker's counts are read again when a container starts or
-                // stops (listenDocker), and otherwise every 5 minutes; every
-                // 30s when the event socket is not there (not an admin).
-                const askDocker = this._dockerStale || this.ticks % (this._live ? 60 : 6) === 0;
+                // Docker's counts are read again at once when a container
+                // starts or stops (listenDocker), and every 30s besides: the
+                // image count changes with no container event.
+                askDocker = this._dockerStale || this.ticks % 6 === 0;
                 this._dockerStale = false;
                 const [m, d] = await Promise.all([
                     fetch('/api/v1/system/metrics').then(r => r.json()),
@@ -382,7 +386,7 @@ function dashboardData() {
                 ]);
                 this.metrics = m;
                 this.docker = d;
-            } catch (e) { /* silent */ }
+            } catch (e) { if (askDocker) this._dockerStale = true; }
         },
         async refreshHistory() {
             try {
@@ -424,6 +428,8 @@ function dashboardData() {
         xTicks(k) {
             const n = this.series(k).length;
             if (n < 2) return [];
+            // Too few points for five different times: the two ends.
+            if (n < 5) return [this.clock(this.age(k, 0)), {{ t('dashboard.now') | tojson }}];
             return [0, 1, 2, 3].map(q => this.clock(this.age(k, Math.round(q / 4 * (n - 1)))))
                 .concat({{ t('dashboard.now') | tojson }});
         },

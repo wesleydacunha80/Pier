@@ -878,9 +878,19 @@ pub async fn proxy(
 
 fn should_forward_header(name: &HeaderName) -> bool {
     let n = name.as_str().to_ascii_lowercase();
+    // `accept-encoding`: the peer would answer the browser's "gzip" with a
+    // compressed body, which the client used here does not decode, and the
+    // answer is relayed without its `content-encoding`. Asked plainly, the
+    // peer sends plain bytes and this panel compresses them for the browser.
     !matches!(
         n.as_str(),
-        "host" | "cookie" | "authorization" | "content-length" | "connection" | "x-pier-peer-token"
+        "host"
+            | "cookie"
+            | "authorization"
+            | "content-length"
+            | "connection"
+            | "x-pier-peer-token"
+            | "accept-encoding"
     )
 }
 

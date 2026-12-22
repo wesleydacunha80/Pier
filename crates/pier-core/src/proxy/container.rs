@@ -67,7 +67,6 @@ pub fn body(image: &str, data_volume: &str, options: &ProxyOptions) -> Container
                 ..Default::default()
             }),
             extra_hosts: Some(vec!["host.docker.internal:host-gateway".to_string()]),
-            log_config: log_limit(),
             ..Default::default()
         }),
         labels: Some(HashMap::from([
@@ -78,9 +77,19 @@ pub fn body(image: &str, data_volume: &str, options: &ProxyOptions) -> Container
     }
 }
 
-/// Docker's json-file log of the proxy, kept to three files of 10 MB. Without
-/// a limit it grows for as long as the container lives, and Traefik is the
-/// one container that sees every request.
+/// Keep Docker's json-file log of the proxy to three files of 10 MB. Without a
+/// limit it grows for as long as the container lives, and Traefik is the one
+/// container that sees every request.
+///
+/// This names the json-file driver, so the caller applies it only where that
+/// is the daemon's own default: an operator who sends container logs to
+/// journald or a collector keeps that.
+pub fn limit_log(body: &mut ContainerCreateBody) {
+    if let Some(host) = body.host_config.as_mut() {
+        host.log_config = log_limit();
+    }
+}
+
 fn log_limit() -> Option<HostConfigLogConfig> {
     serde_json::from_value(serde_json::json!({
         "Type": "json-file",
@@ -261,16 +270,15 @@ mod tests {
 
     #[test]
     fn log_limit_is_set_and_stays_out_of_the_hash() {
-        let with = wanted();
+        let mut with = wanted();
+        limit_log(&mut with);
         let host = with.host_config.as_ref().unwrap();
         let limit = serde_json::to_value(&host.log_config).unwrap();
         assert_eq!(limit["Config"]["max-size"], "10m");
         assert_eq!(limit["Config"]["max-file"], "3");
 
         // A proxy created before the limit existed is not recreated for it.
-        let mut without = wanted();
-        without.host_config.as_mut().unwrap().log_config = None;
-        assert_eq!(config_hash(&with, STATIC), config_hash(&without, STATIC));
+        assert_eq!(config_hash(&with, STATIC), config_hash(&wanted(), STATIC));
     }
 
     #[test]

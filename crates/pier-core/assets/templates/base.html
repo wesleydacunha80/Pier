@@ -56,31 +56,35 @@
            says whether it is up; the caller polls while it is not. A socket
            that closes is tried again after 5s, then 10s, up to 5 minutes, so
            one that is refused (no permission) costs next to nothing. One that
-           never opened is likely stopped by a proxy without WebSocket: with an
-           ssePath the same signal is then taken from server-sent events, which
-           such a proxy lets through and the browser reconnects by itself. */
+           has never once opened is likely stopped by a proxy without
+           WebSocket: with an ssePath the same signal is then taken from
+           server-sent events, which such a proxy lets through and the browser
+           reconnects by itself. A socket that did open and then dropped (Pier
+           restarting) stays a WebSocket; and should the event stream be
+           refused outright, which the browser does not retry, the whole
+           thing starts over. */
         window.pierSocket = function (path, onMessage, onState, ssePath) {
-            let wait = 5000;
-            (function open() {
-                let opened = false;
+            let wait = 5000, everOpened = false;
+            const retry = () => { setTimeout(open, wait); wait = Math.min(wait * 2, 300000); };
+            function open() {
                 try {
                     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + path);
-                    ws.onopen = () => { opened = true; wait = 5000; onState(true); };
+                    ws.onopen = () => { everOpened = true; wait = 5000; onState(true); };
                     ws.onmessage = onMessage;
                     ws.onclose = () => {
                         onState(false);
-                        if (!opened && ssePath && window.EventSource) {
-                            const es = new EventSource(ssePath);
-                            es.onopen = () => onState(true);
-                            es.onmessage = onMessage;
-                            es.onerror = () => onState(false);
-                            return;
-                        }
-                        setTimeout(open, wait);
-                        wait = Math.min(wait * 2, 300000);
+                        if (everOpened || !ssePath || !window.EventSource) return retry();
+                        const es = new EventSource(ssePath);
+                        es.onopen = () => onState(true);
+                        es.onmessage = onMessage;
+                        es.onerror = () => {
+                            onState(false);
+                            if (es.readyState === 2) retry();
+                        };
                     };
                 } catch { /* the caller's polling carries on */ }
-            })();
+            }
+            open();
         };
         /* "5 minutes ago" in the page language, from an age in seconds. */
         window.ago = function (secs) {
@@ -91,9 +95,9 @@
             return rtf.format(-Math.floor(secs / 86400), 'day');
         };
     </script>
-    <link rel="stylesheet" href="/static/tailwind.css?v={{ version }}">
-    <script src="/static/alpine.min.js?v={{ version }}" defer></script>
-    <script src="/static/ansi-to-html.js?v={{ version }}"></script>
+    <link rel="stylesheet" href="/static/tailwind.css?v={{ asset_v }}">
+    <script src="/static/alpine.min.js?v={{ asset_v }}" defer></script>
+    <script src="/static/ansi-to-html.js?v={{ asset_v }}"></script>
     {% block head %}{% endblock %}
     <style>
         html, body { margin: 0; padding: 0; }
@@ -562,7 +566,8 @@
             // The server says when a deploy starts or ends (listen()), and the
             // list is read then. With the socket up nothing is asked while
             // nothing changes, but for one look a minute; without it, every 5s
-            // while a deploy runs and every 20s otherwise.
+            // while a deploy runs and every 20s otherwise. A tab nobody is
+            // looking at asks nothing, and looks once when it is shown again.
             startPolling() {
                 this.check();
                 this.listen();
@@ -571,9 +576,11 @@
                     if (this._live ? this._ticks % 12 === 0 : this.deploying.length || this._ticks % 4 === 0) this.check();
                 }, 5000);
                 window.addEventListener('pier-changed', () => setTimeout(() => this.check(), 1000));
+                document.addEventListener('visibilitychange', () => { if (!document.hidden) this.check(); });
             },
             listen() {
-                pierSocket('/api/v1/events/deploys', () => this.check(), up => { this._live = up; }, '/api/v1/events/deploys/sse');
+                pierSocket('/api/v1/events/deploys', () => { if (!document.hidden) this.check(); },
+                    up => { this._live = up; }, '/api/v1/events/deploys/sse');
             },
             async check() {
                 try {

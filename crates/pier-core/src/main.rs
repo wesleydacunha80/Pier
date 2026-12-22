@@ -808,6 +808,7 @@ async fn main() -> Result<()> {
             let signal_handle = handle.clone();
             tokio::spawn(async move {
                 shutdown_signal().await;
+                api::events::close_streams();
                 signal_handle.graceful_shutdown(Some(std::time::Duration::from_secs(15)));
             });
             axum_server::bind_rustls(sock_addr, tls)
@@ -824,7 +825,10 @@ async fn main() -> Result<()> {
                 listener,
                 app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
             )
-            .with_graceful_shutdown(shutdown_signal())
+            .with_graceful_shutdown(async {
+                shutdown_signal().await;
+                api::events::close_streams();
+            })
             .await?;
         }
     }

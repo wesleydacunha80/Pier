@@ -460,7 +460,7 @@ pub async fn railpack_build(
     env_vars: &[(String, String)],
     start_cmd: Option<&str>,
     no_cache: bool,
-    mut log_sink: impl FnMut(&str),
+    mut log_sink: impl FnMut(Option<&str>),
 ) -> Result<()> {
     use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -507,8 +507,13 @@ pub async fn railpack_build(
     // Stream stdout
     if let Some(out) = child.stdout.take() {
         let mut reader = BufReader::new(out).lines();
-        while let Ok(Some(line)) = reader.next_line().await {
-            log_sink(&line);
+        loop {
+            match tokio::time::timeout(super::LOG_FLUSH_INTERVAL, reader.next_line()).await {
+                Ok(Ok(Some(line))) => log_sink(Some(&line)),
+                Ok(_) => break,
+                // Silence: the sink gets to write out what it holds.
+                Err(_) => log_sink(None),
+            }
         }
     }
     // Drain stderr separately — railpack writes most progress to stdout but
@@ -516,7 +521,7 @@ pub async fn railpack_build(
     if let Some(err) = child.stderr.take() {
         let mut reader = BufReader::new(err).lines();
         while let Ok(Some(line)) = reader.next_line().await {
-            log_sink(&line);
+            log_sink(Some(&line));
         }
     }
 
