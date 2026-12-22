@@ -22,9 +22,18 @@ Update a running panel from **Settings → Updates**.
   sites on remote servers get that port too, although those stay on 443.
 - When Traefik does not start with new proxy settings, the previous ones come
   back and the reason is shown on the page.
+- Alerts and test messages (email, Telegram, Discord, Slack) are sent in the
+  language chosen in **Settings → Notifications**; they were always in English.
+  Until one is chosen they are sent in Brazilian Portuguese.
 
 ### Changed
 - Changing the proxy settings while the proxy is turned off no longer starts it.
+- Names and severities of the built-in alerts, progress of Pier, Docker and
+  system updates, and the remaining API errors are translated in the panel
+  (updates and API errors: Portuguese, English elsewhere).
+- The service catalog (descriptions and form fields) is translated to
+  Portuguese; other languages still show it in English.
+- Alerts show the comparison as `>` or `<` instead of `gt` or `lt`.
 
 ### Fixed
 - Deleting a service removes every container it has: all replicas, including

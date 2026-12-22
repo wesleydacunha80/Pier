@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::TelegramConfig;
-use crate::alerts::types::{format_metric_label, severity_prefix, AlertMessage};
+use crate::alerts::types::{severity_prefix, AlertMessage};
 
 pub async fn send(cfg: &TelegramConfig, msg: &AlertMessage) -> anyhow::Result<()> {
     let text = format_markdown(msg);
@@ -29,36 +29,25 @@ pub async fn send(cfg: &TelegramConfig, msg: &AlertMessage) -> anyhow::Result<()
 }
 
 fn format_markdown(msg: &AlertMessage) -> String {
-    let state_label = if msg.state == "resolved" {
-        "✅ *RESOLVED*".to_string()
+    let icon = if msg.state == "resolved" {
+        "✅"
     } else {
-        format!(
-            "{} *{}*",
-            severity_prefix(&msg.severity),
-            msg.severity.to_uppercase()
-        )
+        severity_prefix(&msg.severity)
     };
-
-    let metric_label = format_metric_label(&msg.metric);
+    let state_label = format!("{icon} *{}*", msg.state_label());
 
     let mut lines = vec![format!("{} — {}", state_label, escape_md(&msg.rule_name))];
     if let Some(srv) = &msg.server_label {
-        lines.push(format!("Server: {}", escape_md(srv)));
+        lines.push(format!("{}: {}", msg.text("server"), escape_md(srv)));
     }
-    lines.push(format!("Scope: {}", escape_md(&msg.scope_label)));
+    lines.push(format!(
+        "{}: {}",
+        msg.text("scope"),
+        escape_md(&msg.scope_label)
+    ));
 
-    if let (Some(val), Some(thr)) = (msg.value, msg.threshold) {
-        let unit = match msg.metric.as_str() {
-            "cpu" | "ram" | "disk" | "container_cpu" | "container_ram" => "%",
-            "ssl_expiry" => " days",
-            _ => "",
-        };
-        lines.push(format!(
-            "{}: {:.2}{} (threshold: {} {:.2}{})",
-            metric_label, val, unit, msg.comparison, thr, unit
-        ));
-    } else if let Some(val) = msg.value {
-        lines.push(format!("{metric_label}: {val:.2}"));
+    if let Some(value) = msg.value_text() {
+        lines.push(format!("{}: {value}", msg.metric_label()));
     }
 
     if let Some(ctx) = &msg.context {
@@ -67,7 +56,7 @@ fn format_markdown(msg: &AlertMessage) -> String {
         }
     }
 
-    lines.push(format!("Time: {}", msg.time_str));
+    lines.push(format!("{}: {}", msg.text("time"), msg.time_str));
 
     lines.join("\n")
 }
@@ -77,4 +66,24 @@ fn escape_md(s: &str) -> String {
         .replace('*', "\\*")
         .replace('`', "\\`")
         .replace('[', "\\[")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alerts::types::sample;
+
+    #[test]
+    fn message_is_written_in_its_language() {
+        assert_eq!(
+            format_markdown(&sample("pt-BR", "firing")),
+            "⚠️ *AVISO* — CPU alta no servidor\n\
+             Servidor: vm1 (10.0.0.1)\n\
+             Escopo: global\n\
+             CPU: 91.20% (limite: > 85.00%)\n\
+             contexto\n\
+             Horário: 2026-12-22 10:00"
+        );
+        assert!(format_markdown(&sample("pt-BR", "resolved")).starts_with("✅ *RESOLVIDO*"));
+    }
 }

@@ -721,7 +721,8 @@ pub async fn updates_status(Path(action): Path<String>) -> AppResult<impl IntoRe
 }
 
 fn parse_action(name: &str) -> AppResult<Action> {
-    Action::parse(name).ok_or_else(|| AppError::NotFound("update action".into()))
+    Action::parse(name)
+        .ok_or_else(|| AppError::NotFound(crate::i18n::te("api_messages.update_action")))
 }
 
 /// True when the root self-updater is installed and armed.
@@ -745,11 +746,14 @@ fn tail_lines(text: &str, n: usize) -> String {
 
 /// GET /api/v1/system/update-status — progress of the root self-updater.
 pub async fn update_status() -> AppResult<impl IntoResponse> {
-    let status: serde_json::Value = tokio::fs::read_to_string(UPDATER_STATUS)
+    let mut status: serde_json::Value = tokio::fs::read_to_string(UPDATER_STATUS)
         .await
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or(serde_json::Value::Null);
+    if let Some(message) = status["message"].as_str() {
+        status["message"] = actions::localize(message).into();
+    }
     let log_tail = tokio::fs::read_to_string(UPDATER_LOG)
         .await
         .map(|s| tail_lines(&s, 40))
@@ -835,7 +839,7 @@ pub async fn update_check() -> AppResult<impl IntoResponse> {
         return Ok(Json(serde_json::json!({
             "available": false,
             "current_version": current_version,
-            "error": format!("GitHub API returned {}", resp.status()),
+            "error": crate::i18n::te_args("api_messages.github_status", &[("status", &resp.status().to_string())]),
             "helper": helper,
             "updater": updater,
         })));
@@ -863,7 +867,7 @@ pub async fn update_check() -> AppResult<impl IntoResponse> {
             return Ok(Json(serde_json::json!({
                 "available": false,
                 "current_version": current_version,
-                "error": "Binary asset not found in release",
+                "error": crate::i18n::te("api_messages.no_release_binary"),
                 "helper": helper,
             })));
         }
@@ -907,7 +911,7 @@ pub async fn update_now(State(state): State<SharedState>) -> AppResult<impl Into
         return Ok(Json(serde_json::json!({
             "ok": true,
             "mode": "updater",
-            "message": "Update started",
+            "message": crate::i18n::te("api_messages.update_started"),
         })));
     }
     // Fetch release info first
@@ -982,7 +986,7 @@ pub async fn update_now(State(state): State<SharedState>) -> AppResult<impl Into
             );
             Ok(Json(serde_json::json!({
                 "ok": true,
-                "message": "Update installed, restarting...",
+                "message": crate::i18n::te("api_messages.update_restarting"),
                 "size": bytes.len(),
             })))
         }
@@ -1012,8 +1016,9 @@ pub async fn update_now(State(state): State<SharedState>) -> AppResult<impl Into
                     // issue #9 left them — a failure with no visible cause. This
                     // is a server-state problem the operator can fix, and the
                     // remedy has to reach the panel, not just the journal.
-                    Err(AppError::Conflict(format!(
-                        "Update aborted — the privileged helper is unreachable. {hint}"
+                    Err(AppError::Conflict(crate::i18n::te_args(
+                        "api_messages.update_aborted_helper",
+                        &[("hint", &hint)],
                     )))
                 }
                 // Genuinely no helper on this node. Fall back to a direct swap —
@@ -1045,7 +1050,10 @@ async fn apply_update_direct(staged: &str, bytes: &[u8]) -> AppResult<Json<serde
         if e.raw_os_error() == Some(30) {
             let hint = crate::network::mesh_call::helper_not_running_hint();
             tracing::error!("self-update aborted: {hint}");
-            return AppError::Conflict(format!("Update aborted. {hint}"));
+            return AppError::Conflict(crate::i18n::te_args(
+                "api_messages.update_aborted",
+                &[("hint", &hint)],
+            ));
         }
         AppError::Internal(anyhow::anyhow!(
             "Write {}: {e}. Update manually: curl -fsSL https://pier.team/install | sudo bash",
@@ -1093,7 +1101,7 @@ async fn apply_update_direct(staged: &str, bytes: &[u8]) -> AppResult<Json<serde
     });
     Ok(Json(serde_json::json!({
         "ok": true,
-        "message": "Update installed (direct), restarting...",
+        "message": crate::i18n::te("api_messages.update_restarting_direct"),
         "size": bytes.len(),
     })))
 }

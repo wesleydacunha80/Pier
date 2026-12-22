@@ -204,7 +204,7 @@ pub async fn manual_deploy(
 
     Ok(Json(serde_json::json!({
         "ok": true,
-        "message": "Deploy pipeline started",
+        "message": crate::i18n::te("api_messages.deploy_started"),
     })))
 }
 
@@ -222,7 +222,7 @@ pub async fn rollback(
         Ok(deploy_id) => Ok(Json(serde_json::json!({
             "ok": true,
             "deployment_id": deploy_id,
-            "message": "Rollback completed",
+            "message": crate::i18n::te("api_messages.rollback_done"),
         }))),
         Err(e) => Err(AppError::Internal(anyhow::anyhow!("{e}"))),
     }

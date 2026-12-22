@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::alerts::types::{format_metric_label, AlertMessage};
+use crate::alerts::types::AlertMessage;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -43,44 +43,33 @@ fn build_payload(msg: &AlertMessage) -> serde_json::Value {
     };
 
     let title = if msg.state == "resolved" {
-        format!(":white_check_mark: Resolved — {}", msg.rule_name)
+        format!(
+            ":white_check_mark: {} — {}",
+            msg.text("resolved"),
+            msg.rule_name
+        )
     } else {
         let prefix = match msg.severity.as_str() {
             "critical" => ":rotating_light:",
             "warning" => ":warning:",
             _ => ":information_source:",
         };
-        format!(
-            "{prefix} {} — {}",
-            msg.severity.to_uppercase(),
-            msg.rule_name
-        )
+        format!("{prefix} {} — {}", msg.state_label(), msg.rule_name)
     };
 
     let mut fields: Vec<serde_json::Value> = Vec::new();
     if let Some(srv) = &msg.server_label {
-        fields.push(serde_json::json!({ "title": "Server", "value": srv, "short": true }));
+        fields
+            .push(serde_json::json!({ "title": msg.text("server"), "value": srv, "short": true }));
     }
     fields.push(serde_json::json!({
-        "title": "Scope", "value": msg.scope_label, "short": true,
+        "title": msg.text("scope"), "value": msg.scope_label, "short": true,
     }));
 
-    let unit = match msg.metric.as_str() {
-        "cpu" | "ram" | "disk" | "container_cpu" | "container_ram" => "%",
-        "ssl_expiry" => " days",
-        _ => "",
-    };
-    let label = format_metric_label(&msg.metric);
-    if let (Some(val), Some(thr)) = (msg.value, msg.threshold) {
+    if let Some(value) = msg.value_text() {
         fields.push(serde_json::json!({
-            "title": label,
-            "value": format!("{val:.2}{unit} (threshold: {} {thr:.2}{unit})", msg.comparison),
-            "short": false,
-        }));
-    } else if let Some(val) = msg.value {
-        fields.push(serde_json::json!({
-            "title": label,
-            "value": format!("{val:.2}{unit}"),
+            "title": msg.metric_label(),
+            "value": value.replace('<', "&lt;").replace('>', "&gt;"),
             "short": false,
         }));
     }

@@ -4,8 +4,10 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::alerts::text;
 use crate::alerts::types::{AlertMessage, AlertRule};
 use crate::error::{AppError, AppResult};
+use crate::i18n::{current_locale, tr};
 use crate::state::SharedState;
 
 #[derive(Deserialize)]
@@ -356,7 +358,9 @@ pub async fn test(
 
     let (name, severity, metric, scope, scope_id, channel, config_enc, threshold, comparison) =
         rule;
-    let scope_label = crate::alerts::metrics::scope_label(&state, &scope, scope_id.as_deref());
+    let locale = text::alert_locale(&state);
+    let scope_label =
+        crate::alerts::metrics::scope_label(&state, &locale, &scope, scope_id.as_deref());
 
     let key = crate::crypto::get_secret_key();
     let config_json = crate::crypto::decrypt(&config_enc, &key)
@@ -365,7 +369,11 @@ pub async fn test(
     let server_label =
         crate::alerts::metrics::resolve_server_label(&state, &scope, scope_id.as_deref());
     let msg = AlertMessage {
-        rule_name: format!("[TEST] {name}"),
+        rule_name: tr(
+            &locale,
+            "alert_messages.test_rule_name",
+            &[("name", &text::rule_name(&locale, &id, &name))],
+        ),
         severity,
         state: "firing".to_string(),
         metric,
@@ -374,8 +382,9 @@ pub async fn test(
         value: threshold,
         threshold,
         comparison,
-        context: Some("This is a test notification from Pier.".to_string()),
+        context: Some(tr(&locale, "alert_messages.test_body", &[])),
         time_str: crate::timezone::format_now(&state),
+        locale,
     };
 
     crate::alerts::channels::send(&channel, &config_json, &msg)
@@ -627,19 +636,7 @@ pub async fn channel_test(State(state): State<SharedState>) -> AppResult<impl In
     let plain = crate::crypto::decrypt(&config_enc, &key)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("decrypt: {e}")))?;
 
-    let msg = AlertMessage {
-        rule_name: "[TEST] Pier notifications".to_string(),
-        severity: "info".to_string(),
-        state: "firing".to_string(),
-        metric: "deploy_status".to_string(),
-        scope_label: "global".to_string(),
-        server_label: crate::alerts::metrics::resolve_server_label(&state, "global", None),
-        value: None,
-        threshold: None,
-        comparison: "eq".to_string(),
-        context: Some("If you see this, Telegram notifications work.".to_string()),
-        time_str: crate::timezone::format_now(&state),
-    };
+    let msg = test_message(&state, "Telegram");
 
     crate::alerts::channels::send("telegram", &plain, &msg)
         .await
@@ -653,8 +650,41 @@ pub async fn channel_test(State(state): State<SharedState>) -> AppResult<impl In
     Ok(Json(json!({"ok": true})))
 }
 
+/// GET /api/v1/notifications/locale — language alerts are sent in.
+pub async fn locale_get(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
+    Ok(Json(json!({"locale": text::alert_locale(&state)})))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateLocaleRequest {
+    pub locale: String,
+}
+
+/// PUT /api/v1/notifications/locale
+pub async fn locale_put(
+    State(state): State<SharedState>,
+    Json(body): Json<UpdateLocaleRequest>,
+) -> AppResult<impl IntoResponse> {
+    if !text::is_supported(&body.locale) {
+        return Err(AppError::BadRequest(crate::i18n::te_args(
+            "api_messages.invalid_locale",
+            &[("value", &body.locale)],
+        )));
+    }
+    let db = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("DB lock: {e}")))?;
+    db.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+        rusqlite::params![text::LOCALE_SETTING, body.locale],
+    )?;
+    Ok(Json(json!({"ok": true, "locale": body.locale})))
+}
+
 /// GET /api/v1/notifications/alerts — list preset rules with fields needed for the UI.
 pub async fn preset_list(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
+    let locale = current_locale();
     let db = state
         .db
         .lock()
@@ -666,9 +696,11 @@ pub async fn preset_list(State(state): State<SharedState>) -> AppResult<impl Int
          FROM alert_rules WHERE id LIKE 'preset-%' ORDER BY severity DESC, name ASC",
     )?;
     let rows = stmt.query_map([], |row| {
+        let id: String = row.get(0)?;
+        let name: String = row.get(1)?;
         Ok(json!({
-            "id": row.get::<_, String>(0)?,
-            "name": row.get::<_, String>(1)?,
+            "name": text::rule_name(&locale, &id, &name),
+            "id": id,
             "enabled": row.get::<_, i64>(2)? == 1,
             "metric": row.get::<_, String>(3)?,
             "threshold": row.get::<_, Option<f64>>(4)?,
@@ -869,19 +901,7 @@ pub async fn channel_email_test(State(state): State<SharedState>) -> AppResult<i
             "errors.alerts.email_addresses_required",
         )));
     }
-    let msg = AlertMessage {
-        rule_name: "[TEST] Pier notifications".to_string(),
-        severity: "info".to_string(),
-        state: "firing".to_string(),
-        metric: "deploy_status".to_string(),
-        scope_label: "global".to_string(),
-        server_label: crate::alerts::metrics::resolve_server_label(&state, "global", None),
-        value: None,
-        threshold: None,
-        comparison: "eq".to_string(),
-        context: Some("If you see this, email notifications work.".to_string()),
-        time_str: crate::timezone::format_now(&state),
-    };
+    let msg = test_message(&state, "Email");
     crate::alerts::channels::email::send(&cfg, &msg)
         .await
         .map_err(|e| {
@@ -1077,20 +1097,33 @@ fn save_channel<T: serde::Serialize>(
 }
 
 fn test_message(state: &SharedState, channel_label: &str) -> AlertMessage {
+    let locale = text::alert_locale(state);
+    let title = tr(
+        &locale,
+        "alert_messages.test_title",
+        &[("channel", channel_label)],
+    );
     AlertMessage {
-        rule_name: format!("[TEST] Pier notifications ({channel_label})"),
+        rule_name: tr(
+            &locale,
+            "alert_messages.test_rule_name",
+            &[("name", &title)],
+        ),
         severity: "info".to_string(),
         state: "firing".to_string(),
         metric: "deploy_status".to_string(),
-        scope_label: "global".to_string(),
+        scope_label: tr(&locale, "alert_messages.scope_global", &[]),
         server_label: crate::alerts::metrics::resolve_server_label(state, "global", None),
         value: None,
         threshold: None,
         comparison: "eq".to_string(),
-        context: Some(format!(
-            "If you see this, {channel_label} notifications work."
+        context: Some(tr(
+            &locale,
+            "alert_messages.test_channel_body",
+            &[("channel", channel_label)],
         )),
         time_str: crate::timezone::format_now(state),
+        locale,
     }
 }
 

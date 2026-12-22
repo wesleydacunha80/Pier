@@ -164,6 +164,26 @@ pub async fn status(action: Action) -> Value {
     view(&raw, age, active)
 }
 
+/// A message written by the update scripts, in the language of the request.
+///
+/// The scripts write English; the catalog key is the message in lower case with
+/// everything but letters and digits as `_`. A message without a translation
+/// is shown as it is.
+pub fn localize(message: &str) -> String {
+    let key = message
+        .to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("_");
+    crate::_rust_i18n_try_translate(
+        &crate::i18n::current_locale(),
+        format!("updater_messages.{key}"),
+    )
+    .map(|text| text.to_string())
+    .unwrap_or_else(|| message.to_string())
+}
+
 /// What the panel shows for the status `raw` last written `age_secs` ago.
 fn view(raw: &Value, age_secs: u64, unit_active: bool) -> Value {
     let written = text(raw, "state");
@@ -174,7 +194,10 @@ fn view(raw: &Value, age_secs: u64, unit_active: bool) -> Value {
     let message = if cut_off || raw["interrupted"] == true {
         crate::i18n::te("errors.system.update_interrupted").into()
     } else {
-        raw["message"].clone()
+        match raw["message"].as_str() {
+            Some(message) => localize(message).into(),
+            None => raw["message"].clone(),
+        }
     };
     serde_json::json!({
         "state": state,
@@ -308,5 +331,33 @@ mod tests {
     fn unchanged_run_is_reported() {
         let raw = serde_json::json!({"state": "success", "changed": false});
         assert_eq!(view(&raw, 0, false)["changed"], false);
+    }
+
+    /// Every message of the update scripts has a translation; one changed there
+    /// but not in the catalogs would show up in English.
+    #[tokio::test]
+    async fn script_messages_are_translated() {
+        let scripts = [
+            include_str!("../../../../scripts/pier-maintenance.sh"),
+            include_str!("../../../../scripts/pier-update.sh"),
+        ];
+        let mut seen = 0;
+        for line in scripts.iter().flat_map(|script| script.lines()) {
+            let Some(message) = ["running", "failed", "success"].iter().find_map(|state| {
+                ["write_status", "finish"].iter().find_map(|call| {
+                    let (_, rest) = line.split_once(&format!("{call} {state} \""))?;
+                    rest.split('"').next()
+                })
+            }) else {
+                continue;
+            };
+            seen += 1;
+            assert_eq!(localize(message), message);
+            let translated = crate::i18n::CURRENT_LOCALE
+                .scope("pt-BR".to_string(), async { localize(message) })
+                .await;
+            assert_ne!(translated, message, "no translation for {message:?}");
+        }
+        assert!(seen > 25, "only {seen} messages found");
     }
 }

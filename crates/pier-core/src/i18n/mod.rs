@@ -111,8 +111,13 @@ pub fn te(key: &str) -> String {
 /// messages that interpolate runtime values:
 /// `te_args("errors.project_not_found", &[("id", &id)])`.
 pub fn te_args(key: &str, args: &[(&str, &str)]) -> String {
-    let locale = current_locale();
-    let mut rendered = rust_i18n::t!(key, locale = &locale).to_string();
+    tr(&current_locale(), key, args)
+}
+
+/// Like [`te_args`] for a given language, for text that is not read by whoever
+/// made the request: alerts and other messages Pier sends on its own.
+pub fn tr(locale: &str, key: &str, args: &[(&str, &str)]) -> String {
+    let mut rendered = rust_i18n::t!(key, locale = locale).to_string();
     for (name, value) in args {
         rendered = rendered.replace(&format!("%{{{name}}}"), value);
     }

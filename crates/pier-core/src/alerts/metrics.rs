@@ -285,9 +285,17 @@ pub fn resolve_server_label(
 }
 
 /// Build a human-readable scope label for alert messages.
-pub fn scope_label(state: &SharedState, scope: &str, scope_id: Option<&str>) -> String {
+pub fn scope_label(
+    state: &SharedState,
+    locale: &str,
+    scope: &str,
+    scope_id: Option<&str>,
+) -> String {
+    let unnamed = |key: &str, id: &str| {
+        crate::i18n::tr(locale, &format!("alert_messages.{key}"), &[("id", id)])
+    };
     match (scope, scope_id) {
-        ("global", _) => "global".to_string(),
+        ("global", _) => unnamed("scope_global", ""),
         ("server", Some(id)) => state
             .db
             .lock()
@@ -300,7 +308,7 @@ pub fn scope_label(state: &SharedState, scope: &str, scope_id: Option<&str>) -> 
                 )
                 .ok()
             })
-            .unwrap_or_else(|| format!("server {id}")),
+            .unwrap_or_else(|| unnamed("scope_server", id)),
         ("service", Some(id)) => state
             .db
             .lock()
@@ -311,7 +319,7 @@ pub fn scope_label(state: &SharedState, scope: &str, scope_id: Option<&str>) -> 
                 })
                 .ok()
             })
-            .unwrap_or_else(|| format!("service {id}")),
+            .unwrap_or_else(|| unnamed("scope_service", id)),
         ("domain", Some(id)) => state
             .db
             .lock()
@@ -322,7 +330,7 @@ pub fn scope_label(state: &SharedState, scope: &str, scope_id: Option<&str>) -> 
                 })
                 .ok()
             })
-            .unwrap_or_else(|| format!("domain {id}")),
+            .unwrap_or_else(|| unnamed("scope_domain", id)),
         (s, _) => s.to_string(),
     }
 }

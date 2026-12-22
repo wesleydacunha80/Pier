@@ -2,6 +2,7 @@ pub mod channels;
 pub mod evaluator;
 pub mod hooks;
 pub mod metrics;
+pub mod text;
 pub mod types;
 
 use chrono::Utc;
@@ -285,18 +286,20 @@ fn build_message(
     value: Option<f64>,
     context: Option<String>,
 ) -> AlertMessage {
+    let locale = text::alert_locale(state);
     AlertMessage {
-        rule_name: rule.name.clone(),
+        rule_name: text::rule_name(&locale, &rule.id, &rule.name),
         severity: rule.severity.clone(),
         state: state_label.to_string(),
         metric: rule.metric.clone(),
-        scope_label: metrics::scope_label(state, &rule.scope, rule.scope_id.as_deref()),
+        scope_label: metrics::scope_label(state, &locale, &rule.scope, rule.scope_id.as_deref()),
         server_label: metrics::resolve_server_label(state, &rule.scope, rule.scope_id.as_deref()),
         value,
         threshold: rule.threshold,
         comparison: rule.comparison.clone(),
         context,
         time_str: crate::timezone::format_now(state),
+        locale,
     }
 }
 
@@ -324,7 +327,7 @@ async fn send_and_record(
     let delivery = channels::send(&rule.channel, &config_json, msg).await;
 
     let event_id = uuid::Uuid::new_v4().to_string();
-    let short_msg = format!("{} {} — {}", msg.severity, state_label, msg.scope_label);
+    let short_msg = format!("{} — {}", msg.state_label(), msg.scope_label);
 
     {
         let db = state
