@@ -9,7 +9,14 @@
     .dash-cell { padding: .875rem 1.25rem; min-width: 0; }
     .dash-label { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .25rem; }
     .dash-big { font-size: 3.25rem; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: .5rem; }
-    .dash-plot { position: relative; height: 7rem; border-bottom-width: 1px; }
+    .dash-chart { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); }
+    .dash-y { display: flex; flex-direction: column; justify-content: space-between; margin: -5px 0; padding-right: .375rem; text-align: right; font-size: 10px; line-height: 10px; font-variant-numeric: tabular-nums; }
+    .dash-plot { position: relative; height: 8rem; border-bottom-width: 1px; border-left-width: 1px; cursor: crosshair; }
+    .dash-dot { position: absolute; width: 10px; height: 10px; border-radius: 9999px; border-width: 2px; transform: translate(-50%, -50%); pointer-events: none; }
+    .dash-x { position: relative; height: 1.125rem; margin-left: 2.25rem; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .dash-x span { position: absolute; top: .25rem; transform: translateX(-50%); white-space: nowrap; }
+    .dash-x span:first-child { transform: none; }
+    .dash-x span:last-child { left: auto !important; right: 0; transform: none; }
     .dash-plot svg { display: block; width: 100%; height: 100%; }
     .dash-cursor { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
     .dash-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
@@ -92,19 +99,29 @@
                     <span class="dash-label text-gray-500 dark:text-gray-400" x-text="chart.title + ' · 24h'"></span>
                     <span class="text-sm tabular-nums text-gray-900 dark:text-white" x-text="pointLabel(chart.key, at)"></span>
                 </div>
-                <div class="dash-plot border-gray-200 dark:border-gray-800"
-                     @mousemove="at = indexAt($event, chart.key)" @mouseleave="at = null">
-                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" :style="'color:' + chart.color">
-                        <path d="M0 25H100M0 50H100M0 75H100" stroke="currentColor" stroke-opacity=".15" fill="none" vector-effect="non-scaling-stroke"/>
-                        <path :d="areaPath(chart.key)" fill="currentColor" fill-opacity=".12"/>
-                        <path :d="linePath(chart.key)" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
-                    </svg>
-                    <div x-show="at !== null" class="dash-cursor bg-gray-400" :style="{ left: position(chart.key, at) + '%' }"></div>
-                    <p x-show="series(chart.key).length < 2" class="dash-empty text-xs text-gray-500">{{ t('dashboard.collecting') }}</p>
+                <div class="dash-chart">
+                    <!-- Scale: fitted to the data, so a quiet host is not a flat line at the bottom. -->
+                    <div class="dash-y text-gray-500" aria-hidden="true">
+                        <template x-for="v in yTicks(chart.key)" :key="v"><span x-text="v + '%'"></span></template>
+                    </div>
+                    <div class="dash-plot border-gray-200 dark:border-gray-800"
+                         @mousemove="at = indexAt($event, chart.key)" @mouseleave="at = null">
+                        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" :style="'color:' + chart.color">
+                            <path d="M0 0H100M0 50H100M25 0V100M50 0V100M75 0V100" class="text-gray-400" stroke="currentColor" stroke-opacity=".22" fill="none" vector-effect="non-scaling-stroke"/>
+                            <path :d="areaPath(chart.key)" fill="currentColor" fill-opacity=".14"/>
+                            <path :d="linePath(chart.key)" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                            <!-- Average over the period. -->
+                            <path :d="avgPath(chart.key)" fill="none" stroke="currentColor" stroke-opacity=".7" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
+                        </svg>
+                        <div x-show="at !== null" class="dash-cursor bg-gray-400" :style="{ left: position(chart.key, at) + '%' }"></div>
+                        <div x-show="at !== null" class="dash-dot border-white dark:border-gray-900"
+                             :style="{ left: position(chart.key, at) + '%', top: pointY(chart.key, at) + '%', background: chart.color }"></div>
+                        <p x-show="series(chart.key).length < 2" class="dash-empty text-xs text-gray-500">{{ t('dashboard.collecting') }}</p>
+                    </div>
                 </div>
-                <div class="flex items-center justify-between text-[10px] text-gray-500 mt-1">
-                    <span x-text="series(chart.key).length > 1 ? ago(age(chart.key, 0)) : ''"></span>
-                    <span>{{ t('dashboard.now') }}</span>
+                <!-- Clock times under the vertical grid lines. -->
+                <div class="dash-x text-gray-500" aria-hidden="true">
+                    <template x-for="(label, i) in xTicks(chart.key)" :key="i"><span :style="{ left: i * 25 + '%' }" x-text="label"></span></template>
                 </div>
                 <div class="flex items-center justify-between text-xs text-gray-500 mt-3 tabular-nums">
                     <span x-text="'{{ t('dashboard.min') }} ' + stat(chart.key, 'min')"></span>
@@ -383,12 +400,53 @@ function dashboardData() {
         position(k, i) {
             return i / Math.max(this.series(k).length - 1, 1) * 100;
         },
+        // The part of 0..100 the chart shows: the data with some air around
+        // it, on multiples of 5 and never narrower than 10 points.
+        range(values) {
+            if (values.length < 2) return [0, 100];
+            let lo = Math.min(...values), hi = Math.max(...values);
+            const air = Math.max((hi - lo) * 0.15, 2);
+            lo = Math.max(0, Math.floor((lo - air) / 5) * 5);
+            hi = Math.min(100, Math.ceil((hi + air) / 5) * 5);
+            if (hi - lo < 10) hi = Math.min(100, lo + 10);
+            if (hi - lo < 10) lo = hi - 10;
+            return [lo, hi];
+        },
+        // Height of a value in the plot, in percent from the top.
+        yOf(v, [lo, hi]) {
+            return 100 - (v - lo) / (hi - lo) * 100;
+        },
+        yTicks(k) {
+            const [lo, hi] = this.range(this.series(k));
+            return [hi, (lo + hi) / 2, lo];
+        },
+        // Five clock times, oldest first, for the points under the grid lines.
+        xTicks(k) {
+            const n = this.series(k).length;
+            if (n < 2) return [];
+            return [0, 1, 2, 3].map(q => this.clock(this.age(k, Math.round(q / 4 * (n - 1)))))
+                .concat({{ t('dashboard.now') | tojson }});
+        },
+        clock(secs) {
+            return new Date(Date.now() - secs * 1000)
+                .toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' });
+        },
+        pointY(k, i) {
+            const values = this.series(k);
+            return i === null || i >= values.length ? 0 : this.yOf(values[i], this.range(values));
+        },
         linePath(k) {
             const values = this.series(k);
             if (values.length < 2) return '';
             // Not position(), which rebuilds the whole series for every point.
-            const last = values.length - 1;
-            return values.map((v, i) => (i ? 'L' : 'M') + (i / last * 100).toFixed(2) + ' ' + (100 - v).toFixed(2)).join('');
+            const last = values.length - 1, range = this.range(values);
+            return values.map((v, i) => (i ? 'L' : 'M') + (i / last * 100).toFixed(2) + ' ' + this.yOf(v, range).toFixed(2)).join('');
+        },
+        avgPath(k) {
+            const values = this.series(k);
+            if (values.length < 2) return '';
+            const avg = values.reduce((a, b) => a + b, 0) / values.length;
+            return 'M0 ' + this.yOf(avg, this.range(values)).toFixed(2) + 'H100';
         },
         areaPath(k) {
             const line = this.linePath(k);
@@ -408,7 +466,7 @@ function dashboardData() {
             const values = this.series(k);
             if (!values.length) return '--';
             if (i === null || i >= values.length) return values[values.length - 1].toFixed(1) + '%';
-            return values[i].toFixed(1) + '% · ' + ago(this.age(k, i));
+            return values[i].toFixed(1) + '% · ' + this.clock(this.age(k, i)) + ' (' + ago(this.age(k, i)) + ')';
         },
         stat(k, kind) {
             const values = this.series(k);

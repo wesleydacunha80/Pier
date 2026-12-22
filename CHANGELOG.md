@@ -49,6 +49,9 @@ Update a running panel from **Settings → Updates**.
 - The panel has a current-page marker in the sidebar, one keyboard focus ring,
   and a little depth on cards and primary buttons. All of it lives in the cached
   stylesheet, and each page is about 7 KB smaller before compression.
+- The dashboard's 24-hour charts have a scale fitted to the data, values on the
+  vertical axis, clock times under the grid, a dashed line at the average and a
+  point on the curve under the pointer. Still plain SVG, no chart library.
 - Styles and scripts carry the version in their address, so an update is seen
   without clearing the browser cache.
 
