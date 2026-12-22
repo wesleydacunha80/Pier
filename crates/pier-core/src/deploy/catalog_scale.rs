@@ -183,7 +183,10 @@ mod tests {
             .unwrap();
         let env = HashMap::from([("image".to_string(), "nginx:latest".to_string())]);
         let slots: Vec<ReplicaSlot> = (1..=2)
-            .map(|n| (n, vec![(format!("replica_{n}"), 10000 + n as u16, 80, None)]))
+            .map(|n| {
+                let port = (format!("replica_{n}"), 10000 + n as u16, 80, None);
+                (n, vec![port])
+            })
             .collect();
         let build = |slots: &[ReplicaSlot]| {
             crate::catalog::build_compose_yaml_scaled(&item, "svc", "web", &env, slots, None, false)

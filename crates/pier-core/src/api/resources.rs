@@ -3793,8 +3793,8 @@ pub async fn redeploy(
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
 
     // Services scaled before their replicas were stored with them.
-    let yaml = crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml)
-        .unwrap_or(yaml);
+    let yaml =
+        crate::deploy::catalog_scale::restore_replicas(&state, &id, &name, &yaml).unwrap_or(yaml);
 
     // Ensure Pier identity labels are present before deploy. Idempotent, so
     // it's a no-op for already-labeled catalog stacks and heals raw

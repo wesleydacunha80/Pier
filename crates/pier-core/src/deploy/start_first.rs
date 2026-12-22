@@ -242,9 +242,13 @@ pub(crate) async fn redeploy(
     let lock = rollout_lock(service_id);
     let _rollout = lock.lock().await;
     let yaml = crate::docker::prepare_service_stack(state, service_id, stack_name, yaml).await;
-    let plan = plan(state, service_id, stack_name, &yaml).await?;
-
     let stack_dir = stack_dir(state, stack_name);
+    let Some(plan) = plan(state, service_id, stack_name, &yaml).await else {
+        if wants_latest_image(state, service_id) {
+            pull_ahead(state, service_id, &stack_dir, &yaml, auth).await;
+        }
+        return None;
+    };
     let mut log = String::new();
     let result = roll_out(
         state, service_id, stack_name, &stack_dir, &yaml, &plan, auth, &mut log,
@@ -255,6 +259,45 @@ pub(crate) async fn redeploy(
         Ok(()) => Ok(log),
         Err(e) => Err(anyhow::anyhow!("{log}{e}")),
     })
+}
+
+/// Whether an ordinary redeploy of the service should still get the newest
+/// image of its tag: a Docker Image service that opted in, but is down now or
+/// has a volume.
+fn wants_latest_image(state: &AppState, service_id: &str) -> bool {
+    state.db.lock().is_ok_and(|db| {
+        is_enabled(&db, service_id)
+            && !crate::api::resources::service_on_remote_server(&db, service_id)
+            && db
+                .query_row(
+                    "SELECT catalog_id FROM services WHERE id = ?1",
+                    [service_id],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .is_ok_and(|id| id.as_deref() == Some("docker-image"))
+    })
+}
+
+/// Pull before an ordinary redeploy, which itself only pulls an image the host
+/// does not have. When it fails, that redeploy goes on with the image at hand.
+async fn pull_ahead(
+    state: &AppState,
+    service_id: &str,
+    stack_dir: &Path,
+    yaml: &str,
+    auth: &ComposeAuth,
+) {
+    let next_file = stack_dir.join(NEXT_FILE);
+    let pulled = match tokio::fs::write(&next_file, yaml).await {
+        Ok(()) => {
+            crate::docker::compose::pull_images(&state.config, stack_dir, &next_file, auth).await
+        }
+        Err(e) => Err(e.into()),
+    };
+    if let Err(e) = pulled {
+        tracing::warn!("Redeploy of {service_id}: pulling the newest image: {e}");
+    }
+    let _ = tokio::fs::remove_file(&next_file).await;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -481,7 +524,10 @@ networks:
         assert!(temporary_compose(&with_volume, "pier-web").is_none());
         // Another container name: Traefik and Pier would look for the wrong one.
         assert!(temporary_compose(PLAIN, "pier-api").is_none());
-        let two = PLAIN.replace("networks:\n  pier-net:", "  db:\n    image: x\nnetworks:\n  n:");
+        let two = PLAIN.replace(
+            "networks:\n  pier-net:",
+            "  db:\n    image: x\nnetworks:\n  n:",
+        );
         assert!(temporary_compose(&two, "pier-web").is_none());
     }
 
