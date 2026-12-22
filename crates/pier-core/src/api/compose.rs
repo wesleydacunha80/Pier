@@ -328,6 +328,10 @@ pub async fn remove(
         })?
     };
 
+    // Auto-healing must not bring back what is being removed.
+    let _guard = crate::healing::guard::lock(&id).await;
+    crate::api::resources::remove_service_containers(&state, &id).await?;
+
     // Drop the stack's Traefik router with it — left behind, Traefik keeps
     // routing the host and renewing its certificate forever.
     let _ = crate::proxy::config::remove_domain_config(&state.config.data_dir, &id);
@@ -341,6 +345,7 @@ pub async fn remove(
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
     db.execute("DELETE FROM services WHERE id = ?1", [&id])?;
+    crate::healing::forget_service(&db, &id);
 
     Ok(Json(serde_json::json!({"ok": true, "action": "removed"})))
 }

@@ -2,12 +2,29 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use super::options::{DnsChallenge, ProxyOptions, DEFAULT_HTTPS_PORT};
+
 /// Generate Traefik static configuration (traefik.yml).
-pub fn generate_static_config(acme_email: &str, dashboard: bool) -> String {
-    let dashboard_section = if dashboard {
+///
+/// Must not change for the default options: any other text recreates the
+/// running container on the next start of Pier.
+pub fn generate_static_config(options: &ProxyOptions) -> String {
+    let acme_email = &options.acme_email;
+    let dashboard_section = if options.dashboard {
         "api:\n  dashboard: true\n  insecure: true"
     } else {
         "api:\n  dashboard: false"
+    };
+    // By entry point name the redirect goes to the port inside the container,
+    // which browsers only reach when it is also the one of the server.
+    let redirect_to = if options.https_port == DEFAULT_HTTPS_PORT {
+        "websecure".to_string()
+    } else {
+        format!("\":{}\"", options.https_port)
+    };
+    let challenge = match &options.dns {
+        None => "      httpChallenge:\n        entryPoint: web\n".to_string(),
+        Some(dns) => dns_challenge_section(dns),
     };
 
     format!(
@@ -20,7 +37,7 @@ entryPoints:
     http:
       redirections:
         entryPoint:
-          to: websecure
+          to: {redirect_to}
           scheme: https
   websecure:
     address: ":443"
@@ -30,9 +47,7 @@ certificatesResolvers:
     acme:
       email: "{acme_email}"
       storage: /data/traefik/acme.json
-      httpChallenge:
-        entryPoint: web
-
+{challenge}
 providers:
   file:
     directory: /data/traefik/dynamic
@@ -42,6 +57,34 @@ log:
   level: WARN
 "#
     )
+}
+
+/// The `dnsChallenge` block. The values were checked by
+/// `options::validate_dns`; the credentials go into the environment, not here.
+fn dns_challenge_section(dns: &DnsChallenge) -> String {
+    let mut out = format!(
+        "      dnsChallenge:\n        provider: \"{}\"\n",
+        dns.provider
+    );
+    if !dns.resolvers.is_empty() {
+        out.push_str("        resolvers:\n");
+        for resolver in &dns.resolvers {
+            out.push_str(&format!("          - \"{resolver}\"\n"));
+        }
+    }
+    if dns.delay_secs > 0 || dns.skip_checks {
+        out.push_str("        propagation:\n");
+        if dns.delay_secs > 0 {
+            out.push_str(&format!(
+                "          delayBeforeChecks: \"{}s\"\n",
+                dns.delay_secs
+            ));
+        }
+        if dns.skip_checks {
+            out.push_str("          disableChecks: true\n");
+        }
+    }
+    out
 }
 
 /// Generate Traefik dynamic config for a single domain → service mapping.
@@ -123,12 +166,12 @@ http:
 /// the service containers themselves (Coolify-style), so the static config no
 /// longer carries `tcp-NNNN` entryPoints — Traefik handles only HTTP(S) and
 /// hot-reloads HTTP routes via the file provider.
-pub fn write_static_config(data_dir: &Path, acme_email: &str, dashboard: bool) -> Result<()> {
+pub fn write_static_config(data_dir: &Path, options: &ProxyOptions) -> Result<()> {
     let traefik_dir = data_dir.join("traefik");
     std::fs::create_dir_all(&traefik_dir)?;
     std::fs::create_dir_all(traefik_dir.join("dynamic"))?;
 
-    let config = generate_static_config(acme_email, dashboard);
+    let config = generate_static_config(options);
     std::fs::write(traefik_dir.join("traefik.yml"), config)?;
 
     // Ensure acme.json exists with correct permissions (600 required by Traefik)
@@ -1389,5 +1432,82 @@ http:
           - url: "http://pier-web:3000"
 "#;
         assert_eq!(yaml, expected);
+    }
+}
+
+#[cfg(test)]
+mod static_config_tests {
+    use super::*;
+
+    /// A difference here recreates Traefik on every server at the next update.
+    #[test]
+    fn default_options_keep_the_text_of_earlier_versions() {
+        let expected = r#"# Pier-managed Traefik configuration — do not edit manually
+api:
+  dashboard: false
+
+entryPoints:
+  web:
+    address: ":80"
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+  websecure:
+    address: ":443"
+
+certificatesResolvers:
+  letsencrypt:
+    acme:
+      email: "a@example.com"
+      storage: /data/traefik/acme.json
+      httpChallenge:
+        entryPoint: web
+
+providers:
+  file:
+    directory: /data/traefik/dynamic
+    watch: true
+
+log:
+  level: WARN
+"#;
+        let options = ProxyOptions::new("a@example.com", false);
+        assert_eq!(generate_static_config(&options), expected);
+    }
+
+    #[test]
+    fn dns_challenge_replaces_the_http_one() {
+        let mut options = ProxyOptions::new("a@example.com", false);
+        options.dns = Some(DnsChallenge {
+            provider: "cloudflare".into(),
+            env: [("CF_DNS_API_TOKEN".to_string(), "s3cret".to_string())].into(),
+            ..Default::default()
+        });
+        let text = generate_static_config(&options);
+        assert!(text.contains(
+            "acme.json\n      dnsChallenge:\n        provider: \"cloudflare\"\n\nproviders:"
+        ));
+        assert!(!text.contains("httpChallenge"));
+        assert!(!text.contains("s3cret"));
+
+        let dns = options.dns.as_mut().unwrap();
+        dns.resolvers = vec!["1.1.1.1:53".into()];
+        dns.delay_secs = 60;
+        dns.skip_checks = true;
+        assert!(generate_static_config(&options).contains(
+            "        resolvers:\n          - \"1.1.1.1:53\"\n        propagation:\n          delayBeforeChecks: \"60s\"\n          disableChecks: true\n"
+        ));
+    }
+
+    #[test]
+    fn redirect_goes_to_the_port_of_the_server() {
+        let mut options = ProxyOptions::new("a@example.com", false);
+        options.https_port = 8444;
+        let text = generate_static_config(&options);
+        assert!(text.contains("          to: \":8444\"\n"));
+        // Inside the container nothing moves.
+        assert!(text.contains("  websecure:\n    address: \":443\"\n"));
     }
 }

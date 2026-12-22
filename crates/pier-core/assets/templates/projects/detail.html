@@ -100,8 +100,8 @@
                           hover:border-blue-300 dark:hover:border-gray-700/50 transition-colors block group">
                     <button x-show="svc.primary_domain"
                             type="button"
-                            @click.stop.prevent="window.open('https://' + svc.primary_domain, '_blank', 'noopener')"
-                            :title="'{{ t('projects_detail.open') }} https://' + svc.primary_domain"
+                            @click.stop.prevent="window.open(siteUrl(svc.primary_domain), '_blank', 'noopener')"
+                            :title="'{{ t('projects_detail.open') }} ' + siteUrl(svc.primary_domain)"
                             class="absolute top-2 right-2 p-1 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"

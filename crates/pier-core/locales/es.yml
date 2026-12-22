@@ -1539,6 +1539,31 @@ proxy_settings:
   acme_email_note: Correo para las notificaciones de certificados de Let's Encrypt
   wildcard_domain_label: Dominio comodín
   wildcard_domain_note: Dominio comodín opcional para subdominios autogenerados
+  challenge_label: "Validación del certificado"
+  challenge_http: "HTTP (puerto 80)"
+  challenge_dns: "Registro DNS"
+  challenge_http_note: "Let's Encrypt se conecta a este servidor por el puerto 80, que debe ser accesible desde internet."
+  challenge_dns_note: "Traefik demuestra el dominio con un registro DNS, mediante la API del proveedor de DNS. El servidor no necesita ser accesible desde internet."
+  dns_provider_label: "Proveedor de DNS"
+  dns_provider_note: "Código del proveedor. Códigos y variables:"
+  dns_env_label: "Credenciales del proveedor"
+  dns_env_name: "Nombre de la variable"
+  dns_env_value: "Valor"
+  dns_env_add: "Añadir variable"
+  dns_env_remove: "Quitar"
+  dns_env_note: "Se guardan cifradas y no se vuelven a mostrar. Deje vacío un valor guardado para conservarlo. Use un token que solo pueda editar el DNS de estos dominios."
+  dns_resolvers_label: "Servidores DNS para la comprobación"
+  dns_resolvers_note: "Opcional, separados por comas. Útil cuando la red local responde por estos dominios con su propio DNS."
+  dns_delay_label: "Espera antes de comprobar el registro (segundos)"
+  dns_skip_checks_label: "No comprobar el registro, solo esperar"
+  dns_remote_label: "Usarlo también en los servidores remotos"
+  dns_remote_note: "Las credenciales se guardan entonces también en esos servidores. Cada uno cambia la próxima vez que se añada o edite uno de sus dominios."
+  http_port_label: "Puerto HTTP"
+  https_port_label: "Puerto HTTPS"
+  ports_note: "Puertos de este servidor que usa Traefik, 80 y 443 por defecto. Use los mismos números que los visitantes escriben en la dirección. Los servidores remotos mantienen 80 y 443."
+  ports_http_warning: "La validación por HTTP solo funciona si el puerto 80 en internet lleva a este puerto."
+  applying: "Aplicando la configuración, los sitios quedan fuera de línea un momento…"
+  settings_error: "El último cambio se deshizo porque Traefik no arrancó con él:"
   dashboard_label: Panel de Traefik
   dashboard_note: Exponer el panel de Traefik en el puerto 8080
   save_settings: Guardar configuración
@@ -2497,6 +2522,8 @@ errors:
     github_app_requires_https: GitHub App requiere una URL HTTPS
     resource_not_found: No se encontró el recurso %{id}
     service_has_databases: El servicio tiene %{count} base(s) de datos. Elimínalas primero.
+    service_is_deploying: "El servicio se está desplegando. Espera a que termine el despliegue, o cancélalo, y elimina después el servicio."
+    containers_not_removed: "El servicio no se eliminó: no se pudieron quitar todos sus contenedores (%{reason}). Inténtalo de nuevo."
     no_compose_content: No se encontró contenido de compose
     not_a_cluster: El recurso no es un clúster
     catalog_no_cluster_support: Catálogo no encontrado o sin soporte para clúster

@@ -3,6 +3,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde::Deserialize;
 
+use crate::catalog::i18n::{long_description, text};
 use crate::error::{AppError, AppResult};
 use crate::state::SharedState;
 
@@ -30,6 +31,7 @@ pub async fn list(
                 let s = search.to_lowercase();
                 if !item.meta.name.to_lowercase().contains(&s)
                     && !item.meta.description.to_lowercase().contains(&s)
+                    && !text(&item.meta.description).to_lowercase().contains(&s)
                     && !item.meta.tags.iter().any(|t| t.to_lowercase().contains(&s))
                 {
                     return false;
@@ -41,8 +43,8 @@ pub async fn list(
             serde_json::json!({
                 "id": item.meta.id,
                 "name": item.meta.name,
-                "description": item.meta.description,
-                "long_description": item.meta.long_description,
+                "description": text(&item.meta.description),
+                "long_description": long_description(&item.meta),
                 "category": item.meta.category,
                 "icon": item.meta.icon,
                 "tags": item.meta.tags,
@@ -77,7 +79,7 @@ pub async fn get(
                 let mut f = serde_json::json!({
                     "key": key,
                     "type": field.field_type,
-                    "label": field.label,
+                    "label": text(&field.label),
                     "required": field.required,
                     "auto_generate": field.auto_generate,
                 });
@@ -86,7 +88,7 @@ pub async fn get(
                     f["default"] = serde_json::Value::String(d.clone());
                 }
                 if let Some(p) = &field.placeholder {
-                    f["placeholder"] = serde_json::Value::String(p.clone());
+                    f["placeholder"] = serde_json::Value::String(text(p));
                 }
                 if let Some(m) = &field.maps_to {
                     f["maps_to"] = serde_json::Value::String(m.clone());
@@ -108,7 +110,7 @@ pub async fn get(
                     f["engines"] = serde_json::json!(field.engines);
                     f["new_versions"] = serde_json::json!(field.new_versions);
                     if let Some(l) = &field.none_label {
-                        f["none_label"] = serde_json::Value::String(l.clone());
+                        f["none_label"] = serde_json::Value::String(text(l));
                     }
                 }
 
@@ -127,7 +129,7 @@ pub async fn get(
                 "name": name,
                 "internal": p.internal,
                 "protocol": p.protocol,
-                "description": p.description,
+                "description": p.description.as_deref().map(text),
             })
         })
         .collect();
@@ -135,8 +137,8 @@ pub async fn get(
     let mut result = serde_json::json!({
         "id": item.meta.id,
         "name": item.meta.name,
-        "description": item.meta.description,
-        "long_description": item.meta.long_description,
+        "description": text(&item.meta.description),
+        "long_description": long_description(&item.meta),
         "category": item.meta.category,
         "icon": item.meta.icon,
         "tags": item.meta.tags,
@@ -151,7 +153,7 @@ pub async fn get(
             "min_nodes": cluster.min_nodes,
             "max_nodes": cluster.max_nodes,
             "default_nodes": cluster.default_nodes,
-            "description": cluster.description,
+            "description": text(&cluster.description),
             // When set, cluster mode can only run this tag — the form swaps the
             // version picker down to this single option.
             "pinned_version": crate::catalog::cluster::pinned_cluster_version(&item.meta.id),

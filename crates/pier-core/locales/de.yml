@@ -1546,6 +1546,31 @@ proxy_settings:
   acme_email_note: E-Mail für Zertifikatsbenachrichtigungen von Let's Encrypt
   wildcard_domain_label: Wildcard-Domain
   wildcard_domain_note: Optionale Wildcard-Domain für automatisch erzeugte Subdomains
+  challenge_label: "Zertifikatsprüfung"
+  challenge_http: "HTTP (Port 80)"
+  challenge_dns: "DNS-Eintrag"
+  challenge_http_note: "Let's Encrypt verbindet sich über Port 80 mit diesem Server; der Port muss aus dem Internet erreichbar sein."
+  challenge_dns_note: "Traefik weist die Domain mit einem DNS-Eintrag über die API des DNS-Anbieters nach. Der Server muss nicht aus dem Internet erreichbar sein."
+  dns_provider_label: "DNS-Anbieter"
+  dns_provider_note: "Code des Anbieters. Codes und Variablen:"
+  dns_env_label: "Zugangsdaten des Anbieters"
+  dns_env_name: "Name der Variable"
+  dns_env_value: "Wert"
+  dns_env_add: "Variable hinzufügen"
+  dns_env_remove: "Entfernen"
+  dns_env_note: "Werden verschlüsselt gespeichert und nie wieder angezeigt. Einen gespeicherten Wert leer lassen, um ihn zu behalten. Verwenden Sie ein Token, das nur das DNS dieser Domains ändern darf."
+  dns_resolvers_label: "DNS-Server für die Prüfung"
+  dns_resolvers_note: "Optional, durch Kommas getrennt. Nützlich, wenn das lokale Netz diese Domains mit eigenem DNS beantwortet."
+  dns_delay_label: "Wartezeit vor der Prüfung des Eintrags (Sekunden)"
+  dns_skip_checks_label: "Eintrag nicht prüfen, nur warten"
+  dns_remote_label: "Auch auf entfernten Servern verwenden"
+  dns_remote_note: "Die Zugangsdaten werden dann auch auf diesen Servern gespeichert. Jeder wechselt, sobald eine seiner Domains hinzugefügt oder bearbeitet wird."
+  http_port_label: "HTTP-Port"
+  https_port_label: "HTTPS-Port"
+  ports_note: "Ports dieses Servers, die Traefik nutzt, standardmäßig 80 und 443. Verwenden Sie die Nummern, die Besucher in der Adresse eingeben. Entfernte Server behalten 80 und 443."
+  ports_http_warning: "Die Prüfung über HTTP funktioniert nur, wenn Port 80 im Internet zu diesem Port führt."
+  applying: "Einstellungen werden angewendet, die Seiten sind kurz offline…"
+  settings_error: "Die letzte Änderung wurde rückgängig gemacht, weil Traefik damit nicht gestartet ist:"
   dashboard_label: Traefik-Dashboard
   dashboard_note: Traefik-Dashboard auf Port 8080 freigeben
   save_settings: Einstellungen speichern
@@ -2568,6 +2593,8 @@ errors:
     github_app_requires_https: GitHub App erfordert eine HTTPS-URL
     resource_not_found: Ressource %{id} nicht gefunden
     service_has_databases: Der Service hat %{count} Datenbank(en). Lösche sie zuerst.
+    service_is_deploying: "Der Service wird gerade bereitgestellt. Warte, bis die Bereitstellung fertig ist, oder brich sie ab, und lösche ihn dann."
+    containers_not_removed: "Der Service wurde nicht gelöscht: Einige seiner Container konnten nicht entfernt werden (%{reason}). Versuche es erneut."
     no_compose_content: Kein Compose-Inhalt gefunden
     not_a_cluster: Die Ressource ist kein Cluster
     catalog_no_cluster_support: Katalog nicht gefunden oder ohne Cluster-Unterstützung

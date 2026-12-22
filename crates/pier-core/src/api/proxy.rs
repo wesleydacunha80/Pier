@@ -1,9 +1,14 @@
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::Json;
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
+use crate::proxy::options::{self, ProxyOptions};
 use crate::state::SharedState;
 
 #[derive(Deserialize)]
@@ -12,6 +17,19 @@ pub struct ProxySettingsRequest {
     pub dashboard: Option<bool>,
     pub wildcard_domain: Option<String>,
     pub platform_domain: Option<String>,
+    /// `http` (default) or `dns`.
+    pub acme_challenge: Option<String>,
+    pub dns_provider: Option<String>,
+    /// Variable to value. `null` keeps the saved value; the ones not listed are
+    /// removed. Values are write-only, see `dns_env_names` in the status.
+    pub dns_env: Option<BTreeMap<String, Option<String>>>,
+    /// Comma separated.
+    pub dns_resolvers: Option<String>,
+    pub dns_delay: Option<u32>,
+    pub dns_skip_checks: Option<bool>,
+    pub dns_remote: Option<bool>,
+    pub http_port: Option<u16>,
+    pub https_port: Option<u16>,
 }
 
 /// POST /api/v1/proxy/enable
@@ -128,6 +146,16 @@ pub async fn status(State(state): State<SharedState>) -> AppResult<impl IntoResp
         )
         .unwrap_or(0);
 
+    let options = ProxyOptions::load(&db);
+    let dns = options::load_dns(&db);
+    let settings_error = db
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'proxy.settings_error'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap_or_default();
+
     // The platform domain router is "active" when its dynamic config file
     // exists AND embeds the currently configured (normalized) host. This is
     // what Traefik actually loads — useful as a quick UI sanity check.
@@ -147,6 +175,18 @@ pub async fn status(State(state): State<SharedState>) -> AppResult<impl IntoResp
         "server_ip": server_ip,
         "domain_count": domain_count,
         "active_certs": active_certs,
+        "acme_challenge": if options.dns.is_some() { "dns" } else { "http" },
+        "dns_provider": dns.provider,
+        // Names only: every signed-in user can read this.
+        "dns_env_names": dns.env.keys().collect::<Vec<_>>(),
+        "dns_resolvers": dns.resolvers.join(", "),
+        "dns_delay": dns.delay_secs,
+        "dns_skip_checks": dns.skip_checks,
+        "dns_remote": dns.remote,
+        "http_port": options.http_port,
+        "https_port": options.https_port,
+        "applying": APPLYING.load(Ordering::SeqCst),
+        "settings_error": settings_error,
     })))
 }
 
@@ -220,47 +260,68 @@ pub async fn update_settings(
         .as_deref()
         .map(crate::proxy::config::normalize_domain);
 
-    let (acme_email, acme_email_changed) = {
+    // Held until the redeploy is over: a second save in between would take the
+    // half-applied settings for the ones to go back to.
+    let applying = Applying::start()?;
+
+    let previous = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
 
-        // Compare before writing: re-saving the same address must not bounce
-        // Traefik, and neither must saving an unrelated setting.
-        let previous = crate::proxy::read_acme_email(&db);
-        let changed = body
-            .acme_email
-            .as_deref()
-            .map(str::trim)
-            .is_some_and(|new| !new.is_empty() && new != previous);
+        let before = ProxyOptions::load(&db);
+        let snapshot = options::snapshot(&db)?;
+        // Dropped without a commit on any error below, so a refused value
+        // leaves nothing half saved.
+        let tx = db.unchecked_transaction()?;
 
         if let Some(email) = &body.acme_email {
-            db.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('proxy.acme_email', ?1)",
-                [email],
-            )?;
+            options::set(&tx, "proxy.acme_email", email.trim())?;
         }
         if let Some(dashboard) = body.dashboard {
-            db.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('proxy.dashboard', ?1)",
-                [if dashboard { "true" } else { "false" }],
-            )?;
+            options::set(&tx, "proxy.dashboard", options::bool_str(dashboard))?;
         }
         if let Some(wildcard) = &body.wildcard_domain {
-            db.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('proxy.wildcard_domain', ?1)",
-                [wildcard],
-            )?;
+            options::set(&tx, "proxy.wildcard_domain", wildcard)?;
         }
         if let Some(domain) = &platform_domain {
-            db.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('proxy.platform_domain', ?1)",
-                [domain],
-            )?;
+            options::set(&tx, "proxy.platform_domain", domain)?;
         }
+        save_challenge(&tx, &body)?;
+        for (key, port) in [
+            ("proxy.http_port", body.http_port),
+            ("proxy.https_port", body.https_port),
+        ] {
+            if let Some(port) = port {
+                options::set(&tx, key, &port.to_string())?;
+            }
+        }
+        // Checked as a whole, and before `load` turns a 0 into the default.
+        let mut after = ProxyOptions::load(&tx);
+        after.http_port = body.http_port.unwrap_or(after.http_port);
+        after.https_port = body.https_port.unwrap_or(after.https_port);
+        if (after.http_port, after.https_port) != (before.http_port, before.https_port) {
+            options::validate_ports(&after, state.config.port).map_err(AppError::BadRequest)?;
+            check_ports_free(&tx, &before, &after)?;
+        }
+        if after.dashboard && !before.dashboard {
+            options::validate_dashboard(&after).map_err(AppError::BadRequest)?;
+        }
+        options::set(&tx, "proxy.settings_error", "")?;
+        tx.commit()?;
 
-        (crate::proxy::read_acme_email(&db), changed)
+        // Re-saving the same values must not bounce Traefik, and neither must
+        // the dashboard switch, which waits for the "Restart" button.
+        after.dashboard = before.dashboard;
+        let enabled = db
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'proxy.enabled'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .map_or(true, |v| v != "false");
+        (enabled && after != before).then_some(snapshot)
     };
 
     // Handle platform domain (Traefik DYNAMIC config — a watched directory, so
@@ -289,15 +350,8 @@ pub async fn update_settings(
         }
     }
 
-    // The ACME contact lives in Traefik's STATIC config, which is only written
-    // when Traefik is deployed — and Traefik does not re-read it (only the
-    // dynamic directory is watched). Storing the address was therefore a no-op
-    // until something else happened to redeploy: `proxy::enable`, a version
-    // upgrade, or the next restart of Pier. The operator saw `{"ok": true}`,
-    // certificates kept failing against whatever contact was baked in at first
-    // deploy — on a fresh install the `admin@pier.local` fallback, which Let's
-    // Encrypt refuses outright — and nothing said a restart was needed.
-    // Only when the address actually changed, and never inline.
+    // These options live in Traefik's STATIC config and in its container, so
+    // they need a new container; only the dynamic directory is watched.
     //
     // Redeploying stops and restarts the Traefik container, and the operator is
     // almost always talking to the panel *through* Traefik — so doing it inside
@@ -305,19 +359,181 @@ pub async fn update_settings(
     // handler future mid-redeploy and Traefik stays down: saving an unrelated
     // setting would take the whole panel offline. The task owns the work, so it
     // finishes whether or not the client survives the blip.
-    if acme_email_changed {
+    let redeploying = previous.is_some();
+    if let Some(previous) = previous {
         let version = read_traefik_version(&state)?;
         let state = state.clone();
-        let email = acme_email.clone();
         tokio::spawn(async move {
-            match crate::proxy::redeploy_from_settings(&state, &version).await {
-                Err(e) => tracing::warn!("ACME email saved but Traefik redeploy failed: {e}"),
-                Ok(()) => tracing::info!("ACME contact set to {email}; Traefik redeployed"),
-            }
+            let _applying = applying;
+            apply_or_go_back(&state, &version, &previous).await;
         });
     }
 
-    Ok(Json(serde_json::json!({"ok": true})))
+    Ok(Json(
+        serde_json::json!({"ok": true, "redeploying": redeploying}),
+    ))
+}
+
+/// Set while saved settings are being applied to Traefik.
+static APPLYING: AtomicBool = AtomicBool::new(false);
+
+struct Applying;
+
+impl Applying {
+    fn start() -> AppResult<Self> {
+        if APPLYING.swap(true, Ordering::SeqCst) {
+            return Err(AppError::Conflict(
+                "The previous proxy settings are still being applied, try again in a moment".into(),
+            ));
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Applying {
+    fn drop(&mut self) {
+        APPLYING.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Recreate Traefik with the saved settings. When it does not start (a port
+/// somebody else holds, for one) every site is offline and the watchdog would
+/// only repeat the mistake, so the previous settings come back.
+async fn apply_or_go_back(
+    state: &SharedState,
+    version: &str,
+    previous: &[(&'static str, Option<String>)],
+) {
+    let Err(error) = crate::proxy::redeploy_from_settings(state, version).await else {
+        tracing::info!("Proxy settings applied; Traefik redeployed");
+        return;
+    };
+    tracing::error!("Traefik did not start with the new proxy settings, going back: {error}");
+    let restored = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))
+        .and_then(|db| {
+            options::restore(&db, previous)?;
+            options::set(&db, "proxy.settings_error", &error.to_string())?;
+            Ok(())
+        });
+    if let Err(e) = restored {
+        tracing::error!("Previous proxy settings could not be restored: {e}");
+        return;
+    }
+    if let Err(e) = crate::proxy::redeploy_from_settings(state, version).await {
+        tracing::error!("Traefik did not start with the previous settings either: {e}");
+    }
+}
+
+/// Merge the challenge fields of the request into what is saved.
+fn save_challenge(db: &rusqlite::Connection, body: &ProxySettingsRequest) -> AppResult<()> {
+    let challenge = body.acme_challenge.as_deref();
+    if !matches!(challenge, None | Some("http") | Some("dns")) {
+        return Err(AppError::BadRequest(
+            "acme_challenge must be 'http' or 'dns'".into(),
+        ));
+    }
+    let mut dns = options::load_dns(db);
+    let saved = dns.clone();
+    if let Some(provider) = &body.dns_provider {
+        dns.provider = provider.clone();
+    }
+    if let Some(wanted) = &body.dns_env {
+        dns.env = merge_env(wanted, || options::load_env(db)).map_err(AppError::BadRequest)?;
+    }
+    if let Some(resolvers) = &body.dns_resolvers {
+        dns.resolvers = resolvers.split(',').map(str::to_string).collect();
+    }
+    if let Some(delay) = body.dns_delay {
+        dns.delay_secs = delay;
+    }
+    if let Some(skip) = body.dns_skip_checks {
+        dns.skip_checks = skip;
+    }
+    if let Some(remote) = body.dns_remote {
+        dns.remote = remote;
+    }
+
+    let in_use = match challenge {
+        Some(challenge) => challenge == "dns",
+        None => ProxyOptions::load(db).dns.is_some(),
+    };
+    // With HTTP-01 the DNS part may be left empty, not wrong.
+    if in_use || !dns.provider.trim().is_empty() || !dns.env.is_empty() {
+        options::validate_dns(&mut dns).map_err(AppError::BadRequest)?;
+    }
+    // An untouched, unreadable credential must not be overwritten.
+    if dns != saved || body.dns_env.is_some() {
+        options::save_dns(db, &dns)?;
+    }
+    if let Some(challenge) = challenge {
+        options::set(db, "proxy.acme_challenge", challenge)?;
+    }
+    Ok(())
+}
+
+/// `null` keeps the saved value, which the panel never gets to see; a name that
+/// is missing is removed.
+fn merge_env(
+    wanted: &BTreeMap<String, Option<String>>,
+    saved: impl FnOnce() -> Result<BTreeMap<String, String>, String>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut saved = if wanted.values().any(Option::is_none) {
+        saved()?
+    } else {
+        BTreeMap::new()
+    };
+    wanted
+        .iter()
+        .map(|(name, value)| {
+            let value = match value {
+                Some(value) => value.trim().to_string(),
+                None => saved
+                    .remove(name)
+                    .ok_or_else(|| format!("{name} has no value"))?,
+            };
+            Ok((name.trim().to_string(), value))
+        })
+        .collect()
+}
+
+/// Refuse a port that something else on this server uses, before Traefik goes
+/// down for it. Ports Traefik holds itself are fine.
+fn check_ports_free(
+    db: &rusqlite::Connection,
+    before: &ProxyOptions,
+    after: &ProxyOptions,
+) -> AppResult<()> {
+    for port in [after.http_port, after.https_port] {
+        if [before.http_port, before.https_port].contains(&port) {
+            continue;
+        }
+        let service: Option<String> = db
+            .query_row(
+                "SELECT s.name FROM port_allocations p
+                 JOIN services s ON s.id = p.service_id
+                 LEFT JOIN servers sv ON sv.id = s.server_id
+                 WHERE COALESCE(sv.is_local, 1) = 1
+                   AND (p.host_port = ?1 OR (p.is_public = 1 AND p.public_port = ?1))
+                 LIMIT 1",
+                [port],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(service) = service {
+            return Err(AppError::BadRequest(format!(
+                "Port {port} is used by the service '{service}'"
+            )));
+        }
+        if !crate::db::ports::host_port_free(port) {
+            return Err(AppError::BadRequest(format!(
+                "Port {port} is already in use on this server"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Read the configured Traefik version, falling back to the baked-in default.
@@ -476,5 +692,119 @@ async fn run_update(state: SharedState, latest: String) -> AppResult<String> {
         Err(rollback_err) => Err(AppError::Internal(anyhow::anyhow!(
             "Update to Traefik {latest} failed: {deploy_err}. Rollback to {previous} ALSO failed: {rollback_err}. Manual recovery required."
         ))),
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    fn db() -> rusqlite::Connection {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE users (email TEXT, role TEXT);
+             CREATE TABLE servers (id TEXT, is_local INTEGER);
+             CREATE TABLE services (id TEXT, name TEXT, server_id TEXT);
+             CREATE TABLE port_allocations (service_id TEXT, host_port INTEGER,
+                                            is_public INTEGER, public_port INTEGER);
+             INSERT INTO servers VALUES ('local', 1), ('far', 0);
+             INSERT INTO services VALUES ('a', 'near-app', 'local'), ('b', 'far-app', 'far');
+             INSERT INTO port_allocations VALUES
+                ('a', 41001, 1, 41002), ('b', 41003, 0, NULL);",
+        )
+        .unwrap();
+        db
+    }
+
+    fn save(db: &rusqlite::Connection, json: serde_json::Value) -> Result<(), String> {
+        let body = serde_json::from_value(json).unwrap();
+        save_challenge(db, &body).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn saved_credentials_are_kept_replaced_or_removed() {
+        let db = db();
+        save(
+            &db,
+            serde_json::json!({"acme_challenge": "dns", "dns_provider": "route53",
+                "dns_env": {"AWS_REGION": "x", "AWS_KEY": "old"}}),
+        )
+        .unwrap();
+        save(
+            &db,
+            serde_json::json!({"dns_env": {"AWS_KEY": null, "NEW": "n"}}),
+        )
+        .unwrap();
+        let env = ProxyOptions::load(&db).dns.unwrap().env;
+        let expected =
+            [("AWS_KEY", "old"), ("NEW", "n")].map(|(k, v)| (k.to_string(), v.to_string()));
+        assert_eq!(env, BTreeMap::from(expected));
+        assert!(save(&db, serde_json::json!({"dns_env": {"OTHER": null}})).is_err());
+    }
+
+    #[test]
+    fn clients_that_know_nothing_of_the_challenge_change_nothing() {
+        let db = db();
+        save(&db, serde_json::json!({"acme_email": "a@example.com"})).unwrap();
+        assert_eq!(ProxyOptions::load(&db).dns, None);
+        save(
+            &db,
+            serde_json::json!({"acme_challenge": "dns", "dns_provider": "cloudflare",
+                "dns_env": {"T": "x"}}),
+        )
+        .unwrap();
+        let before = options::snapshot(&db).unwrap();
+        save(&db, serde_json::json!({"acme_email": "a@example.com"})).unwrap();
+        assert_eq!(options::snapshot(&db).unwrap(), before);
+    }
+
+    #[test]
+    fn dns_needs_a_provider_and_http_does_not() {
+        let db = db();
+        assert!(save(&db, serde_json::json!({"acme_challenge": "dns"})).is_err());
+        assert!(save(&db, serde_json::json!({"acme_challenge": "tls"})).is_err());
+        save(
+            &db,
+            serde_json::json!({"acme_challenge": "http", "dns_provider": "", "dns_env": {}}),
+        )
+        .unwrap();
+        assert_eq!(ProxyOptions::load(&db).dns, None);
+    }
+
+    #[test]
+    fn credentials_can_be_erased() {
+        let db = db();
+        save(
+            &db,
+            serde_json::json!({"acme_challenge": "dns", "dns_provider": "cloudflare",
+                "dns_env": {"T": "x"}}),
+        )
+        .unwrap();
+        save(
+            &db,
+            serde_json::json!({"acme_challenge": "http", "dns_provider": "", "dns_env": {}}),
+        )
+        .unwrap();
+        assert_eq!(options::load_dns(&db), Default::default());
+        assert!(options::load_env(&db).unwrap().is_empty());
+    }
+
+    #[test]
+    fn ports_of_local_services_are_refused() {
+        let db = db();
+        let before = ProxyOptions::new("a@example.com", false);
+        let check = |port| {
+            let mut after = before.clone();
+            after.https_port = port;
+            check_ports_free(&db, &before, &after).map_err(|e| e.to_string())
+        };
+        assert!(check(41001).unwrap_err().contains("near-app"));
+        assert!(check(41002).unwrap_err().contains("near-app"));
+        // On another server, and Traefik's own.
+        assert!(check(41003).is_ok());
+        assert!(check(443).is_ok());
+        let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        assert!(check(holder.local_addr().unwrap().port()).is_err());
     }
 }

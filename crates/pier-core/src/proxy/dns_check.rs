@@ -1,6 +1,7 @@
 //! Where does each domain's DNS actually point?
 //!
-//! Let's Encrypt's HTTP-01 challenge goes to whatever the domain resolves to.
+//! Let's Encrypt's HTTP-01 challenge (the default) goes to whatever the domain
+//! resolves to.
 //! A domain added here whose A record names another server, nothing at all
 //! (expired / unpaid), or a Cloudflare edge can't get a certificate, and
 //! Traefik retries it forever without the panel ever saying why. This module
@@ -181,6 +182,11 @@ fn local_server_hosts(db: &rusqlite::Connection) -> Vec<String> {
         |row| row.get::<_, String>(0),
     ) {
         hosts.push(h);
+    }
+    // With DNS-01 a domain may well point to the address on the local network.
+    // With HTTP-01 that would be a mistake worth the warning.
+    if super::options::ProxyOptions::load(db).dns.is_some() {
+        hosts.extend(crate::tls::primary_outbound_ip_v4().map(|ip| ip.to_string()));
     }
     hosts.retain(|h| !h.trim().is_empty());
     hosts

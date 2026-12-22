@@ -27,6 +27,12 @@
         window.stateLabel = (function (labels) {
             return function (v) { return (v && Object.prototype.hasOwnProperty.call(labels, v)) ? labels[v] : v; };
         })({{ state_labels_js() }});
+        /* https address of a site, with the port of the proxy when it is not 443.
+           The domain may carry a path. */
+        window.siteUrl = function (domain) {
+            const port = {{ https_port | default(443) }};
+            return 'https://' + (port === 443 ? domain : String(domain).replace(/^[^/]+/, h => h + ':' + port));
+        };
         /* "5 minutes ago" in the page language, from an age in seconds. */
         window.ago = function (secs) {
             const rtf = new Intl.RelativeTimeFormat(document.documentElement.lang || 'en', { numeric: 'always', style: 'short' });

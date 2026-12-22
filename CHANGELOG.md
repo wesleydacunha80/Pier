@@ -10,9 +10,6 @@ Update a running panel from **Settings → Updates**.
 ## [Unreleased]
 
 ### Added
-- Alerts and test messages (email, Telegram, Discord, Slack) are sent in the
-  language chosen in **Settings → Notifications**; they were always in English.
-  Until one is chosen they are sent in Brazilian Portuguese.
 - **Auto-healing** (**Settings → Auto-healing**). On by default:
   - Services stuck in a restart loop, never started or without their container
     are brought back: up to 5 attempts, then one alert. Containers stopped by
@@ -29,17 +26,54 @@ Update a running panel from **Settings → Updates**.
 - The built-in alerts "container down" and "container restarts" are now sent;
   nothing triggered them before.
 
-### Changed
-- Names and severities of the built-in alerts, progress of Pier, Docker and
-  system updates, and the remaining API errors are translated in the panel
-  (updates and API errors: Portuguese, English elsewhere).
-- Alerts show the comparison as `>` or `<` instead of `gt` or `lt`.
-
 ### Fixed
 - A domain shown as "expiring" or "expired" stayed that way after its
   certificate was renewed, and the expiry of most certificates was not read.
 - Starting or restarting a service with an image from a private registry sends
   the registry credentials of its project.
+
+## [1.9.103] - 2026-12-22
+
+### Added
+- **Certificates through a DNS record** (ACME DNS-01), in Settings → Proxy. The
+  server no longer has to be reachable from the internet, so sites on a local
+  network can have HTTPS too. Any DNS provider of
+  [lego](https://go-acme.github.io/lego/dns/) works; its credentials are stored
+  encrypted and passed to the Traefik container as environment variables. HTTP
+  on port 80 stays the default. Remote servers use it only when that is turned
+  on, and then keep a copy of the credentials.
+- **HTTP and HTTPS ports of the proxy** can be changed on the server the panel
+  runs on. Redirects and links in the panel follow the HTTPS port. Links to
+  sites on remote servers get that port too, although those stay on 443.
+- When Traefik does not start with new proxy settings, the previous ones come
+  back and the reason is shown on the page.
+
+### Changed
+- Changing the proxy settings while the proxy is turned off no longer starts it.
+
+### Fixed
+- Deleting a service removes every container it has: all replicas, including
+  those on other servers, the temporary one of a redeploy without downtime and
+  leftovers of a failed deploy. When one cannot be removed the service is kept
+  and the panel says which, instead of leaving it running unseen.
+- A service can no longer be deleted in the middle of a deploy, which could
+  bring its containers back.
+- Backups chosen for deletion are only deleted once the containers are gone.
+
+## [1.9.102] - 2026-12-22
+
+### Added
+- Alerts and test messages (email, Telegram, Discord, Slack) are sent in the
+  language chosen in **Settings → Notifications**; they were always in English.
+  Until one is chosen they are sent in Brazilian Portuguese.
+
+### Changed
+- Names and severities of the built-in alerts, progress of Pier, Docker and
+  system updates, and the remaining API errors are translated in the panel
+  (updates and API errors: Portuguese, English elsewhere).
+- The service catalog (descriptions and form fields) is translated to
+  Portuguese; other languages still show it in English.
+- Alerts show the comparison as `>` or `<` instead of `gt` or `lt`.
 
 ## [1.9.101] - 2026-12-22
 

@@ -181,6 +181,9 @@ pub async fn delete_stack(
         )?
     };
 
+    // Auto-healing must not bring back what is being removed.
+    let _guard = crate::healing::guard::lock(&id).await;
+    crate::api::resources::remove_service_containers(&state, &id).await?;
     let _ = docker::compose::down_stack(&name, &state.config).await;
     let _ = docker::compose::remove_stack(&name, &state.config).await;
 
@@ -189,6 +192,7 @@ pub async fn delete_stack(
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
     db.execute("DELETE FROM services WHERE id = ?1", [&id])?;
+    crate::healing::forget_service(&db, &id);
     Ok(Json(serde_json::json!({ "ok": true, "action": "deleted" })))
 }
 

@@ -1,4 +1,5 @@
 pub mod cluster;
+pub mod i18n;
 
 use std::collections::HashMap;
 

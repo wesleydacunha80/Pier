@@ -12,6 +12,7 @@ pub mod pgdata_migration;
 pub mod port_sync;
 pub mod pull;
 pub mod recreate;
+pub(crate) mod service_containers;
 pub mod version_check;
 
 pub(crate) use compose_service::prepare_service_stack;

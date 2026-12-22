@@ -1510,6 +1510,31 @@ proxy_settings:
   acme_email_note: 用于接收 Let's Encrypt 证书通知的邮箱
   wildcard_domain_label: 通配符域名
   wildcard_domain_note: 用于自动生成子域名的可选通配符域名
+  challenge_label: "证书验证方式"
+  challenge_http: "HTTP(端口 80)"
+  challenge_dns: "DNS 记录"
+  challenge_http_note: "Let's Encrypt 通过端口 80 连接此服务器,该端口必须可从互联网访问。"
+  challenge_dns_note: "Traefik 通过 DNS 提供商的 API 创建 DNS 记录来证明域名。服务器无需可从互联网访问。"
+  dns_provider_label: "DNS 提供商"
+  dns_provider_note: "提供商代码。代码和变量:"
+  dns_env_label: "提供商凭据"
+  dns_env_name: "变量名"
+  dns_env_value: "值"
+  dns_env_add: "添加变量"
+  dns_env_remove: "移除"
+  dns_env_note: "加密保存,之后不再显示。已保存的值留空即可保留。请使用只能修改这些域名 DNS 的令牌。"
+  dns_resolvers_label: "用于检查的 DNS 服务器"
+  dns_resolvers_note: "可选,用逗号分隔。当本地网络用自己的 DNS 解析这些域名时很有用。"
+  dns_delay_label: "检查记录前的等待时间(秒)"
+  dns_skip_checks_label: "不检查记录,只等待"
+  dns_remote_label: "也用于远程服务器"
+  dns_remote_note: "凭据也会保存在这些服务器上。每台服务器在下次添加或编辑其域名时切换。"
+  http_port_label: "HTTP 端口"
+  https_port_label: "HTTPS 端口"
+  ports_note: "Traefik 使用的本服务器端口,默认为 80 和 443。请使用访问者在地址中输入的端口号。远程服务器保持 80 和 443。"
+  ports_http_warning: "只有当互联网上的端口 80 通向此端口时,HTTP 验证才有效。"
+  applying: "正在应用设置,网站会短暂离线…"
+  settings_error: "由于 Traefik 未能启动,上次更改已撤销:"
   dashboard_label: Traefik 仪表盘
   dashboard_note: 在 8080 端口暴露 Traefik 仪表盘
   save_settings: 保存设置
@@ -2461,6 +2486,8 @@ errors:
     github_app_requires_https: GitHub App 需要 HTTPS URL
     resource_not_found: 未找到资源 %{id}
     service_has_databases: 服务有 %{count} 个数据库。请先删除它们。
+    service_is_deploying: "服务正在部署。请等待部署完成或取消部署，然后再删除服务。"
+    containers_not_removed: "服务未删除：无法移除其全部容器（%{reason}）。请重试。"
     no_compose_content: 未找到 compose 内容
     not_a_cluster: 资源不是集群
     catalog_no_cluster_support: 未找到目录或不支持集群

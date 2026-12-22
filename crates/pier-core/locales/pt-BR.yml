@@ -1562,6 +1562,31 @@ proxy_settings:
   acme_email_note: E-mail para as notificações de certificados do Let's Encrypt
   wildcard_domain_label: Domínio wildcard
   wildcard_domain_note: Domínio wildcard opcional para subdomínios gerados automaticamente
+  challenge_label: "Validação do certificado"
+  challenge_http: "HTTP (porta 80)"
+  challenge_dns: "Registro DNS"
+  challenge_http_note: "O Let's Encrypt acessa este servidor pela porta 80, que precisa estar aberta para a internet."
+  challenge_dns_note: "O Traefik comprova o domínio com um registro DNS, pela API do provedor de DNS. O servidor não precisa estar acessível pela internet."
+  dns_provider_label: "Provedor de DNS"
+  dns_provider_note: "Código do provedor. Códigos e variáveis:"
+  dns_env_label: "Credenciais do provedor"
+  dns_env_name: "Nome da variável"
+  dns_env_value: "Valor"
+  dns_env_add: "Adicionar variável"
+  dns_env_remove: "Remover"
+  dns_env_note: "Guardadas com criptografia e nunca mais exibidas. Deixe vazio um valor salvo para mantê-lo. Use um token que só possa editar o DNS destes domínios."
+  dns_resolvers_label: "Servidores DNS para a verificação"
+  dns_resolvers_note: "Opcional, separados por vírgula. Útil quando a rede local responde por estes domínios com um DNS próprio."
+  dns_delay_label: "Espera antes de verificar o registro (segundos)"
+  dns_skip_checks_label: "Não verificar o registro, apenas esperar"
+  dns_remote_label: "Usar também nos servidores remotos"
+  dns_remote_note: "As credenciais passam a ficar guardadas também nesses servidores. Cada um muda na próxima vez que um domínio dele for adicionado ou editado."
+  http_port_label: "Porta HTTP"
+  https_port_label: "Porta HTTPS"
+  ports_note: "Portas deste servidor usadas pelo Traefik, 80 e 443 por padrão. Use os mesmos números que os visitantes digitam no endereço. Os servidores remotos continuam com 80 e 443."
+  ports_http_warning: "A validação por HTTP só funciona se a porta 80 na internet levar a esta porta."
+  applying: "Aplicando as configurações, os sites ficam fora do ar por um momento…"
+  settings_error: "A última alteração foi desfeita porque o Traefik não iniciou com ela:"
   dashboard_label: Dashboard do Traefik
   dashboard_note: Expor o dashboard do Traefik na porta 8080
   save_settings: Salvar configurações
@@ -2600,6 +2625,8 @@ errors:
     github_app_requires_https: O GitHub App requer uma URL HTTPS
     resource_not_found: Recurso %{id} não encontrado
     service_has_databases: "Bancos de dados neste serviço: %{count}. Exclua-os primeiro."
+    service_is_deploying: "O serviço está em deploy. Aguarde o deploy terminar, ou cancele-o, e depois exclua o serviço."
+    containers_not_removed: "O serviço não foi excluído: não foi possível remover todos os containers dele (%{reason}). Tente novamente."
     no_compose_content: Nenhum conteúdo de Compose encontrado
     not_a_cluster: O recurso não é um cluster
     catalog_no_cluster_support: Catálogo não encontrado ou sem suporte a cluster
