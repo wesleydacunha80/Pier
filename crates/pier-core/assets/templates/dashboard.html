@@ -373,7 +373,9 @@ function dashboardData() {
         linePath(k) {
             const values = this.series(k);
             if (values.length < 2) return '';
-            return values.map((v, i) => (i ? 'L' : 'M') + this.position(k, i).toFixed(2) + ' ' + (100 - v).toFixed(2)).join('');
+            // Not position(), which rebuilds the whole series for every point.
+            const last = values.length - 1;
+            return values.map((v, i) => (i ? 'L' : 'M') + (i / last * 100).toFixed(2) + ' ' + (100 - v).toFixed(2)).join('');
         },
         areaPath(k) {
             const line = this.linePath(k);

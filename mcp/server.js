@@ -34,6 +34,14 @@ function render(data) {
 export function createServer(pier, { readOnly = false } = {}) {
   const server = new McpServer({ name: 'pier', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   const tools = [];
+  const turns = new Map();
+
+  // Calls run side by side; this makes those with the same key wait in line.
+  function inTurn(key, work) {
+    const run = (turns.get(key) ?? Promise.resolve()).then(work);
+    turns.set(key, run.catch(() => {}));
+    return run;
+  }
 
   /**
    * needs: lowest level that sees the tool. "admin" means global admin/owner.
@@ -143,10 +151,22 @@ export function createServer(pier, { readOnly = false } = {}) {
     'pier_get_service',
     {
       title: 'Ver serviço',
-      description: 'Detalhes de um serviço: imagem, portas, compose, contêiner, rede e opções de deploy.',
-      input: { service_id: serviceId },
+      description:
+        'Detalhes de um serviço: imagem, portas, compose, contêiner, rede e opções de deploy. O compose e a configuração de cluster podem ter senhas e vêm ocultos; reveal traz os reais: só use se a pessoa pedir. reveal exige editor no projeto.',
+      input: { service_id: serviceId, reveal: z.boolean().default(false) },
     },
-    ({ service_id }) => pier.get(route('resources', service_id)),
+    async ({ service_id, reveal }) => {
+      const service = await pier.get(route('resources', service_id));
+      if (reveal) {
+        // Same requirement as pier_get_env: Pier refuses this call below editor.
+        await pier.get(route('resources', service_id, 'env'));
+        return service;
+      }
+      for (const k of ['compose_content', 'cluster_config_json']) {
+        if (service[k]) service[k] = '(oculto)';
+      }
+      return service;
+    },
   );
 
   tool(
@@ -347,16 +367,18 @@ export function createServer(pier, { readOnly = false } = {}) {
         throw new Error(`O Pier não permite remover campos do modelo (com letras minúsculas): ${locked.join(', ')}`);
       }
       const path = route('resources', service_id, 'env');
-      // The API replaces the whole map, so start from what is stored.
-      const current = await pier.get(path);
-      const missing = remove.filter((k) => !Object.hasOwn(current, k));
-      if (missing.length) throw new Error(`Variáveis não encontradas: ${missing.join(', ')}`);
-      if (!Object.keys(set).length && !remove.length) throw new Error('Informe set ou remove.');
+      return inTurn(service_id, async () => {
+        // The API replaces the whole map, so start from what is stored.
+        const current = await pier.get(path);
+        const missing = remove.filter((k) => !Object.hasOwn(current, k));
+        if (missing.length) throw new Error(`Variáveis não encontradas: ${missing.join(', ')}`);
+        if (!Object.keys(set).length && !remove.length) throw new Error('Informe set ou remove.');
 
-      const env = { ...current, ...set };
-      for (const k of remove) delete env[k];
-      await pier.request('PUT', path, { body: { env, redeploy } });
-      return { ok: true, changed: Object.keys(set), removed: remove, redeploy };
+        const env = { ...current, ...set };
+        for (const k of remove) delete env[k];
+        await pier.request('PUT', path, { body: { env, redeploy } });
+        return { ok: true, changed: Object.keys(set), removed: remove, redeploy };
+      });
     },
   );
 

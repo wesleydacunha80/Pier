@@ -657,6 +657,21 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  sleeping_hint: "Wegen Nichtnutzung angehalten. Der nächste Besuch startet ihn."
+  auto_sleep: "Bei Inaktivität schlafen"
+  auto_sleep_desc: "Hält den Container nach dieser Zeit ohne Datenverkehr an; der nächste Besuch startet ihn und wartet darauf. Bots und Verfügbarkeitsmonitore wecken ihn, und ein Formular, das während des Schlafs gesendet wird, muss erneut gesendet werden. Nicht für Apps, die im Hintergrund arbeiten."
+  auto_sleep_off: "Aus"
+  auto_sleep_saved: "Gespeichert"
+  auto_sleep_blocked_remote: "Nicht verfügbar: Der Dienst läuft auf einem anderen Server."
+  auto_sleep_blocked_database: "Für Datenbanken nicht verfügbar."
+  auto_sleep_blocked_cluster: "Für Cluster nicht verfügbar."
+  auto_sleep_blocked_scaled: "Nicht verfügbar, solange der Dienst mehrere Replikate hat."
+  auto_sleep_blocked_multi_container: "Für Dienste mit mehreren Containern nicht verfügbar."
+  auto_sleep_blocked_no_domain: "Benötigt eine aktive Domain: Nur ein Besuch kann den Dienst wecken."
+  auto_sleep_blocked_public_port: "Mit öffentlichem Port nicht verfügbar: Eine Verbindung dorthin könnte den Dienst nicht wecken."
+  auto_sleep_blocked_dependency: "Nicht verfügbar: Ein anderer Dienst hängt von diesem ab."
+  auto_sleep_blocked_scheduled: "Nicht verfügbar: Ein Zeitplan verwendet diesen Dienst."
+  auto_sleep_blocked_migrating: "Nicht verfügbar, während der Dienst verschoben wird."
   page_title: Ressource
   rename_hint: Doppelklick zum Umbenennen
   save: Speichern
@@ -1759,6 +1774,37 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_auto_healing: "Selbstheilung"
+  healing_title: "Selbstheilung"
+  healing_desc: "Probleme, die Pier selbst behebt."
+  healing_crash: "Abgestürzte Dienste neu starten"
+  healing_crash_desc: "Docker startet einen Container, der einfach abstürzt, selbst neu. Pier übernimmt, wenn er in einer Neustartschleife hängt, nie gestartet ist oder fehlt: bis zu 5 Versuche, dann eine Warnung. Ein Container, den Sie angehalten haben, bleibt unberührt."
+  healing_unhealthy: "Auch Container neu starten, deren Health-Check fehlschlägt (nie Datenbanken)"
+  healing_disk: "Datenträger bereinigen, wenn er voll wird"
+  healing_disk_desc: "Entfernt verwaiste Images und alten Build-Cache, höchstens alle 6 Stunden. Container und Volumes werden nie entfernt."
+  healing_disk_threshold: "Bereinigen ab dieser Belegung"
+  healing_disk_orphans: "Auch getaggte Images entfernen, die nichts verwendet"
+  healing_run_disk: "Jetzt bereinigen"
+  healing_ssl: "Ablaufende Zertifikate erneut anfordern"
+  healing_ssl_desc: "Traefik erneuert Zertifikate 30 Tage im Voraus. Ist eines noch immer nicht erneuert, startet Pier Traefik neu, damit er es erneut versucht: einmal täglich zwischen 3 und 5 Uhr (zu jeder Uhrzeit, wenn weniger als 3 Tage verbleiben), bis zu 3-mal. Die Websites sind dabei für einige Sekunden nicht erreichbar."
+  healing_ssl_days: "Erneut versuchen, wenn weniger verbleiben als"
+  healing_days: "Tage"
+  healing_run_ssl: "Jetzt erneut versuchen"
+  healing_confirm_ssl: "Läuft ein Zertifikat bald ab, wird Traefik neu gestartet und alle Websites sind für einige Sekunden nicht erreichbar. Fortfahren?"
+  healing_sleep: "Inaktive Dienste schlafen legen"
+  healing_sleep_desc: "Wird für jeden Dienst auf seiner Seite unter Erweitert gewählt. Derzeit schlafende Dienste:"
+  healing_problems: "Dienste mit Problemen"
+  healing_gave_up: "aufgegeben"
+  healing_attempts: "%{count} Versuch(e)"
+  healing_events: "Letzte Aktivität"
+  healing_no_events: "Noch nichts."
+  healing_running: "Wird ausgeführt…"
+  healing_nothing: "Nichts zu tun."
+  healing_kind_crash: "Neustart"
+  healing_kind_disk: "Datenträger"
+  healing_kind_ssl: "Zertifikate"
+  healing_kind_sleep: "Schlafen"
+  healing_kind_wake: "Aufwecken"
   page_title: Einstellungen
   heading: Einstellungen
   subheading: Anwendungskonfiguration
@@ -2558,10 +2604,41 @@ state_labels:
   git: "git"
   service: "Service"
 
+# Page a visitor sees while a sleeping service starts.
+wake_page:
+  title: "Wird gestartet…"
+  starting: "Diese Website hat geruht und wird gestartet. Die Seite lädt sich von selbst neu."
+  failed: "Diese Website konnte nicht gestartet werden. Bitte versuchen Sie es in einer Minute erneut."
+
+# What auto-healing did (Settings → Auto-healing, and a service's Action History).
+healing_events:
+  problem_restarting: "in einer Neustartschleife"
+  problem_exited: "angehalten"
+  problem_missing: "ohne Container"
+  problem_unhealthy: "mit fehlschlagendem Health-Check"
+  crash_restarted: "Der Dienst war %{problem}. Neu gestartet (Versuch %{attempt})."
+  crash_failed: "Der Dienst war %{problem}. Versuch %{attempt} ist fehlgeschlagen: %{error}"
+  crash_gave_up: "Der Dienst ist nach %{attempts} Versuchen weiterhin %{problem}. Pier versucht es erst wieder, wenn er sich erholt oder Sie ihn ändern."
+  disk_cleaned: "Die Datenträgerbelegung ging von %{before} auf %{after}. Freigegeben: %{freed}."
+  disk_failed: "Die Datenträgerbelegung ging von %{before} auf %{after}, mit Fehlern: %{error}"
+  ssl_retried: "Traefik neu gestartet, um zu erneuern: %{domains}"
+  ssl_failed: "Traefik konnte nicht neu gestartet werden, um %{domains} zu erneuern: %{error}"
+  ssl_gave_up: "Auch nach dem letzten Versuch nicht erneuert: %{domains}"
+  sleep_done: "Kein Datenverkehr. Der Container wurde angehalten."
+  sleep_refused_port: "Nicht schlafen gelegt: Der Dienst hat einen für andere Rechner offenen Port oder nutzt das Netzwerk des Servers, und eine Verbindung dorthin könnte ihn nicht wecken."
+  sleep_refused_traefik: "Nicht schlafen gelegt: Traefik erreicht Pier nicht, ein Besuch könnte den Dienst also nicht wecken."
+  wake_done: "In %{seconds} s gestartet."
+  wake_failed: "Konnte nicht gestartet werden: %{error}"
+  wake_silent: "Gestartet, aber auf Port %{port} antwortet nichts."
+
 # API error messages (AppError). Framework-level errors are resolved in
 # error.rs; per-handler messages are wrapped with `i18n::te(..)` at the call
 # site. Interpolated values use `%{name}` placeholders filled by `te_args`.
 errors:
+  healing:
+    invalid_disk_threshold: "Die Datenträgerbelegung muss zwischen 50 und 98 Prozent liegen"
+    invalid_ssl_days: "Die Anzahl der Tage muss zwischen 3 und 25 liegen"
+    invalid_minutes: "Nicht unterstützte Inaktivitätsdauer"
   unauthorized: Nicht autorisiert
   docker: Docker-Fehler
   database: Datenbankfehler
@@ -3030,6 +3107,11 @@ errors:
 
 # Alerts and test messages sent to the channels (alerts/).
 alert_messages:
+  healing_restarted: "%{service} war ausgefallen und Pier startet ihn neu"
+  healing_gave_up: "%{service} ist nach %{attempts} Versuchen weiterhin ausgefallen; Pier hat aufgegeben"
+  healing_wake_failed: "%{service} schlief und konnte nicht gestartet werden"
+  healing_disk_still_full: "Der Datenträger ist nach der Bereinigung immer noch zu %{percent} belegt"
+  healing_ssl_gave_up: "Zertifikate nach 3 Versuchen noch immer nicht erneuert: %{domains}"
   resolved: "Behoben"
   severity_info: "Info"
   severity_warning: "Warnung"
