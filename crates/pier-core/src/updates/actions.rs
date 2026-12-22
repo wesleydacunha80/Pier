@@ -345,7 +345,7 @@ mod tests {
         for line in scripts.iter().flat_map(|script| script.lines()) {
             let Some(message) = ["running", "failed", "success"].iter().find_map(|state| {
                 ["write_status", "finish"].iter().find_map(|call| {
-                    let (_, rest) = line.split_once(&format!("{call} {state} ""))?;
+                    let (_, rest) = line.split_once(&format!("{call} {state} \""))?;
                     rest.split('"').next()
                 })
             }) else {
