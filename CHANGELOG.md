@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.105] - 2026-12-22
+
 ### Added
 - MCP server (`mcp/`) to operate Pier from Claude and other AI clients. It uses
   the person's own API token, so their global and project roles apply.
