@@ -388,7 +388,7 @@ pub async fn save_collapsed(
 ) -> AppResult<impl IntoResponse> {
     if body.len() > 1000 {
         return Err(crate::error::AppError::BadRequest(
-            "too many collapsed entries".into(),
+            crate::i18n::te("api_messages.too_many_collapsed"),
         ));
     }
     let value = serde_json::to_string(&body).map_err(|e| anyhow::anyhow!("serialize: {e}"))?;

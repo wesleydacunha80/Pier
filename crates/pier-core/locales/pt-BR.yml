@@ -773,13 +773,13 @@ resources_detail:
   th_field: Campo
   th_value: Valor
   th_member: Membro
-  th_score: Score
+  th_score: Pontuação
   mongo_shell: Mongo Shell
   running_ellipsis: Executando…
   database: Banco de dados
   no_collections: Nenhuma coleção.
   select_collection: Selecione uma coleção para ver os documentos.
-  skip: skip
+  skip: pular
   total: no total
   prev: Anterior
   next: Próxima
@@ -1452,7 +1452,7 @@ s3_list:
   label_access_key: Chave de acesso
   label_secret_key: Chave secreta
   placeholder_secret_keep: Deixe em branco para manter a atual
-  placeholder_secret: secret
+  placeholder_secret: segredo
   save: Salvar
   toast_required: Informe o nome, o endpoint e o bucket
   toast_updated: Armazenamento atualizado
@@ -1864,7 +1864,7 @@ settings_logs:
   heading: Logs do sistema
   lines_suffix: linhas
   no_units: 'Nenhuma unit do systemd da lista permitida está instalada neste host (<code class="px-1 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-xs">pier</code>, <code class="px-1 py-0.5 rounded bg-yellow-100 dark:bg-yellow-900/40 text-xs">pier-agent</code>).'
-  unit_title: Unit
+  unit_title: Unidade
   period_title: Período
   period_5min: 5 min
   period_15min: 15 min
@@ -1905,6 +1905,12 @@ settings_notifications:
   no_channel_warning: Nenhum canal está ativado ainda. Os alertas abaixo serão disparados, mas a entrega será ignorada sem aviso.
   last_prefix: 'último: '
   tab_alerts: Alertas
+  message_language_label: "Idioma das mensagens"
+  message_language_help: "Os alertas e as mensagens de teste são enviados neste idioma, independentemente do idioma de quem usa o painel."
+  message_language_saved: "Idioma das mensagens salvo"
+  severity_info: "informação"
+  severity_warning: "aviso"
+  severity_critical: "crítico"
   email_subtitle: Envie alertas via SMTP, API do Brevo ou API do Resend.
   from_name_label: Nome do remetente
   from_address_label: Endereço do remetente
@@ -2978,3 +2984,167 @@ state_labels:
   database: "banco de dados"
   git: "git"
   service: "serviço"
+
+# Alerts and test messages sent to the channels (alerts/).
+alert_messages:
+  resolved: "Resolvido"
+  severity_info: "informação"
+  severity_warning: "aviso"
+  severity_critical: "crítico"
+  server: "Servidor"
+  scope: "Escopo"
+  time: "Horário"
+  threshold: "limite"
+  days: "dias"
+  scope_global: "global"
+  scope_server: "servidor %{id}"
+  scope_service: "serviço %{id}"
+  scope_domain: "domínio %{id}"
+  metric_cpu: "CPU"
+  metric_ram: "RAM"
+  metric_disk: "Disco"
+  metric_agent_offline: "Agente offline"
+  metric_container_cpu: "CPU do contêiner"
+  metric_container_ram: "RAM do contêiner"
+  metric_container_status: "Status do contêiner"
+  metric_container_restarts: "Reinícios do contêiner"
+  metric_ssl_expiry: "Vencimento do SSL"
+  metric_deploy_status: "Falha no deploy"
+  metric_deploy_success: "Deploy concluído"
+  metric_backup_status: "Falha no backup"
+  metric_backup_success: "Backup concluído"
+  metric_docker_cleanup_success: "Limpeza do Docker"
+  metric_docker_cleanup_failure: "Falha na limpeza do Docker"
+  metric_server_reachable: "Servidor de volta ao ar"
+  metric_other: "Métrica"
+  preset_cpu_host: "CPU alta no servidor"
+  preset_ram_host: "RAM alta no servidor"
+  preset_disk_host: "Uso de disco alto no servidor"
+  preset_agent_offline: "Servidor remoto offline"
+  preset_container_cpu: "CPU alta no contêiner"
+  preset_container_ram: "RAM alta no contêiner"
+  preset_ssl_expiring: "Certificado SSL vencendo"
+  preset_deploy_failed: "Falha no deploy"
+  preset_backup_failed: "Falha no backup"
+  preset_container_down: "Contêiner caiu/reiniciando"
+  preset_deploy_success: "Deploy concluído"
+  preset_backup_success: "Backup concluído"
+  preset_cleanup_success: "Limpeza do Docker concluída"
+  preset_cleanup_failed: "Falha na limpeza do Docker"
+  preset_server_reachable: "Servidor remoto de volta ao ar"
+  test_rule_name: "[TESTE] %{name}"
+  test_title: "Notificações do Pier (%{channel})"
+  test_body: "Esta é uma notificação de teste do Pier."
+  test_channel_body: "Se você está vendo esta mensagem, as notificações por %{channel} estão funcionando."
+  deploy_failed: "Serviço: %{service}\nO deploy %{id} falhou:\n%{output}"
+  deploy_succeeded: "Serviço: %{service}\nO deploy %{id} foi concluído"
+  backup_dump_failed: "Falha ao gerar o backup de %{name}: %{error}"
+  backup_upload_failed: "Falha ao enviar o backup de %{name}: %{error}"
+  backup_succeeded: "Backup de %{name} concluído (%{size} bytes → %{key})"
+  restored_from_backup: "Banco '%{database}' restaurado em %{name} a partir do backup %{id}"
+  restored_from_file: "Banco '%{database}' restaurado em %{name} a partir do arquivo enviado '%{file}'"
+  server_back_online: "O servidor %{name} voltou ao ar (id: %{id}, status anterior: %{status})"
+  export_completed: "Exportação de variáveis '%{name}' concluída: %{services} serviço(s), %{size} bytes → %{key}"
+  export_failed: "Falha na exportação de variáveis '%{name}': %{error}"
+  cleanup_done: "Limpeza do Docker, %{target}: %{output}"
+  cleanup_failed: "Falha na limpeza do Docker, %{target}: %{error}"
+  target_images: "imagens"
+  target_build_cache: "cache de build"
+  target_containers: "contêineres"
+  target_railpack_buildkit: "cache de build do Railpack"
+  target_orphan_images: "imagens sem uso"
+  orphan_images_removed: "Imagens sem uso removidas do Docker: %{count} (%{bytes} bytes)"
+  orphan_images_partial: "Algumas imagens sem uso do Docker não puderam ser removidas: %{error}"
+
+# Progress and results written by the root update scripts (scripts/pier-*.sh);
+# the key is the message itself, see `updates::actions::localize`.
+updater_messages:
+  the_update_was_interrupted_see_the_log: "A atualização foi interrompida, veja o log"
+  updates_from_the_panel_are_turned_off_on_this_server: "As atualizações pelo painel estão desligadas neste servidor"
+  preparing: "Preparando"
+  another_update_is_still_running: "Outra atualização ainda está em andamento"
+  an_earlier_docker_update_was_cut_off_finish_it_first_with_the_update_button_of_docker: "Uma atualização anterior do Docker foi interrompida. Conclua-a primeiro pelo botão Atualizar do Docker"
+  an_earlier_docker_update_was_cut_off_finish_it_on_the_server_all_containers_will_restart_sudo_dpkg_configure_a: "Uma atualização anterior do Docker foi interrompida. Conclua-a no servidor (todos os contêineres vão reiniciar): sudo dpkg --configure -a"
+  refreshing_package_lists: "Atualizando as listas de pacotes"
+  apt_could_not_plan_the_upgrade_see_the_log: "O apt não conseguiu planejar a atualização, veja o log"
+  an_earlier_installation_could_not_be_finished_see_the_log: "Uma instalação anterior não pôde ser concluída, veja o log"
+  packages_installed: "Pacotes instalados"
+  nothing_to_install: "Nada para instalar"
+  installing_packages: "Instalando os pacotes"
+  apt_could_not_install_the_packages_see_the_log: "O apt não conseguiu instalar os pacotes, veja o log"
+  the_packages_are_installed_but_an_earlier_installation_could_not_be_finished_see_the_log: "Os pacotes foram instalados, mas uma instalação anterior não pôde ser concluída, veja o log"
+  docker_does_not_respond_after_the_update: "O Docker não responde depois da atualização"
+  docker_was_not_installed_from_the_docker_package_repository: "O Docker não foi instalado pelo repositório de pacotes do Docker"
+  the_docker_ce_package_is_held_on_this_server_apt_mark_hold: "O pacote docker-ce está travado neste servidor (apt-mark hold)"
+  installing_docker_containers_are_restarting: "Instalando o Docker, os contêineres estão reiniciando"
+  waiting_for_docker: "Aguardando o Docker"
+  apt_could_not_install_docker_see_the_log: "O apt não conseguiu instalar o Docker, veja o log"
+  docker_updated: "Docker atualizado"
+  apt_get_update_reported_errors_see_the_log: "O apt-get update informou erros, veja o log"
+  package_lists_refreshed: "Listas de pacotes atualizadas"
+  downloading_the_installer: "Baixando o instalador"
+  could_not_download_the_installer: "Não foi possível baixar o instalador"
+  installing_the_update: "Instalando a atualização"
+  update_installed: "Atualização instalada"
+  a_deployment_is_still_running_try_again_when_it_finishes: "Há um deploy em andamento. Tente de novo quando ele terminar"
+  the_installer_failed_see_the_log: "O instalador falhou, veja o log"
+
+# Results and errors returned by the API.
+api_messages:
+  agent_files_unreachable: "não foi possível acessar os arquivos pelo agente: %{error}"
+  agent_traefik_deploy: "falha ao implantar o Traefik pelo agente: %{error}"
+  agent_unreachable: "agente %{host} inacessível: %{error}"
+  agent_files_rejected: "o agente recusou os arquivos (%{status}): %{error}"
+  agent_traefik_rejected: "o agente recusou a implantação do Traefik (%{status}): %{error}"
+  no_ip_for_node: "o dono da rede não enviou um IP para o nosso nó %{id}"
+  no_running_container: "nenhum contêiner em execução para o serviço %{id}"
+  resource_not_found: "recurso %{id} não encontrado"
+  unknown_binary: "binário desconhecido"
+  binary_not_staged: "o binário %{name} não está disponível neste servidor: %{error}"
+  update_action: "ação de atualização não encontrada"
+  update_aborted: "Atualização cancelada. %{hint}"
+  update_aborted_helper: "Atualização cancelada: o auxiliar com privilégios está inacessível. %{hint}"
+  github_status: "A API do GitHub respondeu %{status}"
+  no_release_binary: "A versão publicada não tem o binário para este servidor"
+  update_started: "Atualização iniciada"
+  update_restarting: "Atualização instalada, reiniciando..."
+  update_restarting_direct: "Atualização instalada (direta), reiniciando..."
+  peer_not_found: "servidor peer %{id} não encontrado"
+  peer_no_url: "o peer %{id} não tem URL definida"
+  peer_describe_unreachable: "consulta: peer inacessível: %{error}"
+  peer_describe_rejected: "consulta recusada pelo peer: %{error}"
+  peer_ip_allocation: "falha ao reservar IPs para os nós remotos: %{error}"
+  peer_propose_unreachable: "proposta: peer inacessível: %{error}"
+  peer_propose_rejected: "proposta recusada pelo peer: %{error}"
+  pair_self: "não é possível parear um core com ele mesmo"
+  pair_target_mesh_on: "a rede mesh do core de destino está ligada; desligue-a antes de parear (v1)"
+  pair_own_mesh_on: "desligue a rede mesh deste core antes de parear (a v1 não junta redes ativas)"
+  pair_own_mesh_off: "ative e configure a rede mesh deste core antes de parear"
+  pair_nodes_not_keyed: "configure primeiro a rede mesh deste core: alguns nós locais ainda não têm chave"
+  own_ip_unknown: "o IP público deste core é desconhecido (configuração server.public_ipv4); defina-o para que o peer consiga nos localizar"
+  too_many_collapsed: "grupos recolhidos demais"
+  deploy_started: "Deploy iniciado"
+  redeploy_started: "Redeploy iniciado"
+  rollback_done: "Rollback concluído"
+  proxy_enabled: "Proxy ativado"
+  proxy_disabled: "Proxy desativado"
+  connection_ok: "Conexão bem-sucedida"
+  agent_online: "O agente está online"
+  local_core: "Core local"
+  admin_created: "Usuário administrador criado"
+  pgdata_recorded: "PGDATA registrado nas variáveis do serviço; os dados já estavam no volume nomeado"
+  pgdata_no_named_volume: "os dados estão em um volume anônimo, mas o serviço não tem um volume nomeado para recebê-los"
+  pgdata_already_named: "os dados já estão em um volume nomeado"
+  helper_permission_denied: "O socket do pier-net-helper (%{socket}) existe, mas o pier-core não consegue se conectar a ele (permissão negada). Ele deve ser root:pier com modo 0660; confira com `ls -l %{socket}`.\n\nCorreção: execute o instalador de novo neste servidor (ele também atualiza o binário auxiliar e o serviço do systemd):\n\n    curl -fsSL https://pier.team/install | sudo bash\n\nOu, para corrigir só o serviço: defina `Group=pier` em /etc/systemd/system/pier-net-helper.service (se preciso, crie antes o grupo com `groupadd --system pier`) e execute `systemctl daemon-reload && systemctl restart pier-net-helper`."
+  helper_not_running: "O pier-net-helper não está em execução (%{socket} não existe), e as atualizações passam por ele. Inicie-o neste servidor e tente de novo:\n\n    sudo systemctl start pier-net-helper\n\nPara que ele continue ativo depois de reiniciar o servidor, execute o instalador uma vez (ele recria e habilita o serviço):\n\n    curl -fsSL https://pier.team/install | sudo bash"
+  invalid_locale: "Idioma não suportado: %{value}"
+  agent_deploy_failed: "falha no deploy pelo agente (%{status}): %{error}"
+  pair_unknown_owner: "o core que iniciou o pareamento (%{url}) não está cadastrado como peer aqui; adicione-o em Servidores primeiro"
+  not_postgres: "o recurso %{id} não é um serviço da família PostgreSQL"
+  cluster_not_cross_server: "ainda não é possível distribuir um cluster de %{name} entre servidores; coloque todos os nós em um único servidor"
+  cluster_one_node_per_server: "clusters de %{name} entre servidores exigem um nó por servidor, pois os nós usam a mesma porta; escolha um servidor diferente para cada um dos %{count} nós"
+  cluster_needs_mesh: "o servidor %{id} não está em uma rede mesh WireGuard ativa; a replicação entre servidores exige a rede ativa em todos os servidores escolhidos"
+  acme_email_rejected: "'%{email}' não pode ser usado no Let's Encrypt: %{reason}"
+  acme_not_an_email: "não é um endereço de e-mail"
+  acme_no_public_suffix: "o domínio não tem um sufixo público"
+  acme_reserved_suffix: "esse sufixo é reservado e o Let's Encrypt o recusa"

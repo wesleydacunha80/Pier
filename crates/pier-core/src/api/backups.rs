@@ -911,10 +911,7 @@ pub async fn restore_backup(
         &state,
         "backup_status",
         Some(&service_id),
-        format!(
-            "Restored '{}' on {name} from backup {backup_id}",
-            body.target_database_name
-        ),
+        crate::alerts::text::say(&state, "restored_from_backup", &[("database", &body.target_database_name), ("name", &name), ("id", &backup_id)]),
     )
     .await;
 
@@ -1009,7 +1006,7 @@ pub async fn restore_database_from_upload(
         &state,
         "backup_status",
         Some(&id),
-        format!("Restored '{dbname}' on {name} from uploaded file '{filename}'"),
+        crate::alerts::text::say(&state, "restored_from_file", &[("database", &dbname), ("name", &name), ("file", &filename)]),
     )
     .await;
 

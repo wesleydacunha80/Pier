@@ -192,20 +192,7 @@ pub fn helper_unreachable_reason(err: &anyhow::Error) -> HelperUnreachable {
 /// Multi-line on purpose — the panel renders it with `whitespace-pre-line`,
 /// so the command has to sit on its own line to stay copy-pasteable.
 pub fn permission_denied_hint() -> String {
-    format!(
-        "The pier-net-helper socket ({HELPER_SOCKET_DEFAULT}) exists, but pier-core cannot \
-         connect to it (permission denied). It must be root:pier mode 0660 — verify with \
-         `ls -l {HELPER_SOCKET_DEFAULT}`.\n\
-         \n\
-         Fix — re-run the installer on this server (updates the helper binary and its \
-         systemd unit too):\n\
-         \n    curl -fsSL https://pier.team/install | sudo bash\n\
-         \n\
-         Or, to only repair the unit: set `Group=pier` in \
-         /etc/systemd/system/pier-net-helper.service (creating the group first with \
-         `groupadd --system pier` if needed), then run \
-         `systemctl daemon-reload && systemctl restart pier-net-helper`."
-    )
+    crate::i18n::te_args("api_messages.helper_permission_denied", &[("socket", HELPER_SOCKET_DEFAULT)])
 }
 
 /// Operator-facing explanation for a missing helper socket on a node whose
@@ -214,15 +201,7 @@ pub fn permission_denied_hint() -> String {
 /// older installer wrote its unit without `[Install]` (it shows as `static`),
 /// so nothing starts it again after a reboot.
 pub fn helper_not_running_hint() -> String {
-    format!(
-        "pier-net-helper is not running ({HELPER_SOCKET_DEFAULT} is missing), and updates \
-         are applied through it. Start it on this server, then retry:\n\
-         \n    sudo systemctl start pier-net-helper\n\
-         \n\
-         To keep it running across reboots, re-run the installer once (it rewrites and \
-         enables the helper unit):\n\
-         \n    curl -fsSL https://pier.team/install | sudo bash"
-    )
+    crate::i18n::te_args("api_messages.helper_not_running", &[("socket", HELPER_SOCKET_DEFAULT)])
 }
 
 #[cfg(unix)]

@@ -312,6 +312,6 @@ pub async fn test(
     }
 
     Ok(Json(
-        serde_json::json!({"ok": true, "message": "Connection successful"}),
+        serde_json::json!({"ok": true, "message": crate::i18n::te("api_messages.connection_ok")}),
     ))
 }

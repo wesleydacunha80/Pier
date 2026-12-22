@@ -802,6 +802,10 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             "/notifications/channels/slack/test",
             post(alerts::channel_slack_test),
         )
+        .route(
+            "/notifications/locale",
+            get(alerts::locale_get).put(alerts::locale_put),
+        )
         .route("/notifications/alerts", get(alerts::preset_list))
         .route("/notifications/alerts/{id}/toggle", post(alerts::toggle))
         // Federation refresh (admin-triggered).

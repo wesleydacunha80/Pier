@@ -9,6 +9,17 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Added
+- Alerts and test messages (email, Telegram, Discord, Slack) are sent in the
+  language chosen in **Settings → Notifications**; they were always in English.
+  Until one is chosen they are sent in Brazilian Portuguese.
+
+### Changed
+- Names and severities of the built-in alerts, progress of Pier, Docker and
+  system updates, and the remaining API errors are translated in the panel
+  (updates and API errors: Portuguese, English elsewhere).
+- Alerts show the comparison as `>` or `<` instead of `gt` or `lt`.
+
 ## [1.9.101] - 2026-12-22
 
 ### Fixed

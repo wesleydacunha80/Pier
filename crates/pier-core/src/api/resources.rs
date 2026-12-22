@@ -584,13 +584,11 @@ async fn deploy_to_target(
         .json(&serde_json::json!({ "stack_name": stack_name, "compose_yaml": yaml }))
         .send()
         .await
-        .map_err(|e| AppError::BadRequest(format!("agent {} unreachable: {e}", conn.host)))?;
+        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.agent_unreachable", &[("host", &conn.host), ("error", &e.to_string())])))?;
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        return Err(AppError::BadRequest(format!(
-            "agent deploy failed ({status}): {body}"
-        )));
+        return Err(AppError::BadRequest(crate::i18n::te_args("api_messages.agent_deploy_failed", &[("status", &status.to_string()), ("error", &body)])));
     }
     let v: serde_json::Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
     Ok(v.get("stdout")
@@ -1344,11 +1342,7 @@ async fn create_catalog_service_inner(
             // Multi-server distributed cluster: each node on its server, cross-
             // server replicas reach the primary at its mesh IP + published port.
             if !cluster_gen::cross_server_cluster_supported(&body.catalog_id) {
-                return Err(AppError::BadRequest(format!(
-                    "cross-server cluster distribution isn't supported for {} yet — \
-                     place all nodes on a single server",
-                    body.catalog_id
-                )));
+                return Err(AppError::BadRequest(crate::i18n::te_args("api_messages.cluster_not_cross_server", &[("name", &body.catalog_id)])));
             }
             // Cassandra/Scylla peers find each other via seeds at a uniform
             // gossip port (7000), so two co-located nodes would collide on it.
@@ -1357,12 +1351,7 @@ async fn create_catalog_service_inner(
             if matches!(body.catalog_id.as_str(), "cassandra" | "scylladb")
                 && unique_servers.len() < node_count
             {
-                return Err(AppError::BadRequest(format!(
-                    "{} cross-server clusters require one node per server (a uniform \
-                     gossip port is shared across nodes); give each of the {node_count} \
-                     nodes a distinct server",
-                    body.catalog_id
-                )));
+                return Err(AppError::BadRequest(crate::i18n::te_args("api_messages.cluster_one_node_per_server", &[("name", &body.catalog_id), ("count", &node_count.to_string())])));
             }
             // Resolve each target server's connection + active mesh IP.
             let mut conns: std::collections::HashMap<String, crate::api::servers::AgentConn> =
@@ -1386,10 +1375,7 @@ async fn create_catalog_service_inner(
                     .ok()
                 };
                 let ip = ip.ok_or_else(|| {
-                    AppError::BadRequest(format!(
-                        "server {sid} is not on an active WireGuard mesh — cross-server \
-                         cluster replication requires the mesh up on every target server"
-                    ))
+                    AppError::BadRequest(crate::i18n::te_args("api_messages.cluster_needs_mesh", &[("id", sid)]))
                 })?;
                 conns.insert(sid.clone(), conn);
                 mesh_ips.insert(sid.clone(), ip);
@@ -3787,7 +3773,7 @@ pub async fn redeploy(
                 .await;
             });
             return Ok(Json(
-                serde_json::json!({"ok": true, "message": "Redeploy pipeline started"}),
+                serde_json::json!({"ok": true, "message": crate::i18n::te("api_messages.redeploy_started")}),
             ));
         }
     }

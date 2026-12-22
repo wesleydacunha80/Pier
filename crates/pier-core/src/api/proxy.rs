@@ -40,7 +40,7 @@ pub async fn enable(State(state): State<SharedState>) -> AppResult<impl IntoResp
     .map_err(|e| anyhow::anyhow!("Traefik enable task failed: {e}"))??;
 
     Ok(Json(
-        serde_json::json!({"ok": true, "message": "Proxy enabled"}),
+        serde_json::json!({"ok": true, "message": crate::i18n::te("api_messages.proxy_enabled")}),
     ))
 }
 
@@ -60,7 +60,7 @@ pub async fn disable(State(state): State<SharedState>) -> AppResult<impl IntoRes
     )?;
 
     Ok(Json(
-        serde_json::json!({"ok": true, "message": "Proxy disabled"}),
+        serde_json::json!({"ok": true, "message": crate::i18n::te("api_messages.proxy_disabled")}),
     ))
 }
 
@@ -167,18 +167,16 @@ fn validate_acme_email(email: &str) -> Result<(), AppError> {
         return Ok(()); // clearing the setting is allowed
     }
     let reject = |reason: &str| {
-        Err(AppError::BadRequest(format!(
-            "'{email}' cannot be used for Let's Encrypt: {reason}"
-        )))
+        Err(AppError::BadRequest(crate::i18n::te_args("api_messages.acme_email_rejected", &[("email", email), ("reason", &crate::i18n::te(&format!("api_messages.{reason}")))])))
     };
     let Some((local, domain)) = email.split_once('@') else {
-        return reject("not an email address");
+        return reject("acme_not_an_email");
     };
     if local.is_empty() || domain.is_empty() {
-        return reject("not an email address");
+        return reject("acme_not_an_email");
     }
     if !domain.contains('.') {
-        return reject("the domain has no public suffix");
+        return reject("acme_no_public_suffix");
     }
     const RESERVED: &[&str] = &[
         ".local",
@@ -190,7 +188,7 @@ fn validate_acme_email(email: &str) -> Result<(), AppError> {
     ];
     let lower = domain.to_ascii_lowercase();
     if RESERVED.iter().any(|s| lower.ends_with(s)) {
-        return reject("that suffix is reserved and Let's Encrypt rejects it");
+        return reject("acme_reserved_suffix");
     }
     Ok(())
 }

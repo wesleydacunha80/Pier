@@ -1235,12 +1235,12 @@ fn finish_deployment(
             let (metric, context) = if status_owned == "failed" {
                 (
                     "deploy_status",
-                    format!("Service: {service_name}\nDeploy {did} failed:\n{excerpt}"),
+                    crate::alerts::text::say(&s, "deploy_failed", &[("service", &service_name), ("id", &did), ("output", &excerpt)]),
                 )
             } else {
                 (
                     "deploy_success",
-                    format!("Service: {service_name}\nDeploy {did} succeeded"),
+                    crate::alerts::text::say(&s, "deploy_succeeded", &[("service", &service_name), ("id", &did)]),
                 )
             };
             crate::alerts::hooks::fire_event(&s, metric, Some(&sid), context).await;

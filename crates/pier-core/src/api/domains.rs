@@ -1108,13 +1108,10 @@ async fn agent_file_op(
         .json(&serde_json::json!({ "path": path, "content": content, "delete": delete }))
         .send()
         .await
-        .map_err(|e| AppError::BadRequest(format!("agent files unreachable: {e}")))?;
+        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.agent_files_unreachable", &[("error", &e.to_string())])))?;
     if !resp.status().is_success() {
         let status = resp.status();
-        return Err(AppError::BadRequest(format!(
-            "agent files {status}: {}",
-            resp.text().await.unwrap_or_default()
-        )));
+        return Err(AppError::BadRequest(crate::i18n::te_args("api_messages.agent_files_rejected", &[("status", &status.to_string()), ("error", &resp.text().await.unwrap_or_default())])));
     }
     Ok(())
 }
@@ -1161,13 +1158,10 @@ async fn ensure_agent_traefik(
         .json(&serde_json::json!({ "stack_name": "pier-traefik", "compose_yaml": compose }))
         .send()
         .await
-        .map_err(|e| AppError::BadRequest(format!("agent traefik deploy: {e}")))?;
+        .map_err(|e| AppError::BadRequest(crate::i18n::te_args("api_messages.agent_traefik_deploy", &[("error", &e.to_string())])))?;
     if !resp.status().is_success() {
         let status = resp.status();
-        return Err(AppError::BadRequest(format!(
-            "agent traefik deploy {status}: {}",
-            resp.text().await.unwrap_or_default()
-        )));
+        return Err(AppError::BadRequest(crate::i18n::te_args("api_messages.agent_traefik_rejected", &[("status", &status.to_string()), ("error", &resp.text().await.unwrap_or_default())])));
     }
     Ok(())
 }

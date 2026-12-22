@@ -146,7 +146,7 @@ pub async fn setup(
     audit::log(&state, AuthEvent::Setup, Some(&id), ip, ua, details);
     tracing::info!("Admin user '{}' created", username);
     Ok(Json(
-        serde_json::json!({"ok": true, "message": "Admin user created"}),
+        serde_json::json!({"ok": true, "message": crate::i18n::te("api_messages.admin_created")}),
     ))
 }
 

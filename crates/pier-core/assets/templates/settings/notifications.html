@@ -28,6 +28,23 @@
         <div x-show="!anyChannelActive()" x-cloak class="px-3 py-2 text-xs rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-500">
             {{ t('settings_notifications.no_channel_warning') }}
         </div>
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 flex items-center justify-between gap-4 flex-wrap">
+            <div class="min-w-0 flex-1">
+                <label for="message-language" class="text-sm font-medium text-gray-900 dark:text-white">{{ t('settings_notifications.message_language_label') }}</label>
+                <p class="text-xs text-gray-500 mt-0.5">{{ t('settings_notifications.message_language_help') }}</p>
+            </div>
+            <select id="message-language" x-model="messageLocale" @change="saveLocale()" :disabled="savingLocale || !messageLocale"
+                    class="text-sm bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-2 text-gray-900 dark:text-white disabled:opacity-50">
+                <option value="pt-BR">Português (Brasil)</option>
+                <option value="en">English</option>
+                <option value="es">Español</option>
+                <option value="fr">Français</option>
+                <option value="de">Deutsch</option>
+                <option value="ru">Русский</option>
+                <option value="ja">日本語</option>
+                <option value="zh-CN">中文</option>
+            </select>
+        </div>
         <template x-for="group in groupedRules()" :key="group.label">
             <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
                 <h3 class="text-sm font-medium text-gray-900 dark:text-white mb-3" x-text="group.label"></h3>
@@ -41,7 +58,7 @@
                                           'bg-yellow-100 dark:bg-yellow-500/10 text-yellow-600 dark:text-yellow-400': rule.severity === 'warning',
                                           'bg-red-100 dark:bg-red-500/10 text-red-600 dark:text-red-400': rule.severity === 'critical'
                                       }"
-                                      x-text="rule.severity"></span>
+                                      x-text="severityLabels[rule.severity] || rule.severity"></span>
                                 <div class="min-w-0 flex-1">
                                     <p class="text-sm text-gray-900 dark:text-white truncate" x-text="rule.name"></p>
                                     <p class="text-xs text-gray-500 truncate" x-text="formatRuleHint(rule)"></p>
@@ -377,6 +394,14 @@ function notificationsPage() {
             resend: { api_key: '', has_api_key: false },
         },
         rules: [],
+        severityLabels: {
+            info: '{{ t('settings_notifications.severity_info') }}',
+            warning: '{{ t('settings_notifications.severity_warning') }}',
+            critical: '{{ t('settings_notifications.severity_critical') }}',
+        },
+        messageLocale: '',
+        savedLocale: '',
+        savingLocale: false,
         togglingId: null,
         savingThresholdId: null,
         saving: false,
@@ -396,6 +421,7 @@ function notificationsPage() {
                 this.loadDiscord(),
                 this.loadSlack(),
                 this.loadRules(),
+                this.loadLocale(),
             ]);
             this.updateTabBadges();
         },
@@ -426,6 +452,33 @@ function notificationsPage() {
             try {
                 this.rules = await fetch('/api/v1/notifications/alerts').then(r => r.json());
             } catch (e) { this.showToast('{{ t('settings_notifications.load_alerts_failed') }}' + e.message, true); }
+        },
+
+        async loadLocale() {
+            try {
+                const r = await fetch('/api/v1/notifications/locale');
+                const j = await r.json();
+                if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+                this.messageLocale = this.savedLocale = j.locale;
+            } catch (e) { this.showToast('{{ t('settings_notifications.load_alerts_failed') }}' + e.message, true); }
+        },
+
+        async saveLocale() {
+            this.savingLocale = true;
+            try {
+                const r = await fetch('/api/v1/notifications/locale', {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ locale: this.messageLocale }),
+                });
+                const j = await r.json();
+                if (!r.ok || j.error) throw new Error(j.error || ('HTTP ' + r.status));
+                this.savedLocale = this.messageLocale;
+                this.showToast('{{ t('settings_notifications.message_language_saved') }}');
+            } catch (e) {
+                this.messageLocale = this.savedLocale;
+                this.showToast('{{ t('settings_notifications.update_failed') }}' + e.message, true);
+            }
+            this.savingLocale = false;
         },
 
         groupedRules() {

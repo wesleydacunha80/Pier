@@ -10,7 +10,7 @@ use lettre::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::alerts::types::{format_metric_label, severity_prefix, AlertMessage};
+use crate::alerts::types::{severity_prefix, AlertMessage};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -58,44 +58,23 @@ pub async fn send(cfg: &EmailConfig, msg: &AlertMessage) -> anyhow::Result<()> {
 }
 
 fn format_subject(msg: &AlertMessage) -> String {
-    let sev = msg.severity.to_uppercase();
-    let state = if msg.state == "resolved" {
-        "RESOLVED"
-    } else {
-        sev.as_str()
-    };
-    format!("[Pier/{}] {}", state, msg.rule_name)
+    format!("[Pier/{}] {}", msg.state_label(), msg.rule_name)
 }
 
 fn format_body_text(msg: &AlertMessage) -> String {
     let state_label = if msg.state == "resolved" {
-        "RESOLVED".to_string()
+        msg.state_label()
     } else {
-        format!(
-            "{} {}",
-            severity_prefix(&msg.severity),
-            msg.severity.to_uppercase()
-        )
+        format!("{} {}", severity_prefix(&msg.severity), msg.state_label())
     };
     let mut lines = vec![format!("{state_label} — {}", msg.rule_name)];
     if let Some(srv) = &msg.server_label {
-        lines.push(format!("Server: {srv}"));
+        lines.push(format!("{}: {srv}", msg.text("server")));
     }
-    lines.push(format!("Scope: {}", msg.scope_label));
+    lines.push(format!("{}: {}", msg.text("scope"), msg.scope_label));
 
-    let unit = match msg.metric.as_str() {
-        "cpu" | "ram" | "disk" | "container_cpu" | "container_ram" => "%",
-        "ssl_expiry" => " days",
-        _ => "",
-    };
-    let label = format_metric_label(&msg.metric);
-    if let (Some(val), Some(thr)) = (msg.value, msg.threshold) {
-        lines.push(format!(
-            "{label}: {val:.2}{unit} (threshold: {} {thr:.2}{unit})",
-            msg.comparison
-        ));
-    } else if let Some(val) = msg.value {
-        lines.push(format!("{label}: {val:.2}{unit}"));
+    if let Some(value) = msg.value_text() {
+        lines.push(format!("{}: {value}", msg.metric_label()));
     }
     if let Some(ctx) = &msg.context {
         if !ctx.is_empty() {
@@ -103,7 +82,7 @@ fn format_body_text(msg: &AlertMessage) -> String {
             lines.push(ctx.clone());
         }
     }
-    lines.push(format!("Time: {}", msg.time_str));
+    lines.push(format!("{}: {}", msg.text("time"), msg.time_str));
     lines.join("\n")
 }
 

@@ -195,17 +195,13 @@ pub async fn propose(
         let cfg = MeshConfig::load(&db).map_err(AppError::Internal)?;
         if cfg.enabled {
             return Err(AppError::Conflict(
-                "disable this core's mesh before pairing (v1 does not merge live meshes)".into(),
+                crate::i18n::te("api_messages.pair_own_mesh_on"),
             ));
         }
         let owner_id = find_peer_by_base_url(&db, &body.owner_base_url)
             .map_err(AppError::Internal)?
             .ok_or_else(|| {
-                AppError::BadRequest(format!(
-                    "the initiating core ({}) is not registered as a peer here — \
-                     add it under Servers as a peer first",
-                    body.owner_base_url
-                ))
+                AppError::BadRequest(crate::i18n::te_args("api_messages.pair_unknown_owner", &[("url", &body.owner_base_url)]))
             })?;
         let our_uid = ensure_core_uid(&db).map_err(AppError::Internal)?;
 
@@ -247,7 +243,7 @@ pub async fn propose(
         };
         for (sid, host) in &our_nodes {
             let ip = assign.get(sid.as_str()).ok_or_else(|| {
-                AppError::BadRequest(format!("owner sent no IP assignment for our node {sid}"))
+                AppError::BadRequest(crate::i18n::te_args("api_messages.no_ip_for_node", &[("id", sid)]))
             })?;
             let endpoint = crate::network::address::authority(host, body.listen_port.into());
             tx.execute(

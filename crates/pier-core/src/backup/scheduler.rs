@@ -201,7 +201,7 @@ async fn run_single_backup(state: &SharedState, due: &DueSchedule) -> anyhow::Re
                 state,
                 "backup_status",
                 Some(&due.service_id),
-                format!("Backup dump failed for {name}: {e}"),
+                crate::alerts::text::say(state, "backup_dump_failed", &[("name", &name), ("error", &e.to_string())]),
             )
             .await;
             return Err(e);
@@ -238,7 +238,7 @@ async fn run_single_backup(state: &SharedState, due: &DueSchedule) -> anyhow::Re
             state,
             "backup_status",
             Some(&due.service_id),
-            format!("Backup upload failed for {name}: {e}"),
+            crate::alerts::text::say(state, "backup_upload_failed", &[("name", &name), ("error", &e.to_string())]),
         )
         .await;
         return Err(e);
@@ -304,7 +304,7 @@ async fn run_single_backup(state: &SharedState, due: &DueSchedule) -> anyhow::Re
         state,
         "backup_success",
         Some(&due.service_id),
-        format!("Backup succeeded for {name} ({size} bytes → {s3_key})"),
+        crate::alerts::text::say(state, "backup_succeeded", &[("name", &name), ("size", &size.to_string()), ("key", &s3_key)]),
     )
     .await;
 
