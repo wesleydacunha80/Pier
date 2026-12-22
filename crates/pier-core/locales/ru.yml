@@ -3054,6 +3054,7 @@ status_words:
   timeout: "превышено время"
   unreachable: "недоступно"
 state_labels:
+  sleeping: "спит"
   running: "работает"
   stopped: "остановлен"
   exited: "завершён"

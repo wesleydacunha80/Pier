@@ -9,6 +9,31 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.104] - 2026-12-22
+
+### Added
+- **Auto-healing** (**Settings → Auto-healing**). On by default:
+  - Services stuck in a restart loop, never started or without their container
+    are brought back: up to 5 attempts, then one alert. Containers stopped by
+    hand are left alone. Restarting containers whose health check fails is
+    optional.
+  - The disk is cleaned when it is 85 % full, at most every 6 hours.
+  - Traefik is restarted at night to retry certificates with less than 14 days
+    left, up to 3 times.
+- **Sleep when idle**, off by default, for each service (service page, Advanced,
+  or `auto_sleep_minutes` in `PUT /resources/{id}/settings`). The container
+  stops after the chosen time without traffic and the next visit starts it,
+  showing a waiting page meanwhile. Only for services with one container, a
+  domain and no public port; not for databases.
+- The built-in alerts "container down" and "container restarts" are now sent;
+  nothing triggered them before.
+
+### Fixed
+- A domain shown as "expiring" or "expired" stayed that way after its
+  certificate was renewed, and the expiry of most certificates was not read.
+- Starting or restarting a service with an image from a private registry sends
+  the registry credentials of its project.
+
 ## [1.9.103] - 2026-12-22
 
 ### Added

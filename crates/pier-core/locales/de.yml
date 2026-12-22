@@ -2514,6 +2514,7 @@ status_words:
 # Short labels for raw state and category values shown as badges
 # (stateLabel() in base.html; keys listed in i18n::STATE_LABELS).
 state_labels:
+  sleeping: "im Ruhezustand"
   running: "läuft"
   stopped: "gestoppt"
   exited: "beendet"

@@ -2,6 +2,7 @@ pub mod account;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
+pub mod auto_healing;
 pub mod backups;
 pub mod canvas;
 pub mod catalog;
@@ -735,6 +736,11 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             "/system/cleanup-settings",
             get(system::cleanup_settings_get).put(system::cleanup_settings_update),
         )
+        .route(
+            "/system/auto-healing",
+            get(auto_healing::get).put(auto_healing::update),
+        )
+        .route("/system/auto-healing/run", post(auto_healing::run))
         .route("/system/update", post(system::update_now))
         .route("/system/update-status", get(system::update_status))
         .route("/system/updates", get(system::updates_get))

@@ -2966,6 +2966,7 @@ status_words:
   timeout: "con tiempo agotado"
   unreachable: "inaccesible"
 state_labels:
+  sleeping: "en reposo"
   running: "en ejecución"
   stopped: "detenido"
   exited: "finalizado"

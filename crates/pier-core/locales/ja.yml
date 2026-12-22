@@ -2944,6 +2944,7 @@ status_words:
   timeout: "タイムアウト"
   unreachable: "到達不能"
 state_labels:
+  sleeping: "スリープ中"
   running: "実行中"
   stopped: "停止"
   exited: "終了"

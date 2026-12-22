@@ -2981,6 +2981,7 @@ status_words:
   timeout: "délai dépassé"
   unreachable: "injoignable"
 state_labels:
+  sleeping: "en veille"
   running: "en cours"
   stopped: "arrêté"
   exited: "terminé"
