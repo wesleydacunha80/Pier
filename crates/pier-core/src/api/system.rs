@@ -35,6 +35,11 @@ pub async fn metrics() -> AppResult<impl IntoResponse> {
     Ok(Json(serde_json::json!({
         "cpu_usage": format!("{cpu_usage:.1}"),
         "cpu_count": sys.cpus().len(),
+        "cpu_brand": sys.cpus().first().map(|c| c.brand().trim()).unwrap_or(""),
+        "load_average": System::load_average().map(|l| l.one).unwrap_or_default(),
+        "kernel": System::kernel_version().unwrap_or_default(),
+        // On Linux the list also holds threads; count processes only.
+        "processes": sys.processes().values().filter(|p| p.thread_kind().is_none()).count(),
         "memory_total": total_memory,
         "memory_used": used_memory,
         "memory_percent": format!("{:.1}", (used_memory as f64 / total_memory.max(1) as f64) * 100.0),
@@ -42,6 +47,16 @@ pub async fn metrics() -> AppResult<impl IntoResponse> {
         "hostname": System::host_name().unwrap_or_default(),
         "os": System::long_os_version().unwrap_or_default(),
         "disks": disks,
+    })))
+}
+
+/// GET /api/v1/system/metrics/history
+pub async fn metrics_history() -> AppResult<impl IntoResponse> {
+    let (points, last_age_secs) = crate::sysmetrics::history();
+    Ok(Json(serde_json::json!({
+        "interval_secs": crate::sysmetrics::HISTORY_INTERVAL_SECS,
+        "last_age_secs": last_age_secs,
+        "points": points,
     })))
 }
 

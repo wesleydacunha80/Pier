@@ -46,6 +46,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "Показать или скрыть меню"
+  toggle_theme: "Переключить светлую/тёмную тему"
   support_pier: Поддержать Pier
   deploy_in_progress: Выполняется
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -78,6 +80,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "Ядро"
+  processor: "Процессор"
+  processes: "Процессы"
+  load: "Нагрузка"
+  free: "свободно"
+  now: "сейчас"
+  min: "Мин"
+  avg: "Сред"
+  max: "Макс"
+  collecting: "Сбор данных…"
   title: Обзор
   subtitle: Состояние системы и использование ресурсов
   architecture: Архитектура

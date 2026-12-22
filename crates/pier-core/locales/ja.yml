@@ -47,6 +47,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "メニューの開閉"
+  toggle_theme: "ライト/ダークテーマの切り替え"
   support_pier: Pierを支援
   deploy_in_progress: 進行中
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -76,6 +78,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "カーネル"
+  processor: "プロセッサ"
+  processes: "プロセス"
+  load: "負荷"
+  free: "空き"
+  now: "現在"
+  min: "最小"
+  avg: "平均"
+  max: "最大"
+  collecting: "データを収集中…"
   title: ダッシュボード
   subtitle: システムの概要とリソース使用状況
   architecture: アーキテクチャ

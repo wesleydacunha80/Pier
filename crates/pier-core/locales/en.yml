@@ -52,6 +52,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "Toggle menu"
+  toggle_theme: "Toggle light/dark theme"
   support_pier: Support Pier
   deploy_in_progress: In Progress
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -82,6 +84,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "Kernel"
+  processor: "Processor"
+  processes: "Processes"
+  load: "Load"
+  free: "free"
+  now: "now"
+  min: "Min"
+  avg: "Avg"
+  max: "Max"
+  collecting: "Collecting data…"
   title: Dashboard
   subtitle: System overview and resource usage
   architecture: Architecture

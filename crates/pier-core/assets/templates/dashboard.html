@@ -2,6 +2,18 @@
 {% block title %}{{ t('dashboard.title') }}{% endblock %}
 
 {% block content %}
+<style>
+    .dash-strip { display: grid; gap: 1px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (min-width: 640px) { .dash-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 1280px) { .dash-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+    .dash-cell { padding: .875rem 1.25rem; min-width: 0; }
+    .dash-label { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .25rem; }
+    .dash-big { font-size: 3.25rem; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: .5rem; }
+    .dash-plot { position: relative; height: 7rem; border-bottom-width: 1px; }
+    .dash-plot svg { display: block; width: 100%; height: 100%; }
+    .dash-cursor { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
+    .dash-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+</style>
 <div class="p-6 space-y-6" x-data="dashboardData()">
     <!-- Header -->
     <div class="flex items-center justify-between">
@@ -16,100 +28,126 @@
         </a>
     </div>
 
-    <!-- Server Health + Quick Stats -->
-    <div class="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        <!-- CPU -->
-        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-4">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.cpu_usage') }}</span>
-                <svg class="w-4 h-4 text-blue-500 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/></svg>
-            </div>
-            <div class="text-2xl font-bold text-gray-900 dark:text-white" x-text="metrics.cpu_usage + '%'">--%</div>
-            <div class="text-xs text-gray-500 mt-1" x-text="pl(metrics.cpu_count, {{ pf('dashboard.cores_n') }})">-- {{ t('dashboard.cores') }}</div>
-            <div class="mt-3 h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
-                <div class="h-full bg-blue-500 rounded-full transition-all duration-500"
-                     :style="'width: ' + metrics.cpu_usage + '%'"></div>
-            </div>
+    <!-- Host facts -->
+    <div class="dash-strip bg-gray-200 dark:bg-gray-800 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden">
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.hostname') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="metrics.hostname || '--'">--</p>
         </div>
-
-        <!-- Memory (clickable — opens container stats popup) -->
-        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-4 cursor-pointer hover:border-green-300 dark:hover:border-green-700 transition-colors"
-             @click="showMemoryDetail = true; loadContainerStats()">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.memory') }}</span>
-                <svg class="w-4 h-4 text-green-500 dark:text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-            </div>
-            <div class="text-2xl font-bold text-gray-900 dark:text-white" x-text="metrics.memory_percent + '%'">--%</div>
-            <div class="text-xs text-gray-500 mt-1" x-text="formatBytes(metrics.memory_used) + ' / ' + formatBytes(metrics.memory_total)">-- / --</div>
-            <div class="mt-3 h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
-                <div class="h-full bg-green-500 rounded-full transition-all duration-500"
-                     :style="'width: ' + metrics.memory_percent + '%'"></div>
-            </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.os') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="metrics.os || '--'" :title="metrics.os">--</p>
         </div>
-
-        <!-- Disk (clickable — opens disk usage popup) -->
-        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-4 cursor-pointer hover:border-yellow-300 dark:hover:border-yellow-700 transition-colors"
-             @click="showDiskDetail = true; loadDiskUsage()">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.disk') }}</span>
-                <svg class="w-4 h-4 text-yellow-500 dark:text-yellow-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"/></svg>
-            </div>
-            <template x-if="metrics.disks && metrics.disks.length > 0">
-                <div>
-                    <div class="text-2xl font-bold text-gray-900 dark:text-white"
-                         x-text="diskPercent(metrics.disks[0]) + '%'">--%</div>
-                    <div class="text-xs text-gray-500 mt-1"
-                         x-text="formatBytes(metrics.disks[0].total - metrics.disks[0].available) + ' / ' + formatBytes(metrics.disks[0].total)">-- / --</div>
-                    <div class="mt-3 h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
-                        <div class="h-full bg-yellow-500 rounded-full transition-all duration-500"
-                             :style="'width: ' + diskPercent(metrics.disks[0]) + '%'"></div>
-                    </div>
-                </div>
-            </template>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.kernel') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="metrics.kernel || '--'" :title="metrics.kernel">--</p>
         </div>
-
-        <!-- Quick Stats -->
-        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-4">
-            <div class="flex items-center justify-between mb-3">
-                <span class="text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.containers') }}</span>
-                <svg class="w-4 h-4 text-purple-500 dark:text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
-            </div>
-            <div class="text-2xl font-bold text-gray-900 dark:text-white" x-text="docker.containers ?? 0">0</div>
-            <div class="flex items-center gap-3 mt-1">
-                <span class="text-xs text-green-600 dark:text-green-400" x-text="(docker.containers_running ?? 0) + ' {{ t('dashboard.running') }}'">0 {{ t('dashboard.running') }}</span>
-                <span class="text-xs text-gray-500" x-text="(docker.containers_stopped ?? 0) + ' {{ t('dashboard.stopped') }}'">0 {{ t('dashboard.stopped') }}</span>
-            </div>
-            <div class="mt-3 text-xs text-gray-500" x-text="'{{ t('dashboard.projects') }}: ' + projects.length">{{ t('dashboard.projects') }}: 0</div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.processor') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="metrics.cpu_brand || '--'" :title="metrics.cpu_brand">--</p>
+        </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.uptime') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="formatUptime(metrics.uptime)">--</p>
+        </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.processes') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="metrics.processes ?? '--'">--</p>
         </div>
     </div>
 
-    <!-- Docker Info + Projects -->
+    <!-- CPU, memory (opens container stats), disk (opens disk usage) -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <!-- Docker Engine -->
-        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
-            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">{{ t('dashboard.docker_engine') }}</h3>
-            <div class="space-y-3">
-                <div class="flex justify-between text-sm">
-                    <span class="text-gray-500">{{ t('dashboard.version') }}</span>
-                    <span class="text-gray-800 dark:text-gray-200" x-text="docker.version || '--'">--</span>
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 text-center">
+            <span class="dash-label text-gray-500 dark:text-gray-400">{{ t('dashboard.cpu_usage') }}</span>
+            <div class="dash-big text-gray-900 dark:text-white"><span x-text="Math.round(Number(metrics.cpu_usage))">--</span><span class="text-lg text-gray-500">%</span></div>
+            <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-500" :class="level(Number(metrics.cpu_usage))" :style="'width: ' + (Number(metrics.cpu_usage) || 0) + '%'"></div>
+            </div>
+            <p class="text-xs text-gray-500 mt-3" x-text="pl(metrics.cpu_count, {{ pf('dashboard.cores_n') }}) + ' · {{ t('dashboard.load') }} ' + (metrics.load_average ?? 0).toFixed(2)">--</p>
+        </div>
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 text-center cursor-pointer hover:border-blue-300" @click="showMemoryDetail = true; loadContainerStats()">
+            <span class="dash-label text-gray-500 dark:text-gray-400">{{ t('dashboard.memory') }}</span>
+            <div class="dash-big text-gray-900 dark:text-white"><span x-text="Math.round(Number(metrics.memory_percent))">--</span><span class="text-lg text-gray-500">%</span></div>
+            <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-500" :class="level(Number(metrics.memory_percent))" :style="'width: ' + (Number(metrics.memory_percent) || 0) + '%'"></div>
+            </div>
+            <p class="text-xs text-gray-500 mt-3" x-text="formatBytes(metrics.memory_used) + ' / ' + formatBytes(metrics.memory_total)">--</p>
+        </div>
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5 text-center cursor-pointer hover:border-blue-300" @click="showDiskDetail = true; loadDiskUsage()">
+            <span class="dash-label text-gray-500 dark:text-gray-400">{{ t('dashboard.disk') }}</span>
+            <div class="dash-big text-gray-900 dark:text-white"><span x-text="Math.round(Number(diskPercent(metrics.disks?.[0])))">--</span><span class="text-lg text-gray-500">%</span></div>
+            <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-500" :class="level(Number(diskPercent(metrics.disks?.[0])))" :style="'width: ' + (Number(diskPercent(metrics.disks?.[0])) || 0) + '%'"></div>
+            </div>
+            <p class="text-xs text-gray-500 mt-3" x-text="metrics.disks?.[0] ? formatBytes(metrics.disks[0].total - metrics.disks[0].available) + ' / ' + formatBytes(metrics.disks[0].total) + ' · ' + formatBytes(metrics.disks[0].available) + ' {{ t('dashboard.free') }}' : '--'">--</p>
+        </div>
+    </div>
+
+    <!-- 24h history (plain SVG, no chart library) -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <template x-for="chart in charts" :key="chart.key">
+            <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5" x-data="{ at: null }">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="dash-label text-gray-500 dark:text-gray-400" x-text="chart.title + ' · 24h'"></span>
+                    <span class="text-sm tabular-nums text-gray-900 dark:text-white" x-text="pointLabel(chart.key, at)"></span>
                 </div>
-                <div class="flex justify-between text-sm">
-                    <span class="text-gray-500">{{ t('dashboard.api_version') }}</span>
-                    <span class="text-gray-800 dark:text-gray-200" x-text="docker.api_version || '--'">--</span>
+                <div class="dash-plot border-gray-200 dark:border-gray-800"
+                     @mousemove="at = indexAt($event, chart.key)" @mouseleave="at = null">
+                    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" :style="'color:' + chart.color">
+                        <path d="M0 25H100M0 50H100M0 75H100" stroke="currentColor" stroke-opacity=".15" fill="none" vector-effect="non-scaling-stroke"/>
+                        <path :d="areaPath(chart.key)" fill="currentColor" fill-opacity=".12"/>
+                        <path :d="linePath(chart.key)" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                    </svg>
+                    <div x-show="at !== null" class="dash-cursor bg-gray-400" :style="{ left: position(chart.key, at) + '%' }"></div>
+                    <p x-show="series(chart.key).length < 2" class="dash-empty text-xs text-gray-500">{{ t('dashboard.collecting') }}</p>
                 </div>
-                <div class="flex justify-between text-sm">
-                    <span class="text-gray-500">{{ t('dashboard.storage_driver') }}</span>
-                    <span class="text-gray-800 dark:text-gray-200" x-text="docker.storage_driver || '--'">--</span>
+                <div class="flex items-center justify-between text-[10px] text-gray-500 mt-1">
+                    <span x-text="series(chart.key).length > 1 ? ago(age(chart.key, 0)) : ''"></span>
+                    <span>{{ t('dashboard.now') }}</span>
                 </div>
-                <div class="flex justify-between text-sm">
-                    <span class="text-gray-500">{{ t('dashboard.images') }}</span>
-                    <span class="text-gray-800 dark:text-gray-200" x-text="docker.images ?? '--'">--</span>
+                <div class="flex items-center justify-between text-xs text-gray-500 mt-3 tabular-nums">
+                    <span x-text="'{{ t('dashboard.min') }} ' + stat(chart.key, 'min')"></span>
+                    <span x-text="'{{ t('dashboard.avg') }} ' + stat(chart.key, 'avg')"></span>
+                    <span x-text="'{{ t('dashboard.max') }} ' + stat(chart.key, 'max')"></span>
                 </div>
             </div>
+        </template>
+    </div>
+
+    <!-- Docker -->
+    <div>
+        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ t('dashboard.docker_engine') }}</h3>
+        <div class="dash-strip bg-gray-200 dark:bg-gray-800 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden">
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.containers') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="(docker.containers_running ?? 0) + ' / ' + (docker.containers ?? 0) + ' {{ t('dashboard.running') }}'">--</p>
         </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.images') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="docker.images ?? '--'">--</p>
+        </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.projects') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="projects.length">--</p>
+        </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.version') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="docker.version || '--'">--</p>
+        </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.api_version') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="docker.api_version || '--'">--</p>
+        </div>
+        <div class="dash-cell bg-white dark:bg-gray-900">
+            <span class="dash-label text-gray-500">{{ t('dashboard.storage_driver') }}</span>
+            <p class="text-sm text-gray-800 dark:text-gray-200 truncate" x-text="docker.storage_driver || '--'">--</p>
+        </div>
+        </div>
+    </div>
 
         <!-- Projects -->
-        <div class="lg:col-span-2 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
             <div class="flex items-center justify-between mb-4">
                 <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.projects') }}</h3>
                 <a href="/projects" class="text-xs text-blue-600 dark:text-blue-400 hover:underline">{{ t('common.view_all') }}</a>
@@ -131,26 +169,6 @@
                 </template>
             </div>
         </div>
-    </div>
-
-    <!-- System Info -->
-    <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
-        <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">{{ t('dashboard.system') }}</h3>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-            <div>
-                <span class="text-gray-500">{{ t('dashboard.hostname') }}</span>
-                <p class="text-gray-800 dark:text-gray-200 mt-0.5" x-text="metrics.hostname || '--'">--</p>
-            </div>
-            <div>
-                <span class="text-gray-500">{{ t('dashboard.os') }}</span>
-                <p class="text-gray-800 dark:text-gray-200 mt-0.5" x-text="metrics.os || '--'">--</p>
-            </div>
-            <div>
-                <span class="text-gray-500">{{ t('dashboard.uptime') }}</span>
-                <p class="text-gray-800 dark:text-gray-200 mt-0.5" x-text="formatUptime(metrics.uptime)">--</p>
-            </div>
-        </div>
-    </div>
 
     <!-- Remote Servers (only shown when remote servers exist) -->
     <div x-show="remoteServers.length > 0" class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
@@ -280,6 +298,13 @@
 function dashboardData() {
     return {
         metrics: {},
+        history: { points: [], interval_secs: 300, last_age_secs: 0 },
+        ticks: 0,
+        charts: [
+            { key: 0, title: {{ t('dashboard.cpu_usage') | tojson }}, color: '#22c55e' },
+            { key: 1, title: {{ t('dashboard.memory') | tojson }}, color: '#6366f1' },
+            { key: 2, title: {{ t('dashboard.disk') | tojson }}, color: '#d97706' },
+        ],
         docker: {},
         projects: [],
         showMemoryDetail: false,
@@ -305,10 +330,13 @@ function dashboardData() {
         },
         async init() {
             await this.refresh();
-            setInterval(() => this.refreshMetrics(), 5000);
+            setInterval(() => {
+                this.refreshMetrics();
+                if (++this.ticks % 12 === 0) this.refreshHistory();
+            }, 5000);
         },
         async refresh() {
-            await Promise.all([this.refreshMetrics(), this.refreshProjects(), this.refreshServers()]);
+            await Promise.all([this.refreshMetrics(), this.refreshProjects(), this.refreshServers(), this.refreshHistory()]);
         },
         async refreshServers() {
             try {
@@ -325,6 +353,57 @@ function dashboardData() {
                 this.metrics = m;
                 this.docker = d;
             } catch (e) { /* silent */ }
+        },
+        async refreshHistory() {
+            try {
+                const res = await fetch('/api/v1/system/metrics/history');
+                if (res.ok) this.history = await res.json();
+            } catch (e) { /* silent */ }
+        },
+        // Stored points plus the live reading as the newest one.
+        series(k) {
+            const stored = this.history.points.map(p => p[k]);
+            const live = [this.metrics.cpu_usage, this.metrics.memory_percent,
+                this.metrics.disks?.[0] ? this.diskPercent(this.metrics.disks[0]) : undefined][k];
+            return live === undefined ? stored : [...stored, Number(live)];
+        },
+        position(k, i) {
+            return i / Math.max(this.series(k).length - 1, 1) * 100;
+        },
+        linePath(k) {
+            const values = this.series(k);
+            if (values.length < 2) return '';
+            return values.map((v, i) => (i ? 'L' : 'M') + this.position(k, i).toFixed(2) + ' ' + (100 - v).toFixed(2)).join('');
+        },
+        areaPath(k) {
+            const line = this.linePath(k);
+            return line && line + 'L100 100L0 100Z';
+        },
+        indexAt(event, k) {
+            const n = this.series(k).length;
+            if (n < 2) return null;
+            const box = event.currentTarget.getBoundingClientRect();
+            return Math.max(0, Math.min(n - 1, Math.round((event.clientX - box.left) / box.width * (n - 1))));
+        },
+        age(k, i) {
+            const fromEnd = this.series(k).length - 1 - i;
+            return fromEnd ? this.history.last_age_secs + (fromEnd - 1) * this.history.interval_secs : 0;
+        },
+        pointLabel(k, i) {
+            const values = this.series(k);
+            if (!values.length) return '--';
+            if (i === null || i >= values.length) return values[values.length - 1].toFixed(1) + '%';
+            return values[i].toFixed(1) + '% · ' + ago(this.age(k, i));
+        },
+        stat(k, kind) {
+            const values = this.series(k);
+            if (!values.length) return '--';
+            const v = kind === 'min' ? Math.min(...values) : kind === 'max' ? Math.max(...values)
+                : values.reduce((a, b) => a + b, 0) / values.length;
+            return v.toFixed(1) + '%';
+        },
+        level(v) {
+            return v > 90 ? 'bg-red-500' : v > 75 ? 'bg-yellow-500' : 'bg-green-500';
         },
         async refreshProjects() {
             try {

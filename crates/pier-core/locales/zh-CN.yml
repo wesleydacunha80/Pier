@@ -45,6 +45,8 @@ nav:
 
 # Shared chrome rendered by base.html.
 layout:
+  toggle_menu: "展开或收起菜单"
+  toggle_theme: "切换浅色/深色主题"
   support_pier: 支持 Pier
   deploy_in_progress: 进行中
   # Deploy badge count: "N deployment(s)". JS picks singular/plural by count.
@@ -74,6 +76,16 @@ login:
 
 # Dashboard (dashboard.html).
 dashboard:
+  kernel: "内核"
+  processor: "处理器"
+  processes: "进程"
+  load: "负载"
+  free: "可用"
+  now: "现在"
+  min: "最小"
+  avg: "平均"
+  max: "最大"
+  collecting: "正在收集数据…"
   title: 仪表盘
   subtitle: 系统概览与资源使用情况
   architecture: 架构
