@@ -43,7 +43,7 @@
 ### 方式 A：一键安装（Ubuntu/Debian）
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 ```
 
 > 该短链接会重定向到 [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh)。脚本会安装 Docker，下载最新发行版二进制文件（带 sha256 校验），并运行 `install.sh`。随时重新运行即可更新到最新发行版。
@@ -51,7 +51,7 @@ curl -fsSL https://pier.team/install | sudo bash
 ### 方式 B：从源码构建
 
 ```bash
-git clone https://github.com/joveptesg/pier.git
+git clone https://github.com/wesleydacunha80/Pier.git
 cd pier
 cargo build --release
 sudo bash scripts/install.sh --binary target/release/pier
@@ -63,12 +63,12 @@ sudo bash scripts/install.sh --binary target/release/pier
 
 ```bash
 # 1. 下载预构建二进制文件 + 校验和（linux/amd64）
-curl -fL https://github.com/joveptesg/pier/releases/download/latest/pier-linux-amd64 -o pier-linux-amd64
-curl -fL https://github.com/joveptesg/pier/releases/download/latest/pier-linux-amd64.sha256 -o pier-linux-amd64.sha256
+curl -fL https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-linux-amd64 -o pier-linux-amd64
+curl -fL https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-linux-amd64.sha256 -o pier-linux-amd64.sha256
 sha256sum -c pier-linux-amd64.sha256          # 校验完整性
 
 # 2. 获取安装脚本并运行
-curl -fL https://raw.githubusercontent.com/joveptesg/pier/main/scripts/install.sh -o install.sh
+curl -fL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/install.sh -o install.sh
 chmod +x pier-linux-amd64
 sudo bash install.sh --binary ./pier-linux-amd64
 ```
@@ -84,7 +84,7 @@ sudo bash install.sh --binary ./pier-linux-amd64
 **1.4.3 之前安装的服务器**还没有更新器——面板会显示提示横幅。请通过 SSH 运行一次安装程序；之后面板更新即可覆盖全部组件：
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 
 # 检查：两行均为 "enabled"，且文件存在
 systemctl is-enabled pier-net-helper pier-updater.path

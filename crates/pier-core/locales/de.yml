@@ -3107,7 +3107,7 @@ errors:
     update_in_progress: "Auf diesem Server läuft noch ein anderes Update. Versuche es erneut, sobald es fertig ist."
     deploy_in_progress: "Gerade wird ein Dienst bereitgestellt, und das Update würde ihn unterbrechen. Versuche es erneut, sobald die Bereitstellung fertig ist."
     update_interrupted: "Das Update wurde unterbrochen, wahrscheinlich durch einen Neustart des Servers. Starte es erneut, um es abzuschließen."
-    maintenance_not_installed: "Dieser Server hat den Wartungsdienst noch nicht. Führe das Installationsprogramm einmal per SSH aus: curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "Dieser Server hat den Wartungsdienst noch nicht. Führe das Installationsprogramm einmal per SSH aus: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: Paket %{v} nicht gefunden
     login_session_not_found: Anmeldesitzung %{v} nicht gefunden

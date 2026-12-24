@@ -43,7 +43,7 @@
 ### オプション A: ワンコマンドインストール (Ubuntu/Debian)
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 ```
 
 > この短縮 URL は [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh) にリダイレクトされます。スクリプトは Docker をインストールし、最新リリースのバイナリをダウンロード（sha256 検証付き）して `install.sh` を実行します。最新リリースに更新したいときは、いつでも再実行できます。
@@ -51,7 +51,7 @@ curl -fsSL https://pier.team/install | sudo bash
 ### オプション B: ソースからビルド
 
 ```bash
-git clone https://github.com/joveptesg/pier.git
+git clone https://github.com/wesleydacunha80/Pier.git
 cd pier
 cargo build --release
 sudo bash scripts/install.sh --binary target/release/pier
@@ -63,12 +63,12 @@ sudo bash scripts/install.sh --binary target/release/pier
 
 ```bash
 # 1. ビルド済みバイナリ + チェックサムをダウンロード (linux/amd64)
-curl -fL https://github.com/joveptesg/pier/releases/download/latest/pier-linux-amd64 -o pier-linux-amd64
-curl -fL https://github.com/joveptesg/pier/releases/download/latest/pier-linux-amd64.sha256 -o pier-linux-amd64.sha256
+curl -fL https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-linux-amd64 -o pier-linux-amd64
+curl -fL https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-linux-amd64.sha256 -o pier-linux-amd64.sha256
 sha256sum -c pier-linux-amd64.sha256          # 整合性を検証
 
 # 2. インストーラーを取得して実行
-curl -fL https://raw.githubusercontent.com/joveptesg/pier/main/scripts/install.sh -o install.sh
+curl -fL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/install.sh -o install.sh
 chmod +x pier-linux-amd64
 sudo bash install.sh --binary ./pier-linux-amd64
 ```
@@ -84,7 +84,7 @@ sudo bash install.sh --binary ./pier-linux-amd64
 **1.4.3 より前にインストールしたサーバー**にはまだアップデーターがなく、パネルにその旨のバナーが表示されます。SSH でインストーラーを一度だけ実行してください。以降はパネルからの更新ですべてが更新されます:
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 
 # 確認: 両方の行が "enabled"、ファイルが存在すること
 systemctl is-enabled pier-net-helper pier-updater.path
