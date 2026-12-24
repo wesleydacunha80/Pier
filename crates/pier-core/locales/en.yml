@@ -3054,7 +3054,7 @@ errors:
     update_in_progress: "Another update is still running on this server. Try again when it finishes."
     deploy_in_progress: "A service is being deployed right now, and updating would cut it off. Try again when the deployment finishes."
     update_interrupted: "The update was cut off, probably because the server restarted. Run it again to finish it."
-    maintenance_not_installed: "This server does not have the maintenance service yet. Run the installer once over SSH: curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "This server does not have the maintenance service yet. Run the installer once over SSH: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: package %{v}
     login_session_not_found: login session %{v}
@@ -3280,8 +3280,8 @@ api_messages:
   pgdata_recorded: "PGDATA recorded in the service environment; data was already in the named volume"
   pgdata_no_named_volume: "cluster is in an anonymous volume but the service has no named volume to move it into"
   pgdata_already_named: "cluster already lives in a named volume"
-  helper_permission_denied: "The pier-net-helper socket (%{socket}) exists, but pier-core cannot connect to it (permission denied). It must be root:pier mode 0660 — verify with `ls -l %{socket}`.\n\nFix — re-run the installer on this server (updates the helper binary and its systemd unit too):\n\n    curl -fsSL https://pier.team/install | sudo bash\n\nOr, to only repair the unit: set `Group=pier` in /etc/systemd/system/pier-net-helper.service (creating the group first with `groupadd --system pier` if needed), then run `systemctl daemon-reload && systemctl restart pier-net-helper`."
-  helper_not_running: "pier-net-helper is not running (%{socket} is missing), and updates are applied through it. Start it on this server, then retry:\n\n    sudo systemctl start pier-net-helper\n\nTo keep it running across reboots, re-run the installer once (it rewrites and enables the helper unit):\n\n    curl -fsSL https://pier.team/install | sudo bash"
+  helper_permission_denied: "The pier-net-helper socket (%{socket}) exists, but pier-core cannot connect to it (permission denied). It must be root:pier mode 0660 — verify with `ls -l %{socket}`.\n\nFix — re-run the installer on this server (updates the helper binary and its systemd unit too):\n\n    curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash\n\nOr, to only repair the unit: set `Group=pier` in /etc/systemd/system/pier-net-helper.service (creating the group first with `groupadd --system pier` if needed), then run `systemctl daemon-reload && systemctl restart pier-net-helper`."
+  helper_not_running: "pier-net-helper is not running (%{socket} is missing), and updates are applied through it. Start it on this server, then retry:\n\n    sudo systemctl start pier-net-helper\n\nTo keep it running across reboots, re-run the installer once (it rewrites and enables the helper unit):\n\n    curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   invalid_locale: "Unsupported language: %{value}"
   agent_deploy_failed: "agent deploy failed (%{status}): %{error}"
   pair_unknown_owner: "the initiating core (%{url}) is not registered as a peer here — add it under Servers as a peer first"

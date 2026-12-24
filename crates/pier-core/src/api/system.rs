@@ -1071,7 +1071,7 @@ async fn apply_update_direct(staged: &str, bytes: &[u8]) -> AppResult<Json<serde
             ));
         }
         AppError::Internal(anyhow::anyhow!(
-            "Write {}: {e}. Update manually: curl -fsSL https://pier.team/install | sudo bash",
+            "Write {}: {e}. Update manually: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash",
             new_path.display()
         ))
     })?;

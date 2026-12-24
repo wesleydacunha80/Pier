@@ -3135,7 +3135,7 @@ errors:
     update_in_progress: "На этом сервере ещё идёт другое обновление. Повторите, когда оно закончится."
     deploy_in_progress: "Сейчас разворачивается сервис, обновление прервёт его. Повторите, когда развёртывание закончится."
     update_interrupted: "Обновление прервано, вероятно, сервер перезагрузился. Запустите его ещё раз, чтобы завершить."
-    maintenance_not_installed: "На этом сервере ещё нет службы обслуживания. Запустите установщик один раз по SSH: curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "На этом сервере ещё нет службы обслуживания. Запустите установщик один раз по SSH: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: Пакет %{v} не найден
     login_session_not_found: Сессия входа %{v} не найдена

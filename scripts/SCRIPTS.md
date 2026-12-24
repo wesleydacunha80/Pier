@@ -22,7 +22,7 @@
 ## Установка на сервер
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 ```
 
 Короткий адрес ведёт на `bootstrap.sh`: он ставит Docker, скачивает бинарники последнего

@@ -3025,7 +3025,7 @@ errors:
     update_in_progress: "このサーバーでは別の更新がまだ実行中です。完了してからもう一度お試しください。"
     deploy_in_progress: "現在サービスをデプロイ中のため、更新すると中断されます。デプロイが完了してからもう一度お試しください。"
     update_interrupted: "更新が中断されました。サーバーが再起動した可能性があります。もう一度実行すると完了します。"
-    maintenance_not_installed: "このサーバーにはまだメンテナンスサービスがありません。SSH でインストーラーを一度実行してください: curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "このサーバーにはまだメンテナンスサービスがありません。SSH でインストーラーを一度実行してください: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: パッケージ%{v}が見つかりません
     login_session_not_found: ログインセッション%{v}が見つかりません

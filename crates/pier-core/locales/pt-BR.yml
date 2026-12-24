@@ -3062,7 +3062,7 @@ errors:
     update_in_progress: "Outra atualização ainda está em andamento neste servidor. Tente novamente quando ela terminar."
     deploy_in_progress: "Há um serviço em deploy neste momento, e a atualização o interromperia. Tente novamente quando o deploy terminar."
     update_interrupted: "A atualização foi interrompida, provavelmente porque o servidor reiniciou. Execute-a novamente para concluí-la."
-    maintenance_not_installed: "Este servidor ainda não tem o serviço de manutenção. Execute o instalador uma vez por SSH: curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "Este servidor ainda não tem o serviço de manutenção. Execute o instalador uma vez por SSH: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: Pacote %{v} não encontrado
     login_session_not_found: Sessão de login %{v} não encontrada
@@ -3267,8 +3267,8 @@ api_messages:
   pgdata_recorded: "PGDATA registrado nas variáveis do serviço; os dados já estavam no volume nomeado"
   pgdata_no_named_volume: "os dados estão em um volume anônimo, mas o serviço não tem um volume nomeado para recebê-los"
   pgdata_already_named: "os dados já estão em um volume nomeado"
-  helper_permission_denied: "O socket do pier-net-helper (%{socket}) existe, mas o pier-core não consegue se conectar a ele (permissão negada). Ele deve ser root:pier com modo 0660; confira com `ls -l %{socket}`.\n\nCorreção: execute o instalador de novo neste servidor (ele também atualiza o binário auxiliar e o serviço do systemd):\n\n    curl -fsSL https://pier.team/install | sudo bash\n\nOu, para corrigir só o serviço: defina `Group=pier` em /etc/systemd/system/pier-net-helper.service (se preciso, crie antes o grupo com `groupadd --system pier`) e execute `systemctl daemon-reload && systemctl restart pier-net-helper`."
-  helper_not_running: "O pier-net-helper não está em execução (%{socket} não existe), e as atualizações passam por ele. Inicie-o neste servidor e tente de novo:\n\n    sudo systemctl start pier-net-helper\n\nPara que ele continue ativo depois de reiniciar o servidor, execute o instalador uma vez (ele recria e habilita o serviço):\n\n    curl -fsSL https://pier.team/install | sudo bash"
+  helper_permission_denied: "O socket do pier-net-helper (%{socket}) existe, mas o pier-core não consegue se conectar a ele (permissão negada). Ele deve ser root:pier com modo 0660; confira com `ls -l %{socket}`.\n\nCorreção: execute o instalador de novo neste servidor (ele também atualiza o binário auxiliar e o serviço do systemd):\n\n    curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash\n\nOu, para corrigir só o serviço: defina `Group=pier` em /etc/systemd/system/pier-net-helper.service (se preciso, crie antes o grupo com `groupadd --system pier`) e execute `systemctl daemon-reload && systemctl restart pier-net-helper`."
+  helper_not_running: "O pier-net-helper não está em execução (%{socket} não existe), e as atualizações passam por ele. Inicie-o neste servidor e tente de novo:\n\n    sudo systemctl start pier-net-helper\n\nPara que ele continue ativo depois de reiniciar o servidor, execute o instalador uma vez (ele recria e habilita o serviço):\n\n    curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   invalid_locale: "Idioma não suportado: %{value}"
   agent_deploy_failed: "falha no deploy pelo agente (%{status}): %{error}"
   pair_unknown_owner: "o core que iniciou o pareamento (%{url}) não está cadastrado como peer aqui; adicione-o em Servidores primeiro"
