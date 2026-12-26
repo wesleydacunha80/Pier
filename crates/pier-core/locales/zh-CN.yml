@@ -75,6 +75,21 @@ login:
     request_failed: 请求失败
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "网络流量"
+  period: "30 天"
+  server: "服务器"
+  this_server: "此服务器"
+  in: "入站"
+  out: "出站"
+  total: "总计"
+  since: "自 %{date} 起"
+  note: "服务器的主网络接口。服务商的统计方式可能不同。"
+  outdated: "此服务器上的 Pier 版本过旧，无法统计流量：请更新（若通过代理连接，则更新 pier-agent）。"
+  unsupported: "此服务器不支持：Pier 无法看到其网络接口，例如因为它在容器中运行。"
+  unreachable: "上次读取时服务器没有响应。期间的流量会在其恢复后补计。"
+
 dashboard:
   kernel: "内核"
   processor: "处理器"

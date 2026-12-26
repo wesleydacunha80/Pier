@@ -260,6 +260,11 @@ systemctl enable --now pier
         </div>
     </div>
 
+    <!-- Network traffic -->
+    <div x-data="trafficCard()" x-effect="server.id && show(server)">
+        {% include "partials/traffic_card.html" %}
+    </div>
+
     <!-- Containers List -->
     <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl overflow-hidden">
         <div class="flex items-center justify-between px-5 py-3 border-b border-gray-200 dark:border-gray-800/50">

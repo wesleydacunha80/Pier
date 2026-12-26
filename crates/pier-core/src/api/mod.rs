@@ -415,6 +415,7 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route("/servers", get(servers::list))
         .route("/servers/{id}", get(servers::get))
         .route("/servers/{id}/metrics", get(servers::metrics))
+        .route("/servers/{id}/traffic", get(servers::traffic))
         .route("/servers/{id}/containers", get(servers::containers))
         // Federation proxy — peer-token requests route through here too.
         // The handler enforces its own per-call policy.
@@ -460,6 +461,7 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         // admin_only.
         .route("/system/metrics", get(system::metrics))
         .route("/system/metrics/history", get(system::metrics_history))
+        .route("/system/traffic", get(system::traffic))
         .route("/system/docker", get(system::docker_info))
         .route("/system/info", get(system::info))
         .route("/system/disk-usage", get(system::disk_usage))

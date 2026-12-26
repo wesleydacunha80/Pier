@@ -9,7 +9,25 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Added
+- The dashboard and each server's page show the server's network traffic over
+  the last 30 days: in, out and total, with a bar per day. Every server is
+  counted: the one Pier runs on, those with an agent, and other Pier panels
+  (which count for themselves). Counting starts with this version and covers the
+  interface of the default route only, so container traffic is not counted
+  twice. The daily totals are kept for 13 months and survive restarts of Pier,
+  of an agent and of the server. A Pier in a container on a Docker network, as
+  with the bundled `docker-compose.yml`, cannot see the server's interface and
+  says so. API: `GET /api/v1/system/traffic` and
+  `GET /api/v1/servers/{id}/traffic`.
+- **Agents have to be updated for this**, by hand on each server, as the panel's
+  *Update* button covers only the server it runs on: see
+  [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as
+  before, without the traffic.
+
 ### Changed
+- Releases carry no new amd64 binaries for now, arm64 only. On an x86_64 server
+  the *Update* button reinstalls the last amd64 build; update from source there.
 - Pier uses less of the server it runs on:
   - **Network.** Pages, scripts, styles and API answers are sent gzip-compressed
     (about a fifth of the bytes). htmx, which no page used, is no longer shipped,

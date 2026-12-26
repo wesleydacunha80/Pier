@@ -498,6 +498,23 @@ mod tests {
         }
     }
 
+    /// The traffic card's texts are in every catalog, not left to English.
+    #[test]
+    fn traffic_texts_are_in_every_catalog() {
+        const NAMES: &str = "title period server this_server in out total since note outdated \
+                             unsupported unreachable";
+        let backend = crate::_rust_i18n_backend();
+        for locale in rust_i18n::available_locales!() {
+            let locale = locale.to_string();
+            for name in NAMES.split_whitespace() {
+                let key = format!("traffic.{name}");
+                let text = backend.translate(&locale, &key);
+                let text = text.unwrap_or_else(|| panic!("{locale}: {key} is missing"));
+                assert_eq!(text.contains("%{date}"), name == "since", "{locale}");
+            }
+        }
+    }
+
     /// Every non-English catalog resolves to real translations distinct from the
     /// English source for prose keys.
     #[test]

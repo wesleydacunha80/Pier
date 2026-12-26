@@ -61,6 +61,12 @@ pub async fn metrics_history() -> AppResult<impl IntoResponse> {
     })))
 }
 
+/// GET /api/v1/system/traffic: bytes in and out of this machine, last 30 days.
+pub async fn traffic(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
+    let summary = crate::traffic::summary(&state, crate::traffic::LOCAL)?;
+    Ok(Json(summary))
+}
+
 /// GET /api/v1/system/docker
 pub async fn docker_info(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
     let version = state.docker.version().await?;

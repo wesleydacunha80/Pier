@@ -76,6 +76,21 @@ login:
     request_failed: La solicitud falló
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "Tráfico de red"
+  period: "30 días"
+  server: "Servidor"
+  this_server: "Este servidor"
+  in: "Entrada"
+  out: "Salida"
+  total: "Total"
+  since: "desde %{date}"
+  note: "Interfaz de red principal del servidor. El proveedor puede contar de otra forma."
+  outdated: "El Pier de este servidor es demasiado antiguo para contar su tráfico: actualízalo (pier-agent, si está conectado por un agente)."
+  unsupported: "No disponible en este servidor: Pier no ve su interfaz de red, por ejemplo porque se ejecuta en un contenedor."
+  unreachable: "El servidor no respondió en la última lectura. Lo que transfiera mientras tanto se suma cuando vuelva."
+
 dashboard:
   kernel: "Kernel"
   processor: "Procesador"

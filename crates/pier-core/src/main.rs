@@ -29,6 +29,7 @@ mod system_backup;
 mod tasks;
 mod timezone;
 mod tls;
+mod traffic;
 mod transfer;
 mod ui;
 mod updates;
@@ -284,6 +285,9 @@ async fn main() -> Result<()> {
     // This keeps one `System` alive and caches the value for all metric readers.
     sysmetrics::spawn_sampler();
     tracing::info!("CPU sampler started");
+
+    // Bytes in and out of this machine and of each agent's, added up per day.
+    traffic::spawn(state.clone());
 
     // Hourly check of the local Docker's API version: the panel warns while
     // it is older than Docker 29.10, which a future Pier release will require.
@@ -833,6 +837,7 @@ async fn main() -> Result<()> {
         }
     }
 
+    traffic::record_local(&shutdown_state);
     checkpoint_on_shutdown(&shutdown_state);
 
     Ok(())

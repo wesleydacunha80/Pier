@@ -132,6 +132,12 @@
         </template>
     </div>
 
+    <!-- Network traffic: this server, or another one picked in the card -->
+    <div x-data="trafficCard()" x-init="show()">
+        {% set traffic_picker = true %}
+        {% include "partials/traffic_card.html" %}
+    </div>
+
     <!-- Docker -->
     <div>
         <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ t('dashboard.docker_engine') }}</h3>

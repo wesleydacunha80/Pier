@@ -83,6 +83,21 @@ login:
     request_failed: Request failed
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "Network traffic"
+  period: "30 days"
+  server: "Server"
+  this_server: "This server"
+  in: "In"
+  out: "Out"
+  total: "Total"
+  since: "since %{date}"
+  note: "The server's main network interface. The provider may count differently."
+  outdated: "Pier on this server is too old to count its traffic: update it (pier-agent, if it is connected by an agent)."
+  unsupported: "Not available on this server: Pier cannot see its network interface, for example because it runs in a container."
+  unreachable: "The server did not answer the last time. What it transfers meanwhile is added when it is back."
+
 dashboard:
   kernel: "Kernel"
   processor: "Processor"
