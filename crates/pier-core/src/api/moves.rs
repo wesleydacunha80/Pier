@@ -91,9 +91,9 @@ pub async fn remove_old(
     if name.is_none_or(|name| name != body.confirm) {
         return Err(AppError::BadRequest(crate::i18n::te("errors.move.confirm")));
     }
-    crate::i18n::to_the_end(async move {
-        relocate::remove_old_copy(&state, &id, &body.move_id).await
-    })
+    crate::i18n::to_the_end(
+        async move { relocate::remove_old_copy(&state, &id, &body.move_id).await },
+    )
     .await??;
     Ok(Json(serde_json::json!({ "ok": true })))
 }

@@ -2199,7 +2199,7 @@ NODE_ENV=production"></textarea>
                     <div class="space-y-3 text-sm">
                         <div x-show="movePlan.blockers.length" class="text-red-600 dark:text-red-400">
                             <p class="font-medium">{{ t('resources_detail.move_blocked') }}</p>
-                            <ul class="list-disc pl-5 mt-1 space-y-1">
+                            <ul class="list-disc pl-4 mt-1 space-y-1">
                                 <template x-for="text in movePlan.blockers" :key="text"><li class="break-words" x-text="text"></li></template>
                             </ul>
                         </div>
@@ -2212,7 +2212,7 @@ NODE_ENV=production"></textarea>
                                     <p class="font-mono text-xs break-all" x-text="v.name + (v.size === null ? '' : ' · ' + formatBytes(v.size))"></p>
                                 </template>
                             </div>
-                            <ul class="list-disc pl-5 space-y-1 text-yellow-700 dark:text-yellow-400">
+                            <ul class="list-disc pl-4 space-y-1 text-yellow-700 dark:text-yellow-400">
                                 <template x-for="text in movePlan.warnings" :key="text"><li class="break-words" x-text="text"></li></template>
                             </ul>
                             <label class="flex items-start gap-2 text-gray-700 dark:text-gray-300">
@@ -2253,7 +2253,7 @@ NODE_ENV=production"></textarea>
                     <p class="font-mono text-xs text-gray-500 break-all" x-text="copy.volumes.join(', ')"></p>
                     <div class="flex flex-wrap gap-2">
                         <input type="text" x-model="oldCopyConfirm[copy.id]" placeholder="{{ t('resources_detail.move_old_confirm') }}"
-                               class="flex-1 min-w-[16rem] px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg dark:text-white">
+                               class="flex-1 min-w-0 px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg dark:text-white">
                         <button @click="removeOldCopy(copy.id)" :disabled="moveBusy || oldCopyConfirm[copy.id] !== resource.name"
                                 class="px-4 py-2 text-sm font-medium bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50">
                             {{ t('resources_detail.move_old_remove') }}

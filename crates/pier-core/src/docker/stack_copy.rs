@@ -235,7 +235,10 @@ pub async fn survey(ask: &Ask, data_dir: &Path) -> Result<Survey, String> {
             continue;
         };
         let filter = format!("ancestor={id}");
-        if !docker(&["ps", "-a", "-q", "--filter", &filter]).await?.is_empty() {
+        if !docker(&["ps", "-a", "-q", "--filter", &filter])
+            .await?
+            .is_empty()
+        {
             used_images.push(image.clone());
         }
     }
@@ -366,11 +369,18 @@ fn free_space(dir: &Path) -> Option<u64> {
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Step {
     /// Stop the containers without removing them.
-    Halt { containers: Vec<String> },
+    Halt {
+        containers: Vec<String>,
+    },
     /// Start them again, as they were.
-    Resume { containers: Vec<String> },
+    Resume {
+        containers: Vec<String>,
+    },
     /// Write a volume to the output.
-    VolumeOut { volume: String, image: String },
+    VolumeOut {
+        volume: String,
+        image: String,
+    },
     /// Make a new volume out of the input. Never into one that exists.
     VolumeIn {
         volume: String,
@@ -379,7 +389,10 @@ pub enum Step {
         move_id: String,
     },
     /// Read a volume and say what is in it.
-    VolumeContent { volume: String, image: String },
+    VolumeContent {
+        volume: String,
+        image: String,
+    },
     /// Remove volumes nothing uses. With a `move_id`, only those it made.
     VolumesDrop {
         volumes: Vec<String>,
@@ -391,7 +404,9 @@ pub enum Step {
         reference: String,
         arch: String,
     },
-    ImagesOut { images: Vec<String> },
+    ImagesOut {
+        images: Vec<String>,
+    },
     ImagesIn,
 }
 
@@ -671,7 +686,8 @@ fn content(archive: impl Read) -> Result<Content, String> {
             for extension in extensions {
                 let extension = extension.map_err(bad)?;
                 let key = extension.key_bytes();
-                let told: [&[u8]; 6] = [b"path", b"linkpath", b"size", b"mtime", b"atime", b"ctime"];
+                let told: [&[u8]; 6] =
+                    [b"path", b"linkpath", b"size", b"mtime", b"atime", b"ctime"];
                 if !told.contains(&key) {
                     attributes.push((key.to_vec(), extension.value_bytes().to_vec()));
                 }
@@ -816,7 +832,11 @@ mod tests {
         if std::env::var("PIER_DOCKER_TESTS").is_err() {
             return;
         }
-        let tag = format!("pier-test-{}-{}", env!("CARGO_PKG_NAME"), std::process::id());
+        let tag = format!(
+            "pier-test-{}-{}",
+            env!("CARGO_PKG_NAME"),
+            std::process::id()
+        );
         let (from, to) = (format!("{tag}-from"), format!("{tag}-to"));
         let image = "alpine:3.20".to_string();
         let write = "cd /d && mkdir -p sub/empty && echo hello > sub/a && ln sub/a sub/hard \
@@ -882,9 +902,18 @@ mod tests {
         );
 
         // One byte changed after the copy is noticed.
-        docker(&["run", "--rm", "-v", &mount, &image, "sh", "-c", "echo hellO > /d/sub/a"])
-            .await
-            .unwrap();
+        docker(&[
+            "run",
+            "--rm",
+            "-v",
+            &mount,
+            &image,
+            "sh",
+            "-c",
+            "echo hellO > /d/sub/a",
+        ])
+        .await
+        .unwrap();
         let got = carry_out(&Plain, &read, desk(None)).await.unwrap().unwrap();
         assert_ne!(got.sha256, sent.sha256);
 
@@ -904,7 +933,9 @@ mod tests {
             volumes: vec![from.clone(), to.clone()],
             move_id: move_id.map(str::to_string),
         };
-        assert!(carry_out(&Plain, &drop(Some("m1")), desk(None)).await.is_err());
+        assert!(carry_out(&Plain, &drop(Some("m1")), desk(None))
+            .await
+            .is_err());
         assert!(volume_exists(&from).await.unwrap());
         assert!(!volume_exists(&to).await.unwrap());
         carry_out(&Plain, &drop(None), desk(None)).await.unwrap();

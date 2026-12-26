@@ -596,7 +596,10 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route("/schedules/validate-cron", post(schedules::validate_cron))
         // Moving a service with its data to another server: the agent there
         // does what it is told as root.
-        .route("/resources/{id}/move", get(moves::status).post(moves::start))
+        .route(
+            "/resources/{id}/move",
+            get(moves::status).post(moves::start),
+        )
         .route("/resources/{id}/move/check", post(moves::check))
         .route("/resources/{id}/move/cancel", post(moves::cancel))
         .route("/resources/{id}/move/old-data", delete(moves::remove_old))

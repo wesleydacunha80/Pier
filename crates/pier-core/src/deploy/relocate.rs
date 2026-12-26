@@ -479,10 +479,7 @@ impl Move {
     ) -> Result<Outcome> {
         let before = self.live.text().len();
         let result = match &end.agent {
-            Some(conn) => {
-                self.step_there(conn, &step, input, output, stoppable)
-                    .await
-            }
+            Some(conn) => self.step_there(conn, &step, input, output, stoppable).await,
             None => self.step_here(&step, input, output, stoppable).await,
         };
         result.map_err(|e| {
@@ -797,12 +794,7 @@ impl Move {
         if let Some(conn) = &self.to.agent {
             return self.up_there(conn, &yaml, true).await;
         }
-        let dir = self
-            .state
-            .config
-            .data_dir
-            .join("stacks")
-            .join(&self.stack);
+        let dir = self.state.config.data_dir.join("stacks").join(&self.stack);
         tokio::fs::write(dir.join("docker-compose.yml"), &yaml).await?;
         let mut cmd = Command::new("docker");
         cmd.args(["compose", "-f", "docker-compose.yml", "build"])
@@ -855,7 +847,11 @@ impl Move {
         }
         let context = super::service_context_dir(&repo.0, svc.root_path.as_deref())?;
         if self.facts.strategy == "railpack" {
-            let _permit = state.railpack_build_semaphore.clone().acquire_owned().await?;
+            let _permit = state
+                .railpack_build_semaphore
+                .clone()
+                .acquire_owned()
+                .await?;
             let vars = build::parse_kv_lines(svc.build_env_vars.as_deref());
             let live = self.live.clone();
             let log = move |line: Option<&str>| {
@@ -1413,10 +1409,9 @@ impl Move {
                 "SELECT id FROM service_moves WHERE service_id = ?1 AND to_server = ?2
                  AND stack_name = ?3 AND phase = 'failed' AND dirty <> 0",
             )?;
-            let rows = stmt.query_map(
-                params![self.service_id, self.to.id, self.stack],
-                |row| row.get(0),
-            )?;
+            let rows = stmt.query_map(params![self.service_id, self.to.id, self.stack], |row| {
+                row.get(0)
+            })?;
             rows.collect::<Result<_, _>>()?
         };
         if failed.is_empty() {
@@ -2088,7 +2083,11 @@ mod tests {
     fn server() -> Survey {
         Survey {
             containers: vec![database()],
-            volumes: [("pier-db_data".to_string(), volume("pier-db", "data", &["c1"]))].into(),
+            volumes: [(
+                "pier-db_data".to_string(),
+                volume("pier-db", "data", &["c1"]),
+            )]
+            .into(),
             ..Default::default()
         }
     }
@@ -2185,19 +2184,30 @@ mod tests {
             ..Default::default()
         };
         // On one disk both parts have to fit together.
-        assert_eq!(short(&disk(Some(9 * gib), Some(9 * gib)), 4 * gib, 3 * gib), None);
+        assert_eq!(
+            short(&disk(Some(9 * gib), Some(9 * gib)), 4 * gib, 3 * gib),
+            None
+        );
         assert_eq!(
             short(&disk(Some(8 * gib), Some(8 * gib)), 4 * gib, 3 * gib),
             Some((9 * gib, 8 * gib))
         );
-        assert_eq!(short(&disk(Some(8 * gib), Some(7 * gib)), 4 * gib, 3 * gib), None);
+        assert_eq!(
+            short(&disk(Some(8 * gib), Some(7 * gib)), 4 * gib, 3 * gib),
+            None
+        );
         assert!(short(&disk(Some(5 * gib), Some(7 * gib)), 4 * gib, 3 * gib).is_some());
         assert_eq!(short(&disk(None, None), 4 * gib, 3 * gib), None);
     }
 
     #[test]
     fn built_images_are_told_from_pulled_ones() {
-        for built in ["pier-web:1a2b", "pier-web", "pier-web-app", "pier-web-app:latest"] {
+        for built in [
+            "pier-web:1a2b",
+            "pier-web",
+            "pier-web-app",
+            "pier-web-app:latest",
+        ] {
             assert!(was_built(built, "pier-web"), "{built}");
         }
         for pulled in ["postgres:18", "ghcr.io/a/pier-web:1", "pier-website:1"] {
