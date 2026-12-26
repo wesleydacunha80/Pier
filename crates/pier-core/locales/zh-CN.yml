@@ -2777,6 +2777,7 @@ errors:
     service_has_databases: 服务有 %{count} 个数据库。请先删除它们。
     service_is_deploying: "服务正在部署。请等待部署完成或取消部署，然后再删除服务。"
     containers_not_removed: "服务未删除：无法移除其全部容器（%{reason}）。请重试。"
+    folder_left: "服务已删除，但其文件夹未能完全删除，仍保留在服务器上：%{path}。其中可能包含数据和密码，同名的新服务会使用该文件夹。请在服务器上以 root 身份将其删除。"
     no_compose_content: 未找到 compose 内容
     not_a_cluster: 资源不是集群
     catalog_no_cluster_support: 未找到目录或不支持集群

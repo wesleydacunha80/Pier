@@ -2813,6 +2813,7 @@ errors:
     service_has_databases: El servicio tiene %{count} base(s) de datos. Elimínalas primero.
     service_is_deploying: "El servicio se está desplegando. Espera a que termine el despliegue, o cancélalo, y elimina después el servicio."
     containers_not_removed: "El servicio no se eliminó: no se pudieron quitar todos sus contenedores (%{reason}). Inténtalo de nuevo."
+    folder_left: "El servicio se eliminó, pero su carpeta no se pudo borrar por completo y sigue en el servidor: %{path}. Puede contener datos y contraseñas, y un servicio nuevo con el mismo nombre la usaría. Bórrala allí como root."
     no_compose_content: No se encontró contenido de compose
     not_a_cluster: El recurso no es un clúster
     catalog_no_cluster_support: Catálogo no encontrado o sin soporte para clúster
