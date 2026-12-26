@@ -73,10 +73,7 @@ fn left_over(state: &crate::state::SharedState) -> Result<LeftOver> {
     Ok((rows, last))
 }
 
-async fn reconcile(
-    state: &crate::state::SharedState,
-    (stuck, last): LeftOver,
-) -> Result<usize> {
+async fn reconcile(state: &crate::state::SharedState, (stuck, last): LeftOver) -> Result<usize> {
     if stuck.is_empty() {
         return Ok(0);
     }

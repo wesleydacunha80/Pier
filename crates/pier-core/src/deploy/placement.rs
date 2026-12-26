@@ -89,10 +89,7 @@ pub(crate) fn single_remote(state: &SharedState, service_id: &str) -> Option<Str
 /// The other server the service's one container is on, or `None` for this one.
 /// Refused when there is none to speak of: `pier-<name>` here would then be
 /// another service's.
-pub(crate) fn container_server(
-    state: &SharedState,
-    service_id: &str,
-) -> AppResult<Option<String>> {
+pub(crate) fn container_server(state: &SharedState, service_id: &str) -> AppResult<Option<String>> {
     if let Some(server_id) = single_remote(state, service_id) {
         return Ok(Some(server_id));
     }

@@ -112,13 +112,12 @@ pub async fn run_pipeline_with_id(
 
     // On another server the version before is kept to go back to. A redeploy has
     // no commit of its own, and one name for all of them would replace it.
-    let tag_from = if !is_real_git_sha(&commit.sha)
-        && placement::app_server(&state, &service_id).is_some()
-    {
-        &deploy_id
-    } else {
-        &commit.sha
-    };
+    let tag_from =
+        if !is_real_git_sha(&commit.sha) && placement::app_server(&state, &service_id).is_some() {
+            &deploy_id
+        } else {
+            &commit.sha
+        };
     let sha_short = if tag_from.len() >= 12 {
         &tag_from[..12]
     } else {

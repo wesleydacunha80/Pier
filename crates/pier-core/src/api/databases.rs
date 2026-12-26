@@ -621,18 +621,21 @@ pub async fn delete_database(
             }
         }
         "mysql" | "mariadb" => {
-            exec_checked(
-                on,
-                &container,
-                &[
-                    "mysql",
-                    "-u",
-                    "root",
-                    "-e",
-                    &format!("DROP DATABASE IF EXISTS {dbname}"),
-                ],
-            )
-            .await?;
+            let env = fetch_env_vars(&state, &id)?;
+            let (client, password) = if catalog == "mariadb" {
+                ("mariadb", "MARIADB_ROOT_PASSWORD")
+            } else {
+                ("mysql", "MYSQL_ROOT_PASSWORD")
+            };
+            let password = env
+                .get(password)
+                .filter(|p| !p.is_empty())
+                .map(|p| format!("-p{p}"));
+            let sql = format!("DROP DATABASE IF EXISTS {dbname}");
+            let mut cmd = vec![client, "-u", "root"];
+            cmd.extend(password.as_deref());
+            cmd.extend(["-e", sql.as_str()]);
+            exec_checked(on, &container, &cmd).await?;
         }
         "mongodb" => {
             let env = fetch_env_vars(&state, &id)?;
@@ -649,7 +652,7 @@ pub async fn delete_database(
                  db.getUsers().forEach(u => db.dropUser(u.user)); \
                  db.dropDatabase();"
             );
-            exec_in_container(
+            exec_checked(
                 on,
                 &container,
                 &[

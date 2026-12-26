@@ -813,11 +813,7 @@ fn check_stack_name(
 
 /// Refuse to have an app on another server run something else: its agent does
 /// what it is told as root.
-fn require_admin_elsewhere(
-    db: &rusqlite::Connection,
-    user: &AuthUser,
-    id: &str,
-) -> AppResult<()> {
+fn require_admin_elsewhere(db: &rusqlite::Connection, user: &AuthUser, id: &str) -> AppResult<()> {
     if !user.global_role.at_least(GlobalRole::Admin)
         && !crate::deploy::placement::remote_servers_in(db, id).is_empty()
     {
@@ -3788,11 +3784,10 @@ pub async fn remove(
                     .db
                     .lock()
                     .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-                let known = db.query_row(
-                    "SELECT COUNT(*) FROM servers WHERE id = ?1",
-                    [sid],
-                    |r| r.get::<_, i64>(0),
-                )? > 0;
+                let known =
+                    db.query_row("SELECT COUNT(*) FROM servers WHERE id = ?1", [sid], |r| {
+                        r.get::<_, i64>(0)
+                    })? > 0;
                 (crate::deploy::placement::is_remote(&db, sid), known)
             };
             // Never on to this server instead: its stack of that name is
@@ -5334,17 +5329,13 @@ pub async fn load_balance(
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        // Asked again: with a repository set meanwhile, this would put an app
-        // on another server without an administrator.
-        let from_git = db.query_row(
-            "SELECT COALESCE(git_repo_url, '') <> '' FROM services WHERE id = ?1",
-            [&id],
-            |row| row.get::<_, bool>(0),
-        )?;
-        if from_git && elsewhere {
-            return Err(AppError::Conflict(crate::i18n::te(
-                "errors.resources.built_scale_local_only",
-            )));
+        // A repository set while the replicas were starting would now be an app
+        // on another server, put there without an administrator.
+        if elsewhere {
+            db.execute(
+                "UPDATE services SET git_repo_url = NULL WHERE id = ?1",
+                [&id],
+            )?;
         }
         db.execute(
             "UPDATE services SET replicas = ?1, lb_strategy = ?2, lb_sticky_cookie = ?3,

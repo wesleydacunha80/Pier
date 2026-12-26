@@ -368,6 +368,8 @@ pub async fn remove(
         })?
     };
 
+    // Its containers on other servers are only removed from the service page.
+    crate::deploy::placement::require_here(&state, &id)?;
     // Auto-healing must not bring back what is being removed.
     let _guard = crate::healing::guard::lock(&id).await;
     crate::api::resources::remove_service_containers(&state, &id).await?;
