@@ -14,9 +14,10 @@ pub mod port_sync;
 pub mod pull;
 pub mod recreate;
 pub(crate) mod service_containers;
+pub(crate) mod stack_copy;
 pub mod version_check;
 
-pub(crate) use compose_service::prepare_service_stack;
+pub(crate) use compose_service::{prepare_arriving_stack, prepare_service_stack};
 pub use compose_service::{
     deploy_service_stack, deploy_service_stack_no_cache, deploy_service_stack_with_progress,
 };

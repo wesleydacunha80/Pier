@@ -3,6 +3,7 @@ pub(crate) mod catalog_scale;
 pub(crate) mod compose_scale;
 pub mod deps;
 pub(crate) mod placement;
+pub(crate) mod relocate;
 pub(crate) mod remote;
 mod remote_build;
 pub mod rollback;
@@ -31,6 +32,31 @@ pub struct CommitInfo {
     pub sha: String,
     pub message: String,
     pub branch: String,
+}
+
+fn service_info(state: &AppState, service_id: &str) -> Option<ServiceInfo> {
+    let db = state.db.lock().ok()?;
+    db.query_row(
+        "SELECT name, git_repo_url, git_branch, git_source_id, build_strategy, compose_content, image, start_cmd, build_env_vars, compose_path, root_path
+         FROM services WHERE id = ?1",
+        [service_id],
+        |row| {
+            Ok(ServiceInfo {
+                name: row.get(0)?,
+                git_repo_url: row.get(1)?,
+                git_branch: row.get(2)?,
+                git_source_id: row.get(3)?,
+                build_strategy: row.get(4)?,
+                compose_content: row.get(5)?,
+                current_image: row.get(6)?,
+                start_cmd: row.get(7)?,
+                build_env_vars: row.get(8)?,
+                compose_path: row.get(9)?,
+                root_path: row.get(10)?,
+            })
+        },
+    )
+    .ok()
 }
 
 /// Run the full deploy pipeline for a service, generating a fresh deployment id.
@@ -70,37 +96,29 @@ pub async fn run_pipeline_with_id(
 ) {
     let start = Instant::now();
 
+    // Its files and its image are on their way to another server.
+    if relocate::is_moving(&service_id) {
+        tracing::warn!("Pipeline: service {service_id} is being moved");
+        if let Ok(db) = state.db.lock() {
+            let _ = db.execute(
+                "INSERT INTO deployments (id, service_id, commit_sha, commit_message, branch, status, triggered_by, build_log, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'failed', ?6, ?7, datetime('now'))",
+                rusqlite::params![
+                    deploy_id,
+                    service_id,
+                    commit.sha,
+                    commit.message,
+                    commit.branch,
+                    triggered_by,
+                    "The service is being moved to another server. Deploy again when that is done.\n",
+                ],
+            );
+        }
+        return;
+    }
+
     // Read service config from DB
-    let svc = {
-        let db = match state.db.lock() {
-            Ok(db) => db,
-            Err(e) => {
-                tracing::error!("Pipeline DB lock failed: {e}");
-                return;
-            }
-        };
-        db.query_row(
-            "SELECT name, git_repo_url, git_branch, git_source_id, build_strategy, compose_content, image, start_cmd, build_env_vars, compose_path, root_path
-             FROM services WHERE id = ?1",
-            [&service_id],
-            |row| {
-                Ok(ServiceInfo {
-                    name: row.get(0)?,
-                    git_repo_url: row.get(1)?,
-                    git_branch: row.get(2)?,
-                    git_source_id: row.get(3)?,
-                    build_strategy: row.get(4)?,
-                    compose_content: row.get(5)?,
-                    current_image: row.get(6)?,
-                    start_cmd: row.get(7)?,
-                    build_env_vars: row.get(8)?,
-                    compose_path: row.get(9)?,
-                    root_path: row.get(10)?,
-                })
-            },
-        )
-        .ok()
-    };
+    let svc = service_info(&state, &service_id);
 
     let svc = match svc {
         Some(s) => s,

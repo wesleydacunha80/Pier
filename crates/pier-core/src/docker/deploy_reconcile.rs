@@ -62,7 +62,11 @@ fn left_over(state: &crate::state::SharedState) -> Result<LeftOver> {
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-    let mut stmt = db.prepare("SELECT id, name FROM services WHERE status = 'deploying'")?;
+    let mut stmt = db.prepare(
+        // One that was being moved is settled by `deploy::relocate`.
+        "SELECT id, name FROM services
+         WHERE status = 'deploying' AND COALESCE(migration_in_progress, 0) = 0",
+    )?;
     let rows = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .filter_map(|r| r.ok())

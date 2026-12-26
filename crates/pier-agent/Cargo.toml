@@ -55,3 +55,6 @@ hex = { workspace = true }
 
 # Constant-time comparison for the agent bearer token (`verify_token`).
 subtle = { workspace = true }
+
+# Reading the copy of a volume, to compare it with the original.
+tar = { workspace = true }

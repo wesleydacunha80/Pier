@@ -59,17 +59,11 @@ pub fn project_args(stack: &str, yaml: &str) -> Vec<String> {
     if yaml.lines().any(|line| line.starts_with("name:")) {
         return Vec::new();
     }
-    // As Compose makes it out of a folder's name.
-    let project: String = stack
-        .to_lowercase()
-        .chars()
-        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
-        .collect();
-    let project = project.trim_start_matches(['_', '-']);
+    let project = crate::stack_copy::project_of(stack);
     if project.is_empty() {
         return Vec::new();
     }
-    vec!["-p".to_string(), project.to_string()]
+    vec!["-p".to_string(), project]
 }
 
 #[derive(Deserialize)]
@@ -89,6 +83,9 @@ pub struct Deploy {
     /// Pull the images again and replace the containers.
     #[serde(default)]
     pub fresh: bool,
+    /// Only write the files and build: the stack is started later.
+    #[serde(default)]
+    pub build_only: bool,
 }
 
 /// Write the stack and bring it up. `work` holds the temporary files.
@@ -160,6 +157,9 @@ pub async fn up(
             cmd.args(["--no-cache", "--pull"]);
         }
         job.step(&mut cmd).await?;
+    }
+    if deploy.build_only {
+        return Ok(());
     }
     let mut cmd = compose(docker().await?);
     cmd.args(["up", "-d"]).args(orphan_args(&yaml));
@@ -416,6 +416,21 @@ pub async fn containers(
             "containers": list.iter().map(summary).collect::<Vec<_>>(),
         }))
         .into_response(),
+        Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+/// POST /api/v1/agent/survey
+///
+/// What the panel has to know before it moves a stack to or from this server.
+pub async fn survey(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    Json(ask): Json<crate::stack_copy::Ask>,
+) -> Response {
+    require_auth!(headers, state);
+    match crate::stack_copy::survey(&ask, FsPath::new(&state.data_dir)).await {
+        Ok(found) => Json(found).into_response(),
         Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }

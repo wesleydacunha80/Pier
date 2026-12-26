@@ -29,6 +29,7 @@ pub mod install;
 pub mod invitations;
 pub mod linked_db;
 pub mod migration;
+pub mod moves;
 pub mod pgdata_repair;
 // Note: `networks` (plural) is the Docker-networks management API.
 // `network` (singular) below is the host-level WireGuard mesh.
@@ -593,6 +594,12 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route("/schedules/{id}/enable", post(schedules::enable))
         .route("/schedules/{id}/disable", post(schedules::disable))
         .route("/schedules/validate-cron", post(schedules::validate_cron))
+        // Moving a service with its data to another server: the agent there
+        // does what it is told as root.
+        .route("/resources/{id}/move", get(moves::status).post(moves::start))
+        .route("/resources/{id}/move/check", post(moves::check))
+        .route("/resources/{id}/move/cancel", post(moves::cancel))
+        .route("/resources/{id}/move/old-data", delete(moves::remove_old))
         // Audit log — admin-only (was leaking to any authenticated user).
         .route("/audit/events", get(audit::list_events))
         // Docker daemon endpoints — not project-bound.
@@ -968,6 +975,7 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route("/install-helper.sh", get(install::install_helper_script))
         .nest("/api/v1", public.merge(protected))
         .nest("/api/v1/agent", federation_agent)
+        .layer(axum::middleware::from_fn(moves::hold))
         .layer(axum::middleware::from_fn(reject_nul_bytes))
 }
 

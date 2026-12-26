@@ -1731,6 +1731,31 @@ const MIGRATIONS: &[&str] = &[
         tx_bytes  INTEGER NOT NULL
     );
     "#,
+    // Migration 78: services moved to another server with their data (see
+    // `deploy/relocate.rs`). `phase`: working, moved, done, failed.
+    // `containers` are those stopped on the old server, to start again when it
+    // fails; `dirty` says the new server may hold a part of a failed copy (2: in
+    // a folder that was there before); `old_copy` that the old one still has the data. No foreign keys: what is
+    // left on a server outlives the service.
+    r#"
+    CREATE TABLE IF NOT EXISTS service_moves (
+        id          TEXT PRIMARY KEY NOT NULL,
+        service_id  TEXT NOT NULL,
+        stack_name  TEXT NOT NULL,
+        from_server TEXT NOT NULL,
+        to_server   TEXT NOT NULL,
+        phase       TEXT NOT NULL DEFAULT 'working',
+        containers  TEXT NOT NULL DEFAULT '[]',
+        volumes     TEXT NOT NULL DEFAULT '[]',
+        dirty       INTEGER NOT NULL DEFAULT 0,
+        old_copy    INTEGER NOT NULL DEFAULT 0,
+        log         TEXT NOT NULL DEFAULT '',
+        error       TEXT,
+        started_at  TEXT NOT NULL DEFAULT (datetime('now')),
+        finished_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_service_moves_service ON service_moves(service_id);
+    "#,
 ];
 
 /// One-time cleanup of `port_allocations` rows that repeat a container port.

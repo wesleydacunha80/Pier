@@ -554,7 +554,7 @@ pub(crate) async fn agent_up(
                 .map_err(|e| AppError::OperationFailed(e.to_string()))?,
             no_cache: fresh,
             fresh,
-            host_port: None,
+            ..Default::default()
         };
         let result =
             remote::app_up(state, conn, service_id, stack_name, yaml, &up, &mut watch).await;
@@ -588,7 +588,7 @@ pub(crate) async fn agent_up(
 
 /// A pasted Dockerfile, which the panel keeps in the stack's folder, packed for
 /// the server that builds it.
-fn pasted_source(
+pub(super) fn pasted_source(
     state: &SharedState,
     service_id: &str,
     stack_name: &str,
@@ -655,7 +655,7 @@ async fn agent_deploy(
     Ok(answer["stdout"].as_str().unwrap_or("deployed").to_string())
 }
 
-async fn agent_down(conn: &AgentConn, stack_name: &str) -> AppResult<String> {
+pub(super) async fn agent_down(conn: &AgentConn, stack_name: &str) -> AppResult<String> {
     // Never the volumes: that is for deleting the service.
     let body = serde_json::json!({ "stack_name": stack_name, "delete_volumes": false });
     let (status, text) = agent_post(conn, "stop", DOWN_TIMEOUT, &body).await?;

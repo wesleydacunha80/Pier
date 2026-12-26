@@ -45,6 +45,9 @@ jobs:
 
       - name: Tests
         if: ${{ !cancelled() }}
+        env:
+          # Copies real volumes with the runner's Docker.
+          PIER_DOCKER_TESTS: "1"
         run: cargo test --workspace --locked --no-fail-fast
 
   # Test build for a server, only on `teste-*` branches. It is an artifact of
