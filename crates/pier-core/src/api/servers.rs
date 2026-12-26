@@ -482,7 +482,13 @@ fn bin_dir() -> std::path::PathBuf {
 
 /// Whether this panel has a `pier-agent` to hand to a server of `arch`.
 pub(crate) fn agent_staged(arch: &str) -> bool {
-    staged_binary("pier-agent", arch).is_some_and(|name| bin_dir().join(name).is_file())
+    staged_agent(arch).is_some()
+}
+
+/// The file with it.
+pub(crate) fn staged_agent(arch: &str) -> Option<std::path::PathBuf> {
+    let file = bin_dir().join(staged_binary("pier-agent", arch)?);
+    file.is_file().then_some(file)
 }
 
 /// GET /api/v1/servers/download/{name}?arch=amd64|arm64 (public — bootstrap-token auth)
@@ -1452,16 +1458,9 @@ pub async fn containers(
     State(state): State<SharedState>,
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
-    let AgentConn {
-        host,
-        port,
-        token: agent_token,
-        is_local,
-        tls_fingerprint,
-        ..
-    } = get_server_info(&state, &id)?;
+    let conn = get_server_info(&state, &id)?;
 
-    if is_local {
+    if conn.is_local {
         // Return local containers directly
         let containers = state
             .docker
@@ -1486,32 +1485,10 @@ pub async fn containers(
         return Ok(Json(serde_json::json!({"ok": true, "containers": items})));
     }
 
-    // Proxy to remote agent
-    let url = format!(
-        "https://{}/api/v1/agent/status",
-        crate::network::address::authority(&host, port)
-    );
-    let client = crate::network::agent_client::build_agent_client(
-        tls_fingerprint.as_deref(),
-        std::time::Duration::from_secs(10),
-    )
-    .map_err(AppError::Internal)?;
-    let resp = client
-        .get(&url)
-        .header("Authorization", format!("Bearer {agent_token}"))
-        .send()
+    crate::deploy::remote::all_containers(&conn)
         .await
-        .map_err(|e| {
-            AppError::BadRequest(crate::i18n::te_args(
-                "errors.servers.agent_unreachable",
-                &[("error", &e.to_string())],
-            ))
-        })?;
-    let data: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("JSON: {e}")))?;
-    Ok(Json(data))
+        .map(Json)
+        .map_err(|e| AppError::BadRequest(e.to_string()))
 }
 
 /// POST /api/v1/servers/{id}/deploy — proxy deploy to remote agent

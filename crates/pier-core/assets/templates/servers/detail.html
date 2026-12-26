@@ -281,7 +281,8 @@ systemctl enable --now pier
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('servers_detail.containers') }}</h3>
             <span class="text-xs text-gray-400" x-text="pl(containers.length, {{ pf('servers_detail.containers_n') }})"></span>
         </div>
-        <div x-show="containers.length === 0" class="text-sm text-gray-500 text-center py-8">{{ t('servers_detail.no_containers') }}</div>
+        <div x-show="containersError" class="text-sm text-gray-500 text-center px-5 py-8" x-text="containersError"></div>
+        <div x-show="containers.length === 0 && !containersError" class="text-sm text-gray-500 text-center py-8">{{ t('servers_detail.no_containers') }}</div>
         <div x-show="containers.length > 0" class="overflow-x-auto">
             <table class="w-full text-sm">
                 <thead>
@@ -404,6 +405,7 @@ function serverDetail(serverId) {
         metrics: {},
         docker: {},
         containers: [],
+        containersError: '',
         editingName: false,
         editName: '',
         testing: false,
@@ -476,7 +478,9 @@ function serverDetail(serverId) {
                 else if (this.server.kind === 'peer') url = '/api/v1/servers/' + this.serverId + '/proxy/containers';
                 else url = '/api/v1/servers/' + this.serverId + '/containers';
                 const res = await fetch(url, { credentials: 'include' });
-                const raw = res.ok ? await res.json() : [];
+                const raw = await res.json();
+                // A server still waiting for its agent has its own notice.
+                this.containersError = res.ok || this.server.bootstrap_pending ? '' : (raw.error || '{{ t('common.request_failed') }}');
                 // Peer proxy returns the same shape as /api/v1/containers; agent endpoint returns {containers: [...]}
                 this.containers = Array.isArray(raw) ? raw : (raw.containers || []);
             } catch {

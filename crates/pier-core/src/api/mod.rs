@@ -1,4 +1,5 @@
 pub mod account;
+pub mod agent_update;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
@@ -714,6 +715,9 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             "/servers/quick-install/{id}",
             get(quick_install::get).delete(quick_install::dismiss),
         )
+        // Bring the agents of other servers to the version this panel has.
+        .route("/servers/agents", get(agent_update::list))
+        .route("/servers/{id}/agent-update", post(agent_update::start))
         .route("/servers/{id}", delete(servers::remove))
         .route("/servers/{id}/name", put(servers::rename))
         .route("/servers/{id}/test", post(servers::test_connection))

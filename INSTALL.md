@@ -302,9 +302,14 @@ sudo bash scripts/build-from-source.sh
 
 ### Updating the agents
 
-The *Update* button refreshes the server Pier runs on. On each remote server
-with an agent, replace the binary as root; its token, certificate and
-containers stay as they are:
+The *Update* button refreshes the server Pier runs on, and the agent files it
+keeps for other servers. The same page then lists those servers: one whose agent
+is not the panel's shows *Out of date* and an *Update* button. The agent restarts in a few
+seconds, its containers keep running, and the old agent is put back when the new
+one does not come up.
+
+An agent the panel cannot update (*Update by hand*) is replaced on its server,
+as root; its token, certificate and containers stay as they are:
 
 ```bash
 ARCH=$(uname -m | sed 's/aarch64/arm64/; s/x86_64/amd64/')

@@ -383,6 +383,32 @@ quick_install:
     not_found: "Diese Installation ist nicht mehr bekannt. Pier wurde vielleicht neu gestartet; ihr Beginn steht im Audit-Log."
 
 # Servers list (servers/list.html).
+agent_update:
+  current: "Aktuell"
+  outdated: "Veraltet"
+  updating: "Wird aktualisiert…"
+  offline: "Keine Antwort"
+  manual: "Von Hand aktualisieren"
+  unavailable: "Keine Datei in diesem Panel"
+  update: "Aktualisieren"
+  update_all: "Alle Agents aktualisieren"
+  confirm: "Den Agent auf diesem Server aktualisieren? Er startet in wenigen Sekunden neu. Container laufen weiter."
+  confirm_all: "Den Agent auf allen veralteten Servern aktualisieren? Jeder startet in wenigen Sekunden neu. Container laufen weiter."
+  title: "Agents auf anderen Servern"
+  note: "Container laufen während der Aktualisierung weiter"
+  errors:
+    busy: "Auf diesem Server läuft gerade etwas: ein Deployment, ein Umzug oder eine Aufgabe. Versuchen Sie es danach erneut."
+    not_a_service: "Der Agent auf diesem Server wurde nicht auf dem üblichen Weg installiert und muss von Hand aktualisiert werden. Siehe „Updating the agents“ in der Installationsanleitung."
+    not_written: "Der neue Agent konnte auf dem Server nicht gespeichert werden. Prüfen Sie den freien Speicherplatz. Es wurde nichts geändert."
+    put_back: "Der neue Agent ist nicht gestartet, daher wurde der alte wiederhergestellt. Siehe das Protokoll auf dem Server: journalctl -u pier-agent"
+    no_answer: "Der Agent hat nach der Aktualisierung nicht geantwortet. Siehe das Protokoll auf dem Server: journalctl -u pier-agent"
+    manual: "Dieser Agent ist zu alt für die Aktualisierung über das Panel. Aktualisieren Sie ihn einmal von Hand: siehe „Updating the agents“ in der Installationsanleitung."
+    unavailable: "Dieses Panel hat keine Agent-Datei für diesen Server. Aktualisieren Sie zuerst Pier."
+    other: "Der Agent wurde nicht aktualisiert: %{detail}"
+    already_running: "Der Agent auf diesem Server wird bereits aktualisiert."
+    not_an_agent: "Dieser Server hat keinen Agent."
+    person_only: "Nur die Administratoren dieses Panels können seine Agents aktualisieren, nicht ein anderes Panel."
+
 servers_list:
   title: Server
   heading: Server

@@ -77,18 +77,67 @@ pub(crate) async fn has_jobs(conn: &AgentConn) -> Result<bool> {
 }
 
 async fn can(conn: &AgentConn, what: &str) -> Result<bool> {
+    Ok(info(conn).await?.is_some_and(|info| {
+        info["capabilities"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|c| c == what))
+    }))
+}
+
+/// What the agent says about itself. `None` from one too old to be asked.
+pub(crate) async fn info(conn: &AgentConn) -> Result<Option<Value>> {
     let resp = request(conn, reqwest::Method::GET, "info", ASK)?
         .send()
         .await
         .map_err(|e| unreachable(conn, &e))?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(false);
+        return Ok(None);
     }
     let resp = resp.error_for_status().map_err(|e| unreachable(conn, &e))?;
-    let info: Value = resp.json().await.unwrap_or_default();
-    Ok(info["capabilities"]
-        .as_array()
-        .is_some_and(|list| list.iter().any(|c| c == what)))
+    Ok(Some(resp.json().await.unwrap_or_default()))
+}
+
+/// How a command on the agent's server ended.
+pub(crate) struct ShellRun {
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Run a script with bash on the agent's server, as root, to its end.
+pub(crate) async fn shell(
+    conn: &AgentConn,
+    script: &str,
+    env: Value,
+    limit: Duration,
+) -> Result<ShellRun> {
+    let start = request(conn, reqwest::Method::POST, "shell", ASK)?.json(&json!({
+        "command": script,
+        "timeout_sec": limit.as_secs(),
+        "env": env,
+    }));
+    let started = answer(conn, start).await?;
+    let id = started["run_id"]
+        .as_str()
+        .context("the agent did not start the command")?;
+    let since = Instant::now();
+    loop {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let ask = request(conn, reqwest::Method::GET, &format!("shell/{id}"), ASK)?;
+        let run = answer(conn, ask).await?;
+        let status = run["status"].as_str().unwrap_or_default();
+        if status != "running" {
+            let text = |name: &str| run[name].as_str().unwrap_or_default().to_string();
+            return Ok(ShellRun {
+                success: status == "success",
+                stdout: text("stdout"),
+                stderr: text("stderr"),
+            });
+        }
+        if since.elapsed() > limit + ASK {
+            bail!("the command on {} did not end", conn.host);
+        }
+    }
 }
 
 /// Refuse with what to do about it when the agent is too old.
@@ -115,6 +164,29 @@ pub(crate) async fn survey(
     // Measuring large volumes takes a while.
     let request = request(conn, reqwest::Method::POST, "survey", ASK * 12)?.json(ask);
     Ok(serde_json::from_value(answer(conn, request).await?)?)
+}
+
+/// Every container on the agent's server, stopped ones too.
+pub(crate) async fn all_containers(conn: &AgentConn) -> Result<Value> {
+    let resp = request(conn, reqwest::Method::GET, "status", ASK)?
+        .send()
+        .await
+        .map_err(|e| unreachable(conn, &e))?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| unreachable(conn, &e))?;
+    if wants_a_stack(status, &text) {
+        return Err(too_old(conn));
+    }
+    if !status.is_success() {
+        bail!("{}", super::placement::agent_error(&text));
+    }
+    serde_json::from_str(&text).context("the agent's answer is not JSON")
+}
+
+/// An older agent lists one stack at a time, and refuses a request that names
+/// none in plain text: "missing field `stack_name`".
+fn wants_a_stack(status: reqwest::StatusCode, text: &str) -> bool {
+    status == reqwest::StatusCode::BAD_REQUEST && text.contains("stack_name")
 }
 
 fn too_old(conn: &AgentConn) -> anyhow::Error {
@@ -202,6 +274,10 @@ impl Job {
             id: uuid::Uuid::new_v4().to_string(),
             sent: std::sync::OnceLock::new(),
         }
+    }
+
+    pub(crate) fn id(&self) -> &str {
+        &self.id
     }
 
     fn path(&self, action: &str) -> String {
@@ -879,6 +955,15 @@ mod tests {
         assert!(is_app_kind("git-github-app"));
         assert!(!is_app_kind("docker-image"));
         assert!(!is_app_kind("postgresql"));
+    }
+
+    #[test]
+    fn an_agent_that_lists_one_stack_at_a_time_is_old() {
+        use reqwest::StatusCode;
+        let refusal = "Failed to deserialize query string: missing field `stack_name`";
+        assert!(wants_a_stack(StatusCode::BAD_REQUEST, refusal));
+        assert!(!wants_a_stack(StatusCode::OK, "{\"containers\":[]}"));
+        assert!(!wants_a_stack(StatusCode::UNAUTHORIZED, ""));
     }
 
     #[test]
