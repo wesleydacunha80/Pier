@@ -96,7 +96,7 @@
         <template x-for="chart in charts" :key="chart.key">
             <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5" x-data="{ at: null }">
                 <div class="flex items-center justify-between mb-3">
-                    <span class="dash-label text-gray-500 dark:text-gray-400" x-text="chart.title + ' · 24h'"></span>
+                    <span class="dash-label text-gray-500 dark:text-gray-400" x-text="chart.title + ' · ' + span(chart.key) / 3600 + 'h'"></span>
                     <span class="text-sm tabular-nums text-gray-900 dark:text-white" x-text="pointLabel(chart.key, at)"></span>
                 </div>
                 <div class="dash-chart">
@@ -108,13 +108,20 @@
                          @mousemove="at = indexAt($event, chart.key)" @mouseleave="at = null">
                         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" :style="'color:' + chart.color">
                             <path d="M0 0H100M0 50H100M25 0V100M50 0V100M75 0V100" class="text-gray-400" stroke="currentColor" stroke-opacity=".22" fill="none" vector-effect="non-scaling-stroke"/>
-                            <path :d="areaPath(chart.key)" fill="currentColor" fill-opacity=".14"/>
-                            <path :d="linePath(chart.key)" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+                            <defs>
+                                <linearGradient :id="'dash-fill-' + chart.key" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0" stop-color="currentColor" stop-opacity=".35"/>
+                                    <stop offset="1" stop-color="currentColor" stop-opacity=".03"/>
+                                </linearGradient>
+                            </defs>
+                            <path :d="areaPath(chart.key)" :fill="'url(#dash-fill-' + chart.key + ')'"/>
+                            <path :d="linePath(chart.key)" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
                             <!-- Average over the period. -->
                             <path :d="avgPath(chart.key)" fill="none" stroke="currentColor" stroke-opacity=".7" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
                         </svg>
                         <div x-show="at !== null" class="dash-cursor bg-gray-400" :style="{ left: position(chart.key, at) + '%' }"></div>
-                        <div x-show="at !== null" class="dash-dot border-white dark:border-gray-900"
+                        <!-- The point under the cursor, or the newest one. -->
+                        <div x-show="series(chart.key).length > 1" class="dash-dot border-white dark:border-gray-900"
                              :style="{ left: position(chart.key, at) + '%', top: pointY(chart.key, at) + '%', background: chart.color }"></div>
                         <p x-show="series(chart.key).length < 2" class="dash-empty text-xs text-gray-500">{{ t('dashboard.collecting') }}</p>
                     </div>
@@ -322,6 +329,7 @@ function dashboardData() {
     return {
         metrics: {},
         history: { points: [], interval_secs: 300, last_age_secs: 0 },
+        historyAt: 0,
         ticks: 0,
         charts: [
             { key: 0, title: {{ t('dashboard.cpu_usage') | tojson }}, color: '#22c55e' },
@@ -397,7 +405,10 @@ function dashboardData() {
         async refreshHistory() {
             try {
                 const res = await fetch('/api/v1/system/metrics/history');
-                if (res.ok) this.history = await res.json();
+                if (res.ok) {
+                    this.history = await res.json();
+                    this.historyAt = Date.now();
+                }
             } catch (e) { /* silent */ }
         },
         // Stored points plus the live reading as the newest one.
@@ -407,8 +418,34 @@ function dashboardData() {
                 this.metrics.disks?.[0] ? this.diskPercent(this.metrics.disks[0]) : undefined][k];
             return live === undefined ? stored : [...stored, Number(live)];
         },
+        // Seconds since each point of series(k) was taken. The stored ones
+        // have aged since the history was fetched.
+        ages(k) {
+            const stored = this.history.points.length;
+            const newest = this.history.last_age_secs + Math.max(0, Date.now() - this.historyAt) / 1000;
+            return this.series(k).map((_, i) => i >= stored ? 0
+                : newest + (stored - 1 - i) * this.history.interval_secs);
+        },
+        // The time the plot covers, in seconds: the shortest of these that
+        // holds every point, so an hour of data is not drawn as if it were a day.
+        span(k) {
+            const oldest = this.ages(k)[0] || 0;
+            return ([1, 3, 6, 12].find(h => h * 3600 >= oldest) ?? 24) * 3600;
+        },
+        // Where each point sits in the plot: [x, y] in percent, x by its time.
+        points(k) {
+            const values = this.series(k), ages = this.ages(k);
+            const span = this.span(k), range = this.range(values);
+            return values.map((v, i) => [Math.max(0, 100 - ages[i] / span * 100), this.yOf(v, range)]);
+        },
+        // Of the point at index i, or of the newest one.
         position(k, i) {
-            return i / Math.max(this.series(k).length - 1, 1) * 100;
+            const points = this.points(k);
+            return (points[i ?? points.length - 1] ?? [0, 0])[0];
+        },
+        pointY(k, i) {
+            const points = this.points(k);
+            return (points[i ?? points.length - 1] ?? [0, 0])[1];
         },
         // The part of 0..100 the chart shows: the data with some air around
         // it, on multiples of 5 and never narrower than 10 points.
@@ -430,55 +467,53 @@ function dashboardData() {
             const [lo, hi] = this.range(this.series(k));
             return [hi, (lo + hi) / 2, lo];
         },
-        // Five clock times, oldest first, for the points under the grid lines.
+        // Five clock times, oldest first, under the grid lines.
         xTicks(k) {
-            const n = this.series(k).length;
-            if (n < 2) return [];
-            // Too few points for five different times: the two ends.
-            if (n < 5) return [this.clock(this.age(k, 0)), {{ t('dashboard.now') | tojson }}];
-            return [0, 1, 2, 3].map(q => this.clock(this.age(k, Math.round(q / 4 * (n - 1)))))
-                .concat({{ t('dashboard.now') | tojson }});
+            if (this.series(k).length < 2) return [];
+            const span = this.span(k);
+            return [4, 3, 2, 1].map(q => this.clock(q / 4 * span)).concat({{ t('dashboard.now') | tojson }});
         },
         clock(secs) {
             return new Date(Date.now() - secs * 1000)
                 .toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' });
         },
-        pointY(k, i) {
-            const values = this.series(k);
-            return i === null || i >= values.length ? 0 : this.yOf(values[i], this.range(values));
-        },
+        // A curve through the points that never goes above or below them.
         linePath(k) {
-            const values = this.series(k);
-            if (values.length < 2) return '';
-            // Not position(), which rebuilds the whole series for every point.
-            const last = values.length - 1, range = this.range(values);
-            return values.map((v, i) => (i ? 'L' : 'M') + (i / last * 100).toFixed(2) + ' ' + this.yOf(v, range).toFixed(2)).join('');
+            const points = this.points(k);
+            if (points.length < 2) return '';
+            const f = n => n.toFixed(2);
+            return points.map(([x, y], i) => {
+                if (!i) return 'M' + f(x) + ' ' + f(y);
+                const [px, py] = points[i - 1], mid = f((px + x) / 2);
+                return 'C' + mid + ' ' + f(py) + ' ' + mid + ' ' + f(y) + ' ' + f(x) + ' ' + f(y);
+            }).join('');
         },
         avgPath(k) {
             const values = this.series(k);
             if (values.length < 2) return '';
             const avg = values.reduce((a, b) => a + b, 0) / values.length;
-            return 'M0 ' + this.yOf(avg, this.range(values)).toFixed(2) + 'H100';
+            return 'M' + this.position(k, 0).toFixed(2) + ' ' + this.yOf(avg, this.range(values)).toFixed(2) + 'H100';
         },
         areaPath(k) {
             const line = this.linePath(k);
-            return line && line + 'L100 100L0 100Z';
+            if (!line) return '';
+            const points = this.points(k);
+            return line + 'L' + points[points.length - 1][0].toFixed(2) + ' 100L' + points[0][0].toFixed(2) + ' 100Z';
         },
+        // The point nearest to the cursor.
         indexAt(event, k) {
-            const n = this.series(k).length;
-            if (n < 2) return null;
+            const points = this.points(k);
+            if (points.length < 2) return null;
             const box = event.currentTarget.getBoundingClientRect();
-            return Math.max(0, Math.min(n - 1, Math.round((event.clientX - box.left) / box.width * (n - 1))));
-        },
-        age(k, i) {
-            const fromEnd = this.series(k).length - 1 - i;
-            return fromEnd ? this.history.last_age_secs + (fromEnd - 1) * this.history.interval_secs : 0;
+            const x = (event.clientX - box.left) / box.width * 100;
+            return points.reduce((best, p, i) => Math.abs(p[0] - x) < Math.abs(points[best][0] - x) ? i : best, 0);
         },
         pointLabel(k, i) {
             const values = this.series(k);
             if (!values.length) return '--';
             if (i === null || i >= values.length) return values[values.length - 1].toFixed(1) + '%';
-            return values[i].toFixed(1) + '% · ' + this.clock(this.age(k, i)) + ' (' + ago(this.age(k, i)) + ')';
+            const age = this.ages(k)[i];
+            return values[i].toFixed(1) + '% · ' + this.clock(age) + ' (' + ago(age) + ')';
         },
         stat(k, kind) {
             const values = this.series(k);

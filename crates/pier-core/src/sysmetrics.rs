@@ -31,6 +31,9 @@ const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 /// Spacing between two points of the dashboard history.
 pub const HISTORY_INTERVAL_SECS: u64 = 300;
 
+/// CPU samples averaged into the first history point: one minute of them.
+const FIRST_POINT_SAMPLES: u32 = 30;
+
 /// Points kept: 24 hours at [`HISTORY_INTERVAL_SECS`].
 const HISTORY_LEN: usize = 288;
 
@@ -125,8 +128,9 @@ pub fn spawn_sampler() {
             sys.refresh_cpu_usage();
             tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
 
-            // CPU is averaged over each history interval; the first sample is
-            // recorded right away so the chart has a starting point.
+            // CPU is averaged over each history interval. The first point comes
+            // early so the chart has a starting point, but still as an average:
+            // one reading taken while Pier starts is a spike, not the host's load.
             let (mut sum, mut samples) = (0.0_f32, 0_u32);
             let mut recorded: Option<Instant> = None;
 
@@ -136,7 +140,11 @@ pub fn spawn_sampler() {
                 CPU_USAGE.store(cpu.to_bits(), Ordering::Relaxed);
                 sum += cpu;
                 samples += 1;
-                if recorded.is_none_or(|t| t.elapsed().as_secs() >= HISTORY_INTERVAL_SECS) {
+                let due = match recorded {
+                    None => samples >= FIRST_POINT_SAMPLES,
+                    Some(t) => t.elapsed().as_secs() >= HISTORY_INTERVAL_SECS,
+                };
+                if due {
                     record(&mut sys, sum / samples as f32);
                     (sum, samples) = (0.0, 0);
                     recorded = Some(Instant::now());
