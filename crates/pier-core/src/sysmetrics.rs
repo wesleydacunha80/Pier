@@ -244,7 +244,10 @@ mod tests {
         let json = serde_json::to_string(&saved).unwrap();
         assert_eq!(
             still_valid(&json, now),
-            vec![(now - 900, [1.0, 20.0, 30.0]), (now - 600, [2.0, 20.0, 30.0])]
+            vec![
+                (now - 900, [1.0, 20.0, 30.0]),
+                (now - 600, [2.0, 20.0, 30.0])
+            ]
         );
     }
 
