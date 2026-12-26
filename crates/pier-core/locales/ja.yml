@@ -2652,6 +2652,9 @@ errors:
     invalid_port_protocol: "ポートのプロトコルはtcp、udp、bothのいずれかにしてください"
     port_protocol_fixed: "ポート%{port}のプロトコルはカタログテンプレートで固定されているため、変更できません"
     port_protocol_remote: "ポートのプロトコルを変更できるのは、リモートサーバーではなくこのサーバー上のサービスのみです"
+    main_server_only: "この操作はメインサーバーで動作するサービスでのみ行えます。他のサーバーでは行えません"
+    agent_stop_failed: "エージェントがサービスを停止できませんでした（%{status}）：%{error}"
+    server_compose_missing: "このサーバー用のcomposeファイルがありません。ここで実行するには、サービスを作成し直してください。"
     network_not_found: ネットワーク%{name}が見つかりません
     name_invalid_chars: 名前には英小文字、数字、ハイフンのみ使用できます
     no_compose_content_for_service: このサービスのComposeの内容が見つかりません

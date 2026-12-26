@@ -2689,6 +2689,9 @@ errors:
     invalid_port_protocol: "Le protocole du port doit être tcp, udp ou les deux"
     port_protocol_fixed: "Le protocole du port %{port} est défini par le modèle de catalogue et ne peut pas être modifié"
     port_protocol_remote: "Le protocole du port ne peut être modifié que pour les services de ce serveur, pas d’un serveur distant"
+    main_server_only: "Cette action n’est possible que pour les services du serveur principal, pas d’un autre serveur"
+    agent_stop_failed: "L’agent n’a pas pu arrêter le service (%{status}) : %{error}"
+    server_compose_missing: "Le fichier compose de ce serveur est absent. Recréez le service pour l’exécuter ici."
     network_not_found: Réseau %{name} introuvable
     name_invalid_chars: Le nom ne doit contenir que des lettres minuscules, des chiffres et des tirets
     no_compose_content_for_service: Aucun contenu Compose trouvé pour ce service

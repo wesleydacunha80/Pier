@@ -392,7 +392,30 @@ pub struct HandshakeRequest {
     pub agent_tls_fingerprint: Option<String>,
 }
 
-/// GET /api/v1/servers/download/{name} (public — bootstrap-token auth)
+/// The architecture this binary was built for, as release assets name it.
+#[cfg(target_arch = "aarch64")]
+const OWN_ARCH: &str = "arm64";
+#[cfg(not(target_arch = "aarch64"))]
+const OWN_ARCH: &str = "amd64";
+
+/// File in the core's bin dir with the enrollment binary `name` for `arch`.
+///
+/// The core's own architecture is staged under the plain name, the other one
+/// with the suffix of its release asset (see scripts/bootstrap.sh). `None`
+/// for anything else: only these names are ever read, whatever is asked for.
+fn staged_binary(name: &str, arch: &str) -> Option<String> {
+    let known =
+        matches!(name, "pier-agent" | "pier-net-helper") && matches!(arch, "amd64" | "arm64");
+    known.then(|| {
+        if arch == OWN_ARCH {
+            name.to_string()
+        } else {
+            format!("{name}-linux-{arch}")
+        }
+    })
+}
+
+/// GET /api/v1/servers/download/{name}?arch=amd64|arm64 (public — bootstrap-token auth)
 ///
 /// Serves `pier-agent` / `pier-net-helper` to a freshly-enrolling agent from the
 /// CORE's own bin dir (next to the running core binary). Replaces fetching from
@@ -402,13 +425,16 @@ pub async fn download_agent_binary(
     State(state): State<SharedState>,
     headers: axum::http::HeaderMap,
     Path(name): Path<String>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
 ) -> AppResult<impl IntoResponse> {
-    // Whitelist — only the two enrollment binaries; blocks path traversal.
-    if !matches!(name.as_str(), "pier-agent" | "pier-net-helper") {
+    // An install script from before `arch` existed gets what it always got.
+    let arch = params.get("arch").map_or(OWN_ARCH, String::as_str);
+    // Whitelist — only the enrollment binaries; blocks path traversal.
+    let Some(name) = staged_binary(&name, arch) else {
         return Err(AppError::NotFound(crate::i18n::te(
             "api_messages.unknown_binary",
         )));
-    }
+    };
     let token = headers
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -1644,6 +1670,16 @@ SERVER_ID="{server_id}"
 BOOTSTRAP_TOKEN="{bootstrap_token}"
 AGENT_PORT=3001
 
+# The core may run on another architecture: ask it for this machine's binaries.
+case "$(uname -m)" in
+    x86_64|amd64)  AGENT_ARCH=amd64 ;;
+    aarch64|arm64) AGENT_ARCH=arm64 ;;
+    *)
+        echo "Error: no pier-agent is published for $(uname -m), only x86_64 and aarch64."
+        exit 1
+        ;;
+esac
+
 {cacert_block}
 
 echo "=== Pier Agent Installer ==="
@@ -1674,9 +1710,12 @@ curl -fsSL {cacert_arg} "$PIER_CORE_URL/api/v1/health" >/dev/null 2>&1 || echo "
 
 # Download pier-agent from the CORE (gated by the bootstrap token). The core
 # serves it from its own bin dir — works for private repos, no GitHub dependency.
-DOWNLOAD_URL="$PIER_CORE_URL/api/v1/servers/download/pier-agent"
+DOWNLOAD_URL="$PIER_CORE_URL/api/v1/servers/download/pier-agent?arch=$AGENT_ARCH"
 curl -fsSL {cacert_arg} -H "Authorization: Bearer $BOOTSTRAP_TOKEN" -o /opt/pier/bin/pier-agent "$DOWNLOAD_URL" || {{
-    echo "Error: Could not download pier-agent from core"
+    echo "Error: Could not download pier-agent ($AGENT_ARCH) from core"
+    echo "  If the error above is 404, the core has no agent for this architecture:"
+    echo "  put pier-agent-linux-$AGENT_ARCH from the release in its /opt/pier/bin"
+    echo "  (on ARM, Settings -> Updates does it), then run this command again."
     exit 1
 }}
 chmod +x /opt/pier/bin/pier-agent
@@ -1693,7 +1732,7 @@ echo "Installing pier-net-helper (dormant)..."
 # (ProtectSystem=strict) cannot apt-get them itself; it only verifies them.
 DEBIAN_FRONTEND=noninteractive apt-get install -y wireguard wireguard-tools >/dev/null 2>&1 \
     || echo "Warning: apt install wireguard failed; mesh will be unavailable until installed."
-HELPER_URL="$PIER_CORE_URL/api/v1/servers/download/pier-net-helper"
+HELPER_URL="$PIER_CORE_URL/api/v1/servers/download/pier-net-helper?arch=$AGENT_ARCH"
 # Download beside the target and rename in: a direct write over a running
 # binary fails with ETXTBSY, which would break re-enrollment on a node that
 # already has the helper up.
@@ -1958,4 +1997,34 @@ pub(crate) fn get_server_info(state: &SharedState, id: &str) -> Result<AgentConn
         kind,
         tls_fingerprint,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_gets_the_binary_of_its_own_architecture() {
+        let other = if OWN_ARCH == "arm64" {
+            "amd64"
+        } else {
+            "arm64"
+        };
+        assert_eq!(
+            staged_binary("pier-agent", OWN_ARCH).as_deref(),
+            Some("pier-agent")
+        );
+        assert_eq!(
+            staged_binary("pier-agent", other),
+            Some(format!("pier-agent-linux-{other}"))
+        );
+        for (name, arch) in [
+            ("pier", OWN_ARCH),
+            ("../.env", OWN_ARCH),
+            ("pier-agent", "../../.env"),
+            ("pier-agent", ""),
+        ] {
+            assert_eq!(staged_binary(name, arch), None, "{name} {arch}");
+        }
+    }
 }

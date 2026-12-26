@@ -565,44 +565,7 @@ async fn deploy_to_target(
                 .map_err(AppError::Internal),
         };
     }
-    // Remote agent: the agent doesn't inject mesh hosts, so do it here, then
-    // POST the compose to the agent's deploy endpoint with the pinned client.
-    let hosts = crate::deploy::mesh_hosts_for_inject(state);
-    let yaml = crate::deploy::inject_mesh_extra_hosts_into_services(yaml, &hosts);
-    let url = format!(
-        "https://{}/api/v1/agent/deploy",
-        crate::network::address::authority(&conn.host, conn.port)
-    );
-    let client = crate::network::agent_client::build_agent_client(
-        conn.tls_fingerprint.as_deref(),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(AppError::Internal)?;
-    let resp = client
-        .post(&url)
-        .header("Authorization", format!("Bearer {}", conn.token))
-        .json(&serde_json::json!({ "stack_name": stack_name, "compose_yaml": yaml }))
-        .send()
-        .await
-        .map_err(|e| {
-            AppError::BadRequest(crate::i18n::te_args(
-                "api_messages.agent_unreachable",
-                &[("host", &conn.host), ("error", &e.to_string())],
-            ))
-        })?;
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(AppError::BadRequest(crate::i18n::te_args(
-            "api_messages.agent_deploy_failed",
-            &[("status", &status.to_string()), ("error", &body)],
-        )));
-    }
-    let v: serde_json::Value = resp.json().await.unwrap_or_else(|_| serde_json::json!({}));
-    Ok(v.get("stdout")
-        .and_then(|s| s.as_str())
-        .unwrap_or("deployed")
-        .to_string())
+    crate::deploy::placement::agent_up(state, conn, stack_name, yaml, false).await
 }
 
 #[derive(Deserialize)]
@@ -2832,7 +2795,10 @@ pub(crate) async fn live_container_problems(state: &SharedState) -> HashMap<Stri
                 .map(|it| it.filter_map(|r| r.ok()).collect::<Vec<_>>())
                 .unwrap_or_default();
             for (id, cid, name) in rows {
-                if !seen.contains(&id) && !present(&cid, &name) {
+                if !seen.contains(&id)
+                    && !present(&cid, &name)
+                    && !crate::deploy::placement::only_elsewhere(&db, &id)
+                {
                     problems.entry(id).or_insert("missing");
                 }
             }
@@ -3656,7 +3622,7 @@ pub async fn stop(
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
     crate::deploy::start_first::discard(&id, &stack_name).await;
     crate::healing::sleep::thaw(&state, &id).await;
-    let result = docker::compose::down_stack(&stack_name, &state.config).await;
+    let result = crate::deploy::placement::stop(&state, &id, &stack_name).await;
     if result.is_ok() {
         // Stopped on purpose: visitors must not wake it.
         crate::healing::sleep::mark_awake(&state, &id);
@@ -3688,7 +3654,7 @@ pub async fn stop(
 }
 
 /// Bring a service's stack up from its compose file, with the registry
-/// credentials of its project.
+/// credentials of its project, on whichever servers it runs.
 pub(crate) async fn start_stack(
     state: &SharedState,
     id: &str,
@@ -3698,6 +3664,9 @@ pub(crate) async fn start_stack(
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
     // Services scaled before their replicas were stored with them.
     let restored = crate::deploy::catalog_scale::restore_replicas(state, id, name, yaml);
+    if let Some(placement) = crate::deploy::placement::of(state, id) {
+        return placement.up(state, id, &stack_name, false).await;
+    }
     let auth = state
         .db
         .lock()
@@ -3838,9 +3807,14 @@ pub async fn restart(
         AppError::BadRequest(crate::i18n::te("errors.resources.no_compose_content"))
     })?;
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    crate::deploy::placement::require_ready(&state, &id).await?;
     crate::healing::sleep::thaw(&state, &id).await;
-    let _ = docker::compose::down_stack(&stack_name, &state.config).await;
-    let result = start_stack(&state, &id, &name, &yaml).await;
+    let result = if let Some(placement) = crate::deploy::placement::of(&state, &id) {
+        placement.restart(&state, &id, &stack_name, false).await
+    } else {
+        let _ = docker::compose::down_stack(&stack_name, &state.config).await;
+        start_stack(&state, &id, &name, &yaml).await
+    };
 
     if result.is_ok() {
         crate::healing::sleep::mark_awake(&state, &id);
@@ -3966,6 +3940,7 @@ pub async fn redeploy(
         catalog_id.as_deref().unwrap_or("docker-compose"),
     );
 
+    crate::deploy::placement::require_ready(&state, &id).await?;
     let stops = crate::healing::guard::stops_asked(&id);
     // Set status to deploying
     {
@@ -4027,8 +4002,14 @@ async fn redeploy_catalog_stack(
         Some(auth_map)
     };
 
-    let without_downtime =
-        crate::deploy::start_first::redeploy(&state, &id, &stack_name, &yaml, &redeploy_auth).await;
+    let placement = crate::deploy::placement::of(&state, &id);
+    let without_downtime = match &placement {
+        Some(p) => Some(p.restart(&state, &id, &stack_name, no_cache).await),
+        None => {
+            crate::deploy::start_first::redeploy(&state, &id, &stack_name, &yaml, &redeploy_auth)
+                .await
+        }
+    };
     let result = match without_downtime {
         Some(result) => result,
         None => {
@@ -4064,7 +4045,9 @@ async fn redeploy_catalog_stack(
         Ok(o) => o.clone(),
         Err(e) => format!("{e}"),
     };
-    if result.is_ok() {
+    if let (Ok(_), Some(p)) = (&result, &placement) {
+        p.settle(&state, &id, &stack_name).await;
+    } else if result.is_ok() {
         // Refresh the stored container name after redeploy so the Logs tab
         // keeps resolving the real docker-compose container.
         crate::deploy::persist_container_name(&state, &id, &stack_name).await;
@@ -4265,6 +4248,7 @@ pub async fn scale(
             "errors.resources.not_a_cluster",
         )));
     }
+    crate::deploy::placement::require_here(&state, &id)?;
 
     let catalog_id =
         catalog_id.ok_or_else(|| AppError::Internal(anyhow::anyhow!("No catalog_id")))?;
@@ -5704,6 +5688,9 @@ pub async fn set_port_public(
     Json(body): Json<SetPortPublicRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    // The stored compose file would get this server's bindings, and the next
+    // restart would send them to the other one.
+    crate::deploy::placement::require_here(&state, &id)?;
     let _guard = crate::healing::guard::lock(&id).await;
     let ui_public_port = body.public_port.unwrap_or(0) as u16;
 
@@ -6513,6 +6500,7 @@ pub async fn set_network(
     Json(body): Json<SetNetworkRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    crate::deploy::placement::require_here(&state, &id)?;
     // Resolve network name
     let network_name = {
         let db = state
@@ -6829,6 +6817,7 @@ pub async fn rename(
     if old_name == new_name {
         return Ok(Json(serde_json::json!({"ok": true, "name": new_name})));
     }
+    crate::deploy::placement::require_here(&state, &id)?;
 
     let old_stack = format!("pier-{}", old_name.to_lowercase().replace(' ', "-"));
     let new_stack = format!("pier-{new_name}");

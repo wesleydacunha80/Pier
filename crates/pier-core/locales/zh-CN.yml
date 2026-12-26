@@ -2627,6 +2627,9 @@ errors:
     invalid_port_protocol: "端口协议必须是 tcp、udp 或 both"
     port_protocol_fixed: "端口 %{port} 的协议由目录模板设定，不能更改"
     port_protocol_remote: "只能更改本服务器上服务的端口协议，远程服务器上的不行"
+    main_server_only: "只能对在主服务器上运行的服务执行此操作，其他服务器上的不行"
+    agent_stop_failed: "agent 无法停止服务（%{status}）：%{error}"
+    server_compose_missing: "缺少此服务器的 compose 文件。请重新创建服务以在此运行。"
     network_not_found: 未找到网络 %{name}
     name_invalid_chars: 名称只能包含小写字母、数字和连字符
     no_compose_content_for_service: 未找到此服务的 compose 内容

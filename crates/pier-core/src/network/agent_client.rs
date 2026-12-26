@@ -132,6 +132,9 @@ pub fn build_agent_client(fingerprint: Option<&str>, timeout: Duration) -> Resul
 
     reqwest::Client::builder()
         .timeout(timeout)
+        // A server that is off is told apart in seconds, however long the
+        // answer of one that is on may take.
+        .connect_timeout(timeout.min(Duration::from_secs(15)))
         .use_preconfigured_tls(tls)
         .build()
         .context("building pinned agent http client")

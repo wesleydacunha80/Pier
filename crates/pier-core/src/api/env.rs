@@ -161,6 +161,26 @@ pub(crate) async fn apply_env_update(
 ) -> AppResult<()> {
     let state = state.clone();
     let id = id.to_string();
+    // A cluster's compose files for several servers are not generated from the
+    // variables again, and one for this server would start a copy here.
+    let (clustered, remote) = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| AppError::Internal(anyhow::anyhow!("DB lock: {e}")))?;
+        let clustered = db
+            .query_row(
+                "SELECT COALESCE(cluster_mode, '') = 'cluster' FROM services WHERE id = ?1",
+                [&id],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(false);
+        let remote = crate::api::resources::service_on_remote_server(&db, &id);
+        (clustered, remote)
+    };
+    if redeploy && clustered {
+        crate::deploy::placement::require_here(&state, &id)?;
+    }
     let env = keep_template_vars(&state, &id, env)?;
     let body = UpdateEnvRequest { env, redeploy };
 
@@ -318,7 +338,7 @@ pub(crate) async fn apply_env_update(
                         &body.env,
                         &replicas,
                         network_name.as_deref(),
-                        false,
+                        remote,
                     )
                 }
                 // Passthrough catalog / non-catalog: preserve the user's YAML.
@@ -407,8 +427,13 @@ async fn deploy_env_stack(
         .and_then(|db| docker::auth::auth_map_for_service(&db, &id).ok())
         .filter(|map| !map.is_empty());
     // Without downtime when the service opted in, as the Redeploy button does.
-    let without_downtime =
-        crate::deploy::start_first::redeploy(&state, &id, &stack_name, &new_yaml, &auth).await;
+    let placement = crate::deploy::placement::of(&state, &id);
+    let without_downtime = match &placement {
+        Some(p) => Some(p.up(&state, &id, &stack_name, false).await),
+        None => {
+            crate::deploy::start_first::redeploy(&state, &id, &stack_name, &new_yaml, &auth).await
+        }
+    };
     let result = match without_downtime {
         Some(result) => result,
         None => {
@@ -425,7 +450,9 @@ async fn deploy_env_stack(
         anyhow::bail!("stopped while it was redeploying");
     }
     let status = if result.is_ok() { "running" } else { "failed" };
-    if result.is_ok() {
+    if let (Ok(_), Some(p)) = (&result, &placement) {
+        p.settle(&state, &id, &stack_name).await;
+    } else if result.is_ok() {
         // Record the real docker-compose container name so the Logs
         // tab and container discovery resolve it after an env update.
         crate::deploy::persist_container_name(&state, &id, &stack_name).await;

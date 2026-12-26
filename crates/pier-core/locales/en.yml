@@ -2681,6 +2681,9 @@ errors:
     invalid_port_protocol: "Port protocol must be tcp, udp or both"
     port_protocol_fixed: "The protocol of port %{port} is set by the catalog template and cannot be changed"
     port_protocol_remote: "The port protocol can be changed only for services on this server, not on a remote one"
+    main_server_only: "This can only be done for services that run on the main server, not on another one"
+    agent_stop_failed: "The agent could not stop the service (%{status}): %{error}"
+    server_compose_missing: "The compose file for this server is missing. Create the service again to run it here."
     network_not_found: Network %{name} not found
     name_invalid_chars: Name must contain only lowercase letters, numbers, hyphens
     no_compose_content_for_service: No compose content found for this service

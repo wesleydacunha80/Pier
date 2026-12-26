@@ -2689,6 +2689,9 @@ errors:
     invalid_port_protocol: "O protocolo da porta deve ser tcp, udp ou both"
     port_protocol_fixed: "O protocolo da porta %{port} é definido pelo template do catálogo e não pode ser alterado"
     port_protocol_remote: "O protocolo da porta só pode ser alterado em serviços deste servidor, não em um remoto"
+    main_server_only: "Isso só pode ser feito em serviços que rodam no servidor principal, não em outro"
+    agent_stop_failed: "O agente não conseguiu parar o serviço (%{status}): %{error}"
+    server_compose_missing: "Falta o arquivo compose deste servidor. Crie o serviço de novo para rodá-lo aqui."
     network_not_found: Rede %{name} não encontrada
     name_invalid_chars: O nome deve conter apenas letras minúsculas, números e hifens
     no_compose_content_for_service: Nenhum conteúdo de Compose encontrado para este serviço

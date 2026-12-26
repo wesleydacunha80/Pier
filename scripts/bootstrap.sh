@@ -272,6 +272,27 @@ for _agbin in pier-agent pier-net-helper; do
     fi
 done
 
+# The same two for the other architecture, so that a server of either kind can
+# be enrolled. Nothing here runs on this host, and most cores never need them:
+# whatever goes wrong only leaves that architecture out.
+case "$PIER_ARCH" in
+    arm64) _other=amd64 ;;
+    *)     _other=arm64 ;;
+esac
+for _agbin in pier-agent pier-net-helper; do
+    _agfile="${_agbin}-linux-${_other}"
+    _agurl="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${_agfile}"
+    if fetch "$_agurl" "${WORK_DIR}/${_agfile}" \
+            && fetch "${_agurl}.sha256" "${WORK_DIR}/${_agfile}.sha256" \
+            && [[ "$(awk '{print $1}' "${WORK_DIR}/${_agfile}.sha256")" \
+                == "$(sha256sum "${WORK_DIR}/${_agfile}" | awk '{print $1}')" ]]; then
+        info "Fetched ${_agfile}"
+    else
+        rm -f "${WORK_DIR}/${_agfile}"
+        warn "No verified ${_agfile} — ${_other} servers cannot be enrolled until the next update"
+    fi
+done
+
 # ── Step 5: Download install.sh + the systemd units ──────────────────────────
 
 INSTALL_URL="https://raw.githubusercontent.com/${REPO}/${REF}/scripts/install.sh"

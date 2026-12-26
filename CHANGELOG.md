@@ -24,10 +24,17 @@ Update a running panel from **Settings → Updates**.
   *Update* button covers only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as
   before, without the traffic.
+- Pier on ARM can manage x86_64 servers too. The install command used to hand
+  every server the agent of Pier's own architecture, which could not start on
+  the other one. A Pier installed with the one-liner has the x86_64 agent from
+  its next update on. The other way round needs a Pier built from source, with
+  `pier-agent-linux-arm64` and `pier-net-helper-linux-arm64` from the release
+  put in `/opt/pier/bin`.
 
 ### Changed
-- Releases carry no new amd64 binaries for now, arm64 only. On an x86_64 server
-  the *Update* button reinstalls the last amd64 build; update from source there.
+- Releases carry no new amd64 build of Pier itself for now, arm64 only
+  (`pier-agent` and `pier-net-helper` come for both). On an x86_64 server the
+  *Update* button reinstalls the last amd64 build; update from source there.
 - Pier uses less of the server it runs on:
   - **Network.** Pages, scripts, styles and API answers are sent gzip-compressed
     (about a fifth of the bytes). htmx, which no page used, is no longer shipped,
@@ -61,6 +68,23 @@ Update a running panel from **Settings → Updates**.
   point on the curve under the pointer. Still plain SVG, no chart library.
 - Styles and scripts carry a stamp of their contents in their address, so an
   update is seen without clearing the browser cache.
+
+### Fixed
+- Stop, Start, Restart and Redeploy act on the server where the service runs, and
+  on each of them when its replicas or cluster nodes are on several. So does
+  "Save & Redeploy", except for clusters. They used the Docker of the main server
+  only: Stop left a remote service running, and Restart started a second, empty
+  copy on the main server. Volumes are kept. Restart and Redeploy first check
+  that every server answers: when one does not, the error names it and nothing is
+  stopped. The redeploy of every service after a change to the mesh reaches the
+  other servers too. *Force deploy* pulls the image again only with an updated
+  agent.
+- Renaming a service, changing its network, switching its public port, resizing
+  its cluster and "Save & Redeploy" of a cluster are refused for one on another
+  server, where they changed the main one instead. Saving the variables of such a
+  cluster without redeploying still works.
+- Auto-healing no longer takes a service whose replicas or nodes are all on other
+  servers for a missing one.
 
 ## [1.9.106] - 2026-12-22
 
