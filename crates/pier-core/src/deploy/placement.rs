@@ -365,10 +365,7 @@ impl Node {
         let yaml = self.yaml(state, service_id)?;
         if self.remote {
             let conn = crate::api::servers::get_server_info(state, &self.server_id)?;
-            return agent_up(
-                state, &conn, service_id, stack_name, &yaml, fresh, None,
-            )
-            .await;
+            return agent_up(state, &conn, service_id, stack_name, &yaml, fresh, None).await;
         }
         let auth = state
             .db
@@ -473,13 +470,16 @@ pub(crate) async fn agent_up(
                 .map_err(|e| AppError::OperationFailed(e.to_string()))?,
             no_cache: fresh,
             fresh,
+            host_port: None,
         };
         let result =
             remote::app_up(state, conn, service_id, stack_name, yaml, &up, &mut watch).await;
         if let Some(file) = &up.source {
             let _ = tokio::fs::remove_file(file).await;
         }
-        return result.map(|_| String::new()).map_err(|e| failed(e, &watch.text));
+        return result
+            .map(|_| String::new())
+            .map_err(|e| failed(e, &watch.text));
     }
 
     let logins = remote::logins_for(state, service_id, yaml);
@@ -528,11 +528,7 @@ fn pasted_source(
         .join("Dockerfile");
     let empty = tempfile::tempdir()?;
     let archive = super::remote::temp_file(state, ".tgz")?;
-    super::remote::pack(
-        empty.path(),
-        &[(file, "Dockerfile".to_string())],
-        &archive,
-    )?;
+    super::remote::pack(empty.path(), &[(file, "Dockerfile".to_string())], &archive)?;
     Ok(Some(archive))
 }
 

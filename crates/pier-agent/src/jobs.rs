@@ -115,7 +115,10 @@ pub enum Spec {
         argv: Vec<String>,
     },
     /// Remove the images of a repository, but the tags in `keep`.
-    PruneImages { repository: String, keep: Vec<String> },
+    PruneImages {
+        repository: String,
+        keep: Vec<String>,
+    },
 }
 
 impl Job {
@@ -228,7 +231,9 @@ impl Job {
                 }
             }
             if let Some(file) = &mut file {
-                file.flush().await.map_err(|e| format!("write output: {e}"))?;
+                file.flush()
+                    .await
+                    .map_err(|e| format!("write output: {e}"))?;
             }
             Ok((size, hasher))
         };
@@ -287,10 +292,7 @@ pub async fn docker_with_auth(
 }
 
 /// The server's own docker config with the panel's logins over it.
-fn merge_logins(
-    base: serde_json::Value,
-    auth: &HashMap<String, String>,
-) -> serde_json::Value {
+fn merge_logins(base: serde_json::Value, auth: &HashMap<String, String>) -> serde_json::Value {
     let mut config = match base {
         serde_json::Value::Object(map) => map,
         _ => serde_json::Map::new(),
@@ -433,8 +435,13 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
             let mut cmd = docker_with_auth(&job.dir, &registry_auth).await?;
             if own_builder {
                 own_builder_ready(job, &state.data_dir).await?;
-                cmd.env("BUILDX_CONFIG", buildx_dir(&state.data_dir))
-                    .args(["buildx", "build", "--builder", BUILDER, "--load"]);
+                cmd.env("BUILDX_CONFIG", buildx_dir(&state.data_dir)).args([
+                    "buildx",
+                    "build",
+                    "--builder",
+                    BUILDER,
+                    "--load",
+                ]);
             } else {
                 cmd.env("BUILDX_BUILDER", "default").arg("build");
             }
@@ -670,7 +677,11 @@ pub async fn start(
             }
         }
     });
-    (StatusCode::ACCEPTED, Json(serde_json::json!({ "ok": true }))).into_response()
+    (
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({ "ok": true })),
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

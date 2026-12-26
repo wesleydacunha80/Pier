@@ -273,14 +273,8 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             "/resources/{id}",
             get(resources::get).delete(resources::remove),
         )
-        .route(
-            "/resources/{id}/containers",
-            get(remote_stack::containers),
-        )
-        .route(
-            "/resources/{id}/containers/logs",
-            get(remote_stack::logs),
-        )
+        .route("/resources/{id}/containers", get(remote_stack::containers))
+        .route("/resources/{id}/containers/logs", get(remote_stack::logs))
         .route("/resources/{id}/start", post(resources::start))
         .route("/resources/{id}/stop", post(resources::stop))
         .route("/resources/{id}/restart", post(resources::restart))

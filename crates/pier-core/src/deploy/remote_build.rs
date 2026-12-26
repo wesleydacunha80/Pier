@@ -129,6 +129,7 @@ impl Run<'_> {
                     source: Some(source.0.clone()),
                     no_cache: self.no_cache,
                     fresh: false,
+                    host_port: None,
                 };
                 self.up(&yaml, up, log).await?
             }
@@ -219,7 +220,14 @@ impl Run<'_> {
             .kill_on_drop(true);
         // It works on somebody's repository: this server's secrets are in the
         // environment too.
-        for name in ["PATH", "HOME", "LANG", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"] {
+        for name in [
+            "PATH",
+            "HOME",
+            "LANG",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "NO_PROXY",
+        ] {
             if let Some(value) = std::env::var_os(name) {
                 cmd.env(name, value);
             }
@@ -336,9 +344,7 @@ async fn railpack_version() -> Result<String> {
 fn version_in(text: &str) -> Option<String> {
     text.split_whitespace()
         .map(|word| word.trim_start_matches('v'))
-        .find(|word| {
-            word.split('.').count() == 3 && word.starts_with(|c: char| c.is_ascii_digit())
-        })
+        .find(|word| word.split('.').count() == 3 && word.starts_with(|c: char| c.is_ascii_digit()))
         .map(str::to_string)
 }
 
@@ -369,7 +375,10 @@ mod tests {
 
     #[test]
     fn reads_the_railpack_version() {
-        assert_eq!(version_in("railpack version v0.46.2").as_deref(), Some("0.46.2"));
+        assert_eq!(
+            version_in("railpack version v0.46.2").as_deref(),
+            Some("0.46.2")
+        );
         assert_eq!(version_in("0.46.2\n").as_deref(), Some("0.46.2"));
         assert_eq!(version_in("railpack"), None);
     }

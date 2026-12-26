@@ -79,17 +79,17 @@ async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
         let is_running = match crate::deploy::placement::app_server(state, &service_id) {
             Some(server_id) => runs_on(state, &server_id, &name).await,
             None => containers.iter().any(|c| {
-            let labelled = c
-                .labels
-                .as_ref()
-                .and_then(|l| l.get("pier.service.id"))
-                .is_some_and(|s| *s == service_id);
-            let running = c
-                .state
-                .as_ref()
-                .map(|s| format!("{s:?}").to_lowercase())
-                .is_some_and(|s| s == "running");
-            labelled && running
+                let labelled = c
+                    .labels
+                    .as_ref()
+                    .and_then(|l| l.get("pier.service.id"))
+                    .is_some_and(|s| *s == service_id);
+                let running = c
+                    .state
+                    .as_ref()
+                    .map(|s| format!("{s:?}").to_lowercase())
+                    .is_some_and(|s| s == "running");
+                labelled && running
             }),
         };
 

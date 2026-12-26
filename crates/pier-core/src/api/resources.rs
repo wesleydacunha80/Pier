@@ -593,10 +593,8 @@ async fn deploy_to_target(
                 .map_err(AppError::Internal),
         };
     }
-    crate::deploy::placement::agent_up(
-        state, conn, service_id, stack_name, yaml, false, progress,
-    )
-    .await
+    crate::deploy::placement::agent_up(state, conn, service_id, stack_name, yaml, false, progress)
+        .await
 }
 
 #[derive(Deserialize)]
@@ -809,11 +807,7 @@ pub(crate) async fn check_app_target(
 }
 
 /// Record where a service just inserted runs.
-fn place(
-    db: &rusqlite::Connection,
-    service_id: &str,
-    target: Option<&AppTarget>,
-) -> AppResult<()> {
+fn place(db: &rusqlite::Connection, service_id: &str, target: Option<&AppTarget>) -> AppResult<()> {
     if let Some(target) = target {
         db.execute(
             "UPDATE services SET server_id = ?1 WHERE id = ?2",
@@ -3378,7 +3372,9 @@ pub async fn get(
     result["remote"] = serde_json::json!(on_remote);
     result["remote_app"] = serde_json::json!(
         on_remote
-            && (result["git_repo_url"].as_str().is_some_and(|u| !u.is_empty())
+            && (result["git_repo_url"]
+                .as_str()
+                .is_some_and(|u| !u.is_empty())
                 || result["catalog_id"]
                     .as_str()
                     .is_some_and(crate::deploy::remote::is_app_kind))

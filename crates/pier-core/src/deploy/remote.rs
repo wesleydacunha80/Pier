@@ -80,9 +80,7 @@ pub(crate) async fn has_jobs(conn: &AgentConn) -> Result<bool> {
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(false);
     }
-    let resp = resp
-        .error_for_status()
-        .map_err(|e| unreachable(conn, &e))?;
+    let resp = resp.error_for_status().map_err(|e| unreachable(conn, &e))?;
     let info: Value = resp.json().await.unwrap_or_default();
     Ok(info["capabilities"]
         .as_array()
@@ -237,12 +235,12 @@ impl Job {
                 .await;
             let state = match resp {
                 // Jobs do not outlive the agent.
-                Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => bail!(
-                    crate::i18n::te_args(
+                Ok(resp) if resp.status() == reqwest::StatusCode::NOT_FOUND => {
+                    bail!(crate::i18n::te_args(
                         "errors.resources.agent_restarted",
                         &[("host", &self.conn.host)],
-                    )
-                ),
+                    ))
+                }
                 Ok(resp) => match resp.error_for_status() {
                     Ok(resp) => resp.json::<Value>().await,
                     Err(e) => Err(e),
@@ -422,7 +420,11 @@ pub(crate) struct Up {
 }
 
 /// Registry logins for the hosts `text` names. The others stay here.
-pub(crate) fn logins_for(state: &AppState, service_id: &str, text: &str) -> HashMap<String, String> {
+pub(crate) fn logins_for(
+    state: &AppState,
+    service_id: &str,
+    text: &str,
+) -> HashMap<String, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let all = state
         .db
@@ -609,20 +611,17 @@ pub(crate) async fn app_up(
 
     let running = containers(conn, stack_name).await.unwrap_or_default();
     remember_container(state, service_id, &running);
-    if super::allocate_exposed_ports(state, service_id, exposed_ports(&running), up.host_port, false) {
+    if super::allocate_exposed_ports(
+        state,
+        service_id,
+        exposed_ports(&running),
+        up.host_port,
+        false,
+    ) {
         // They could not be known before: publishing them takes one more `up`.
         ready = prepare(state, service_id, yaml);
         let again = Up::default();
-        compose(
-            conn,
-            stack_name,
-            &ready,
-            Some(env),
-            &logins,
-            &again,
-            watch,
-        )
-        .await?;
+        compose(conn, stack_name, &ready, Some(env), &logins, &again, watch).await?;
     }
     Ok(ready)
 }

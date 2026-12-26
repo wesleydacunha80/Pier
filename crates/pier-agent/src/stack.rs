@@ -113,7 +113,8 @@ pub async fn up(
     let docker = || jobs::docker_with_auth(work, &deploy.registry_auth);
     if deploy.build && deploy.no_cache {
         let mut cmd = compose(docker().await?);
-        job.step(cmd.args(["build", "--no-cache", "--pull"])).await?;
+        job.step(cmd.args(["build", "--no-cache", "--pull"]))
+            .await?;
     }
     let mut cmd = compose(docker().await?);
     cmd.args(["up", "-d"]).args(orphan_args(&yaml));
