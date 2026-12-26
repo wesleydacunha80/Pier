@@ -3036,7 +3036,7 @@ errors:
     update_in_progress: "Todavía hay otra actualización en curso en este servidor. Inténtalo de nuevo cuando termine."
     deploy_in_progress: "Hay un servicio desplegándose en este momento y la actualización lo interrumpiría. Inténtalo de nuevo cuando termine el despliegue."
     update_interrupted: "La actualización se interrumpió, probablemente porque el servidor se reinició. Ejecútala de nuevo para terminarla."
-    maintenance_not_installed: "Este servidor aún no tiene el servicio de mantenimiento. Ejecuta el instalador una vez por SSH: curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "Este servidor aún no tiene el servicio de mantenimiento. Ejecuta el instalador una vez por SSH: curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: paquete %{v}
     login_session_not_found: sesión de inicio de sesión %{v}

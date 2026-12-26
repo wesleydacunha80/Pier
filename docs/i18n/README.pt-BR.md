@@ -43,7 +43,7 @@ Implante contêineres, stacks Docker Compose e repositórios Git com SSL automá
 ### Opção A: Instalação com um comando (Ubuntu/Debian)
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 ```
 
 > A URL curta redireciona para [`scripts/bootstrap.sh`](../../scripts/bootstrap.sh). O script instala o Docker, baixa o binário da última release (com verificação sha256) e executa o `install.sh`. Execute-o novamente a qualquer momento para atualizar para a última release.
@@ -51,7 +51,7 @@ curl -fsSL https://pier.team/install | sudo bash
 ### Opção B: Compilar a partir do código-fonte
 
 ```bash
-git clone https://github.com/joveptesg/pier.git
+git clone https://github.com/wesleydacunha80/Pier.git
 cd pier
 cargo build --release
 sudo bash scripts/install.sh --binary target/release/pier
@@ -63,12 +63,12 @@ Já tem o Docker? Pegue o binário pré-compilado mais recente diretamente — s
 
 ```bash
 # 1. Baixe o binário pré-compilado + checksum (linux/amd64)
-curl -fL https://github.com/joveptesg/pier/releases/download/latest/pier-linux-amd64 -o pier-linux-amd64
-curl -fL https://github.com/joveptesg/pier/releases/download/latest/pier-linux-amd64.sha256 -o pier-linux-amd64.sha256
+curl -fL https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-linux-amd64 -o pier-linux-amd64
+curl -fL https://github.com/wesleydacunha80/Pier/releases/download/latest/pier-linux-amd64.sha256 -o pier-linux-amd64.sha256
 sha256sum -c pier-linux-amd64.sha256          # verifica a integridade
 
 # 2. Baixe o instalador e execute-o
-curl -fL https://raw.githubusercontent.com/joveptesg/pier/main/scripts/install.sh -o install.sh
+curl -fL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/install.sh -o install.sh
 chmod +x pier-linux-amd64
 sudo bash install.sh --binary ./pier-linux-amd64
 ```
@@ -84,7 +84,7 @@ Em seguida, abra `https://IP_DO_SEU_SERVIDOR:8443/setup` para criar sua conta de
 **Servidores instalados antes da 1.4.3** ainda não têm o atualizador — o painel mostra um aviso. Execute o instalador uma vez via SSH; depois disso, as atualizações pelo painel cobrem tudo:
 
 ```bash
-curl -fsSL https://pier.team/install | sudo bash
+curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
 
 # Verificar: as duas linhas "enabled" e o arquivo existe
 systemctl is-enabled pier-net-helper pier-updater.path

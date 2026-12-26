@@ -7,11 +7,8 @@ set -euo pipefail
 # as a systemd service on a fresh Ubuntu/Debian server.
 #
 # Usage:
-#   curl -fsSL https://pier.team/install | sudo bash
-#   curl -fsSL https://pier.team/install | sudo bash -s -- --port 9000
-#
-# Or directly:
-#   curl -fsSL https://raw.githubusercontent.com/joveptesg/pier/main/scripts/bootstrap.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash -s -- --port 9000
 #
 # This script:
 #   1. Installs Docker CE + Compose plugin (if missing)

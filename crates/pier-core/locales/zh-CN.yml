@@ -3000,7 +3000,7 @@ errors:
     update_in_progress: "此服务器上仍有其他更新正在进行。请在其完成后重试。"
     deploy_in_progress: "当前有服务正在部署，更新会将其中断。请在部署完成后重试。"
     update_interrupted: "更新被中断，可能是因为服务器重启了。请重新运行以完成更新。"
-    maintenance_not_installed: "此服务器尚未安装维护服务。请通过 SSH 运行一次安装程序：curl -fsSL https://pier.team/install | sudo bash"
+    maintenance_not_installed: "此服务器尚未安装维护服务。请通过 SSH 运行一次安装程序：curl -fsSL https://raw.githubusercontent.com/wesleydacunha80/Pier/main/scripts/bootstrap.sh | sudo bash"
   pages:
     package_not_found: 包 %{v}
     login_session_not_found: 登录会话 %{v}
