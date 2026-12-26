@@ -2684,6 +2684,7 @@ errors:
     no_size: "Docker does not say how large these volumes are, so Pier cannot check whether they fit: %{names}"
     name_held: "The name %{name} still stands for data that moving another service left on a server. Remove that data first or choose another name."
     copy_left: "A part of a failed move is still on another server. Pier removes it once that server answers. Wait for that, or delete the service from Pier only."
+    not_running_there: "The service does not run where it is now, so its old data was not removed. Start it and check that it works first."
   resources:
     not_removed_there: "The other server did not remove the service, so it stays in Pier: %{error}"
     agent_too_old: "The agent on %{host} is an older version that cannot do this. Update the agent on that server and try again."

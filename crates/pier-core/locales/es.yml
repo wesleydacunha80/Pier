@@ -2666,6 +2666,7 @@ errors:
     no_size: "Docker no indica el tamaño de estos volúmenes, por lo que Pier no puede comprobar si caben: %{names}"
     name_held: "El nombre %{name} aún representa datos que el traslado de otro servicio dejó en un servidor. Elimine primero esos datos o elija otro nombre."
     copy_left: "Una parte de un traslado fallido sigue en otro servidor. Pier la elimina cuando ese servidor responda. Espere a eso o elimine el servicio solo de Pier."
+    not_running_there: "El servicio no está en marcha donde está ahora, por eso no se eliminaron sus datos antiguos. Inícielo primero y compruebe que funciona."
   resources:
     not_removed_there: "El otro servidor no eliminó el servicio, así que sigue en Pier: %{error}"
     agent_too_old: "El agente en %{host} es una versión antigua que no puede hacer esto. Actualice el agente en ese servidor e inténtelo de nuevo."

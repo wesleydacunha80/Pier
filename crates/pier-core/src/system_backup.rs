@@ -462,7 +462,11 @@ pub fn restore(archive: &Path, t: &Targets, stamp: &str) -> anyhow::Result<Resto
             match_owner(tmp, like);
         }
         let db_tmp = staged_path(&t.db_path);
-        check_database(&db_tmp)
+        check_database(&db_tmp)?;
+        let db = rusqlite::Connection::open(&db_tmp).context("open the restored pier.db")?;
+        crate::deploy::relocate::forget_unfinished(&db).context("settle moves in pier.db")?;
+        db.close().map_err(|(_, e)| e)?;
+        Ok(())
     })();
     if let Err(e) = result {
         for (_, tmp) in &staged {

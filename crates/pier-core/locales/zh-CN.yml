@@ -2630,6 +2630,7 @@ errors:
     no_size: "Docker 未提供这些卷的大小，因此 Pier 无法检查空间是否足够：%{names}"
     name_held: "名称 %{name} 仍对应另一个服务迁移后留在服务器上的数据。请先删除这些数据，或选择其他名称。"
     copy_left: "失败的迁移仍有一部分留在另一台服务器上。该服务器响应后 Pier 会将其删除。请等待，或仅从 Pier 中删除该服务。"
+    not_running_there: "服务当前所在位置未运行，因此未删除旧数据。请先启动服务并确认其正常工作。"
   resources:
     not_removed_there: "其他服务器未删除该服务，因此它仍保留在 Pier 中：%{error}"
     agent_too_old: "%{host} 上的 agent 版本过旧，不支持此操作。请更新该服务器上的 agent 后重试。"

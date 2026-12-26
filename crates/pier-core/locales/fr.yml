@@ -2692,6 +2692,7 @@ errors:
     no_size: "Docker n’indique pas la taille de ces volumes, Pier ne peut donc pas vérifier s’ils tiennent : %{names}"
     name_held: "Le nom %{name} désigne encore des données que le déplacement d’un autre service a laissées sur un serveur. Supprimez d’abord ces données ou choisissez un autre nom."
     copy_left: "Une partie d’un déplacement échoué est encore sur un autre serveur. Pier la supprime dès que ce serveur répond. Attendez, ou supprimez le service de Pier uniquement."
+    not_running_there: "Le service ne tourne pas là où il est maintenant, ses anciennes données n’ont donc pas été supprimées. Démarrez-le d’abord et vérifiez qu’il fonctionne."
   resources:
     not_removed_there: "L’autre serveur n’a pas supprimé le service, il reste donc dans Pier : %{error}"
     agent_too_old: "L’agent sur %{host} est une ancienne version qui ne sait pas faire cela. Mettez l’agent à jour sur ce serveur et réessayez."

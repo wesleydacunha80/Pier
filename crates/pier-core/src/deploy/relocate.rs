@@ -1432,6 +1432,16 @@ impl Move {
         self.note("dirty", &0)
     }
 
+    /// The service's containers by the name it has now: it can have got another
+    /// since the move.
+    async fn by_name(&self, end: &End) -> Result<Vec<Container>> {
+        let ask = Ask {
+            project: stack_copy::project_of(&stack_of(&self.facts.name)),
+            ..Default::default()
+        };
+        Ok(self.survey(end, &ask).await?.containers)
+    }
+
     /// Whether the old server has the service's containers. A move that was not
     /// finished only stops them: without them, its record is not the last word.
     async fn lives_here(&self) -> Result<bool> {
@@ -1442,13 +1452,7 @@ impl Move {
             |row| row.get(0),
         )?;
         let recorded: Vec<String> = serde_json::from_str(&recorded)?;
-        // The service can have got another name since.
-        let now = facts(&self.state, &self.service_id).map_err(|e| anyhow!("{e}"))?;
-        let ask = Ask {
-            project: stack_copy::project_of(&stack_of(&now.name)),
-            ..Default::default()
-        };
-        let found = self.survey(&self.from, &ask).await?.containers;
+        let found = self.by_name(&self.from).await?;
         Ok(if recorded.is_empty() {
             !found.is_empty()
         } else {
@@ -1569,14 +1573,8 @@ async fn settle(state: &SharedState, id: &str, live: Arc<Live>) -> Result<()> {
         bail!("the service lives on that server now");
     }
     // Its containers would be taken for those of the move.
-    crate::api::resources::check_stack_name(
-        state,
-        &service_id,
-        &stack,
-        &[place.id.as_str()],
-        true,
-    )
-    .map_err(|e| anyhow!("{e}"))?;
+    crate::api::resources::check_stack_name(state, &service_id, &stack, &[place.id.as_str()], true)
+        .map_err(|e| anyhow!("{e}"))?;
     let (from, to) = if failed { (home, place) } else { (place, home) };
     let this = Move {
         id: id.to_string(),
@@ -1588,8 +1586,15 @@ async fn settle(state: &SharedState, id: &str, live: Arc<Live>) -> Result<()> {
         to,
         live,
     };
+    // The other containers can be replicas by now.
+    if this.facts.spread {
+        bail!("the service is on several servers now");
+    }
     if failed {
         return this.clean_target(false).await;
+    }
+    if this.by_name(&this.to).await?.is_empty() {
+        bail!("the service has no containers where it should run, so the old ones stay");
     }
     this.old_route_gone().await?;
     this.down_old().await?;
@@ -2131,6 +2136,11 @@ pub(crate) async fn remove_old_copy(
     if let Err(e) = this.old_route_gone().await {
         tracing::warn!("The old route of {} was not removed: {e}", this.stack);
     }
+    // Nor when it does not run there: this may be the copy that is needed.
+    let new = this.by_name(&this.to).await.map_err(failed)?;
+    if !new.iter().any(|c| c.running) {
+        return Err(AppError::Conflict(te("errors.move.not_running_there")));
+    }
     let old = this.survey(&this.from, &ask).await.map_err(failed)?;
     if old.volumes.values().any(|v| !v.used_by.is_empty()) {
         return Err(AppError::Conflict(te("errors.move.in_use_there")));
@@ -2157,6 +2167,33 @@ pub(crate) async fn remove_old_copy(
 // ---------------------------------------------------------------------------
 // After a restart of Pier
 // ---------------------------------------------------------------------------
+
+/// Make a database from a backup forget what its moves left to do. They have
+/// ended since, one way or the other, and what they would clean up can be the
+/// live service by now.
+pub(crate) fn forget_unfinished(db: &Connection) -> rusqlite::Result<()> {
+    let known: i64 = db.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'service_moves'",
+        [],
+        |row| row.get(0),
+    )?;
+    if known == 0 {
+        return Ok(());
+    }
+    db.execute_batch(
+        "BEGIN;
+         UPDATE services SET migration_in_progress = 0,
+                status = CASE status WHEN 'deploying' THEN 'stopped' ELSE status END
+          WHERE id IN (SELECT service_id FROM service_moves WHERE phase IN ('working', 'moved'));
+         UPDATE service_moves SET phase = 'failed', finished_at = datetime('now'),
+                error = 'Pier was restored from a backup made during this move'
+          WHERE phase = 'working';
+         UPDATE service_moves SET phase = 'done', finished_at = datetime('now')
+          WHERE phase = 'moved';
+         UPDATE service_moves SET dirty = 0, old_up = 0;
+         COMMIT;",
+    )
+}
 
 /// Undo the moves the previous process did not decide, and finish the others.
 /// The services are held from the first moment: see [`is_moving`].
@@ -2232,12 +2269,19 @@ pub(crate) fn run_on_boot(state: SharedState) {
             this.live.add(&this.earlier_log());
             docker::wait_ready(&this.state.docker, Duration::from_secs(5)).await;
             if moved {
+                if matches!(this.by_name(&this.to).await, Ok(found) if found.is_empty()) {
+                    this.say("The new server has no containers of the service. Look at both.");
+                    this.close("failed", Some("Pier does not know where the service runs"));
+                    return;
+                }
                 this.finish().await;
                 return;
             }
             // Its server may be starting too.
             this.reach_source().await;
-            if !this.lives_here().await.unwrap_or(false) {
+            // Without an answer nothing is known: then `undo` removes nothing,
+            // and the rest is done once that server is back.
+            if matches!(this.lives_here().await, Ok(false)) {
                 // As after restoring a backup of Pier made during a move that
                 // was finished: undoing it would remove the live service, and
                 // so would cleaning up later.
@@ -2430,6 +2474,41 @@ mod tests {
         // The same for another processor.
         assert_eq!(others(&with("sha256:b", "postgres@sha256:1")), 0);
         assert_eq!(others(&with("sha256:b", "postgres@sha256:2")), 1);
+    }
+
+    #[test]
+    fn a_restored_backup_leaves_the_servers_alone() {
+        let db = Connection::open_in_memory().unwrap();
+        // Of a Pier that did not know moves yet.
+        forget_unfinished(&db).unwrap();
+        db.execute_batch(
+            "CREATE TABLE services (id TEXT, status TEXT, migration_in_progress INTEGER);
+             CREATE TABLE service_moves (service_id TEXT, phase TEXT, dirty INTEGER,
+                 old_copy INTEGER, old_up INTEGER, error TEXT, finished_at TEXT);
+             INSERT INTO services VALUES ('a', 'deploying', 1), ('b', 'running', 1),
+                 ('c', 'deploying', 0);
+             INSERT INTO service_moves VALUES ('a', 'working', 1, 0, 0, NULL, NULL),
+                 ('b', 'moved', 0, 1, 0, NULL, NULL), ('c', 'done', 0, 1, 1, NULL, NULL),
+                 ('c', 'failed', 2, 0, 0, NULL, NULL);",
+        )
+        .unwrap();
+        forget_unfinished(&db).unwrap();
+        let count = |sql: &str| db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let todo = "SELECT COUNT(*) FROM service_moves
+                    WHERE phase IN ('working', 'moved') OR dirty <> 0 OR old_up <> 0";
+        assert_eq!(count(todo), 0);
+        // What is left there is still known.
+        assert_eq!(count("SELECT SUM(old_copy) FROM service_moves"), 2);
+        let held = "SELECT COUNT(*) FROM services WHERE migration_in_progress = 1";
+        assert_eq!(count(held), 0);
+        let status = |id: &str| -> String {
+            let sql = "SELECT status FROM services WHERE id = ?1";
+            db.query_row(sql, [id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(status("a"), "stopped");
+        assert_eq!(status("b"), "running");
+        // One that was being deployed is settled elsewhere.
+        assert_eq!(status("c"), "deploying");
     }
 
     #[test]
