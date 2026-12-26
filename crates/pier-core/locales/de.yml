@@ -309,6 +309,79 @@ projects_detail:
   has_services_one: "Dieses Projekt hat %{count} Service."
   has_services_other: "Dieses Projekt hat %{count} Services."
 
+# Quick Install: the agent over SSH (servers/quick_install.html, api/quick_install.rs).
+# "Quick Install" is a name: it stays the same in every language.
+quick_install:
+  title: "Quick Install"
+  button: "Quick Install"
+  desc: "Pier verbindet sich per SSH mit dem Server und installiert den Agent für Sie."
+  manual_note: "Sie können ihn auch von Hand installieren: Server hinzufügen gibt Ihnen einen Befehl für den Server."
+  server_name: "Name in Pier"
+  address: "Serveradresse"
+  ssh_port: "SSH-Port"
+  user: "SSH-Benutzer"
+  user_hint: "root oder ein Benutzer, der sudo ohne Passwort ausführen darf."
+  private_key: "Privater Schlüssel"
+  private_key_hint: "Der Schlüssel, mit dem Sie sich an diesem Server anmelden (OpenSSH, PEM oder PuTTY). Nicht die .pub-Datei."
+  choose_file: "Datei wählen"
+  passphrase: "Passphrase des Schlüssels"
+  passphrase_hint: "Leer lassen, wenn der Schlüssel keine hat."
+  key_notice: "Der Schlüssel gibt vollen Zugriff auf den Server. Pier verwendet ihn nur für diese Installation, im Arbeitsspeicher, und speichert ihn nicht."
+  insecure: "Diese Seite ist über unverschlüsseltes HTTP geöffnet, der Schlüssel ginge lesbar durchs Netz. Öffnen Sie Pier über HTTPS, um Quick Install zu verwenden."
+  next: "Weiter"
+  checking_host: "Server wird kontaktiert…"
+  confirm_title: "Ist das Ihr Server?"
+  confirm_desc: "Das ist der Fingerabdruck des Servers, der geantwortet hat. Vergleichen Sie ihn mit dem echten, bevor Sie fortfahren: Ihr Schlüssel wird nur bei dem Server verwendet, den Sie bestätigen."
+  confirm_howto: "Den echten sehen Sie mit diesem Befehl auf dem Server, zum Beispiel in der Webkonsole Ihres Anbieters:"
+  confirm_check: "Der Fingerabdruck ist derselbe"
+  back: "Zurück"
+  start: "Installieren"
+  step_connecting: "Verbinden…"
+  step_checking: "Server wird geprüft…"
+  step_installing: "Der Agent wird installiert. Das kann einige Minuten dauern…"
+  step_verifying: "Es wird geprüft, ob Pier den Agent erreicht…"
+  done_ok: "Installiert und verbunden"
+  done_failed: "Nicht abgeschlossen"
+  server_kept: "Der Server bleibt in der Liste: Er hatte sich bereits mit Pier verbunden, oder ihm wurde ein Dienst zugewiesen."
+  output: "Ausgabe des Servers"
+  close: "Schließen"
+  background_note: "Sie können dieses Fenster schließen: Die Installation läuft weiter, ihr Ergebnis bleibt auf dieser Seite und im Audit-Log."
+  recent: "Quick Install: zuletzt"
+  running: "wird installiert…"
+  details: "Details"
+  dismiss: "Ausblenden"
+  errors:
+    unresolved: "Diese Adresse wurde nicht gefunden. Prüfen Sie die Schreibweise."
+    unreachable: "Der Server nimmt unter dieser Adresse und diesem Port keine Verbindungen an. Prüfen Sie beides sowie die Firewall des Servers und des Anbieters."
+    timeout: "Der Server hat zu lange nicht geantwortet. Prüfen Sie Adresse, Port und Firewall."
+    no_handshake: "Dort antwortet etwas, aber es kam keine SSH-Verbindung zustande. Prüfen Sie den Port."
+    host_key_changed: "Der Fingerabdruck des Servers ist nicht der, den Sie bestätigt haben. Der Schlüssel wurde nicht verwendet. Beginnen Sie neu und vergleichen Sie den Fingerabdruck; wenn Sie den Server nicht neu installiert haben, fängt möglicherweise jemand die Verbindung ab."
+    login_refused: "Der Server hat diesen Benutzer und Schlüssel abgelehnt. Prüfen Sie den Benutzernamen und ob der Schlüssel zu diesem Server gehört."
+    connection_lost: "Die Verbindung zum Server ging vor dem Ende verloren."
+    bad_key: "Dieser private Schlüssel konnte nicht gelesen werden. Prüfen Sie, ob Sie ihn ganz eingefügt haben, ob es nicht die .pub-Datei ist und ob die Passphrase stimmt."
+    passphrase_needed: "Dieser Schlüssel hat eine Passphrase. Geben Sie sie ein."
+    invalid_host: "Ungültige Adresse. Verwenden Sie nur eine IP-Adresse oder einen Hostnamen."
+    invalid_port: "Ungültiger Port. Verwenden Sie eine Zahl von 1 bis 65535."
+    invalid_user: "Ungültiger Benutzername."
+    invalid_name: "Ungültiger Name: höchstens 100 Zeichen, in einer Zeile."
+    host_key_unconfirmed: "Bestätigen Sie zuerst den Fingerabdruck des Servers."
+    person_only: "Quick Install ist nur für die Administratoren dieses Panels, nicht für ein anderes Panel."
+    internal: "Pier ist bei der Installation gescheitert. Siehe das Pier-Log."
+    already_running: "Auf diesem Server läuft bereits eine Installation."
+    too_many: "Es laufen zu viele Installationen. Warten Sie, bis eine fertig ist."
+    unsupported_processor: "Der Prozessor dieses Servers (%{detail}) wird nicht unterstützt. Der Agent läuft nur auf x86_64 und ARM64."
+    no_root: "Dieser Benutzer ist nicht root und darf sudo nicht ohne Passwort ausführen. Verwenden Sie root oder erlauben Sie diesem Benutzer sudo ohne Passwort."
+    is_panel: "Auf diesem Server läuft ein Pier-Panel. Fügen Sie ihn stattdessen als Pier-Peer hinzu."
+    has_agent: "Dieser Server hat bereits einen Pier-Agent. Steht er in dieser Liste, installieren Sie ihn nicht neu: Die Verbindung ginge verloren. Andernfalls führen Sie dies auf dem Server aus und versuchen es erneut: sudo systemctl disable --now pier-agent && sudo rm /etc/systemd/system/pier-agent.service"
+    missing_tool: "Auf dem Server fehlt %{detail}, das die Installation braucht. Installieren Sie es und versuchen Sie es erneut."
+    agent_not_staged: "Dieses Pier hat keinen Agent für %{detail}-Server. Siehe „Quick Install“ in INSTALL.md."
+    unexpected_answer: "Der Server hat nicht wie ein Linux-Server geantwortet. Falls er etwas ausgegeben hat, steht es unten; oft verlangt er einen anderen Benutzer."
+    panel_address_unknown: "Pier konnte die eigene öffentliche Adresse nicht ermitteln, die der Agent braucht. Prüfen Sie, ob der Pier-Server das Internet erreicht, starten Sie Pier neu und versuchen Sie es erneut."
+    install_timeout: "Die Installation dauerte länger als 20 Minuten und wurde abgebrochen."
+    script_failed: "Die Installation brach mit einem Fehler ab (Code %{detail}). Das Ende der Ausgabe nennt den Grund."
+    agent_unreachable: "Der Agent ist installiert, aber Pier kann ihn auf Port %{detail} nicht erreichen. Öffnen Sie diesen Port (TCP) für die Adresse von Pier in der Firewall des Servers und des Anbieters und klicken Sie dann beim Server auf Testen."
+    not_found: "Diese Installation ist nicht mehr bekannt. Pier wurde vielleicht neu gestartet; ihr Beginn steht im Audit-Log."
+
 # Servers list (servers/list.html).
 servers_list:
   title: Server
@@ -476,7 +549,7 @@ servers_detail:
   transfer_passwords_no_match: "Die Passwörter stimmen nicht überein"
   promote_automatic_title: Automatisch (empfohlen)
   promote_automatic_desc: Der Core überträgt das Bundle an den Agent; dieser lädt pier-core herunter, importiert das Bundle, installiert eine systemd-Unit, stoppt sich selbst und startet den neuen pier-core. Das Log verfolgst du auf dem Zielserver.
-  promote_detach_label: Diesen Server aus meinem Panel entfernen, nachdem der Agent die Hochstufung angenommen hat
+  promote_detach_label: "Diesen Server nicht mehr über mein Panel verwalten, nachdem der Agent die Hochstufung angenommen hat (er bleibt gelistet, bis Sie ihn entfernen)"
   promoting: Wird hochgestuft…
   promote_now: Jetzt hochstufen
   log_label: "Log:"
@@ -542,6 +615,13 @@ servers_detail:
   confirm_promote: "%{name} zu eigenständigem pier-core hochstufen?"
   confirm_promote_detail: Der Agent stoppt sich selbst und pier-core übernimmt auf dem entfernten Host.
   toast_promotion_started: Hochstufung auf dem Zielserver gestartet
+  detached: "Abgekoppelt"
+  detached_title: "Dieser Server hat jetzt ein eigenes Panel"
+  detached_desc: "Dieses Panel stellt seine Dienste nicht mehr bereit, ändert und sichert sie nicht mehr; es behält nur eine Kopie ihrer Einstellungen. Schließen Sie die Einrichtung im neuen Panel ab, prüfen Sie, ob alles dort ist, und entfernen Sie dann den Server hier. Ist die Hochstufung fehlgeschlagen, verwalten Sie ihn wieder von hier."
+  reattach: "Wieder von hier verwalten"
+  confirm_reattach: "Nur wenn die Hochstufung fehlgeschlagen ist: Zwei Panels dürfen nicht denselben Server verwalten. Fortfahren?"
+  toast_reattached: "Dieses Panel verwaltet den Server wieder"
+  confirm_remove_detached: "Einstellungen, Backup-Zeitpläne und Backup-Liste seiner Dienste werden aus diesem Panel gelöscht. Container, Volumes und Backup-Dateien bleiben unberührt. Prüfen Sie vorher, ob das neue Panel alles hat."
   err_bundle_export: Bundle-Export fehlgeschlagen
   toast_bundle_downloaded: Bundle heruntergeladen
   prompt_confirm_removal: "Gib \"%{name}\" ein, um das Entfernen zu bestätigen:"
@@ -2835,6 +2915,7 @@ errors:
     agent_refused_rotation: "Agent hat die Rotation abgelehnt (%{status}): %{body}"
     bootstrap_token_required: bootstrap_token erforderlich
     server_not_found_or_local: Server nicht gefunden oder lokal (kann nicht gelöscht werden)
+    server_detached: "Server %{name} wurde zu einem eigenen Panel hochgestuft und wird hier nicht mehr verwaltet. Nutzen Sie das neue Panel oder wählen Sie bei fehlgeschlagener Hochstufung „Wieder von hier verwalten“ auf der Serverseite."
     cannot_connect_agent_at: "Keine Verbindung zum Agent unter %{url}: %{error}"
     agent_responded_status: "Agent antwortete mit Status: %{status}"
     agent_unreachable: "Agent nicht erreichbar: %{error}"
@@ -3105,6 +3186,7 @@ errors:
     local_server: Der lokale Server kann nicht hochgestuft werden
     agent_unreachable: "Agent nicht erreichbar: %{v}"
     agent_rejected: "Agent: %{v}"
+    shared_services: "Diese Dienste liegen nur teilweise auf diesem Server, daher kann er dieses Panel nicht verlassen: %{names}. Legen Sie jeden zuerst auf einen einzigen Server oder stufen Sie ohne Abkoppeln hoch."
   transfer:
     password_required: "Geben Sie das Übertragungspasswort ein"
     wrong_password: "Falsches Übertragungspasswort"

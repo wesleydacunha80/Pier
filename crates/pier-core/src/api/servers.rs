@@ -77,7 +77,8 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
                 memory_total, docker_version, remote_version, last_error, is_local, created_at,
                 country, city, country_code,
                 CASE WHEN federation_token IS NULL OR federation_token = ''
-                     THEN 0 ELSE 1 END AS federation_paired
+                     THEN 0 ELSE 1 END AS federation_paired,
+                detached_at
          FROM servers ORDER BY is_local DESC, kind ASC, created_at ASC",
     )?;
     let items: Vec<serde_json::Value> = stmt
@@ -103,6 +104,7 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
                 "city": row.get::<_, Option<String>>(17)?,
                 "country_code": row.get::<_, Option<String>>(18)?,
                 "federation_paired": row.get::<_, i64>(19)? == 1,
+                "detached_at": row.get::<_, Option<String>>(20)?,
             }))
         })?
         .filter_map(|r| r.ok())
@@ -124,7 +126,6 @@ pub async fn create(
             "errors.servers.name_required",
         )));
     }
-    let id = uuid::Uuid::new_v4().to_string();
 
     match body.kind.as_str() {
         KIND_AGENT => {
@@ -139,47 +140,20 @@ pub async fn create(
                 .ok_or_else(|| {
                     AppError::BadRequest(crate::i18n::te("errors.servers.host_required_for_agent"))
                 })?;
-            // Issue a short-lived bootstrap token. The long-term agent_token is
-            // minted by /handshake on first contact from the agent and is the
-            // only credential that ever leaves the install command.
-            //
-            // `agent_token` (plaintext column, NOT NULL since migration 5)
-            // stays empty until handshake — the row is identifiable by
-            // `bootstrap_token_hash`, not by any callable credential.
-            let bootstrap = server_token::generate_bootstrap();
-            let now = chrono::Utc::now().timestamp();
-            let expires_at = now + server_token::BOOTSTRAP_TTL_SECS;
-            {
-                let db = state
-                    .db
-                    .lock()
-                    .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-                db.execute(
-                    "INSERT INTO servers
-                        (id, name, kind, host, port, agent_token,
-                         bootstrap_token_hash, bootstrap_expires_at,
-                         ssh_user, ssh_port)
-                     VALUES (?1, ?2, 'agent', ?3, ?4, '',
-                             ?5, ?6,
-                             ?7, ?8)",
-                    rusqlite::params![
-                        id,
-                        name,
-                        host,
-                        body.port,
-                        server_token::hash(&bootstrap.plaintext),
-                        expires_at,
-                        body.ssh_user,
-                        body.ssh_port.unwrap_or(22)
-                    ],
-                )?;
-            }
+            let agent = insert_agent(
+                &state,
+                &name,
+                &host,
+                body.port,
+                body.ssh_user.as_deref(),
+                body.ssh_port.unwrap_or(22),
+            )?;
             Ok(Json(serde_json::json!({
                 "ok": true,
-                "id": id,
+                "id": agent.id,
                 "kind": "agent",
-                "bootstrap_token": bootstrap.plaintext,
-                "bootstrap_expires_at": expires_at,
+                "bootstrap_token": agent.bootstrap_token,
+                "bootstrap_expires_at": agent.bootstrap_expires_at,
             })))
         }
         KIND_PEER => {
@@ -208,6 +182,7 @@ pub async fn create(
                     ))
                 })?
                 .to_string();
+            let id = uuid::Uuid::new_v4().to_string();
             {
                 let db = state
                     .db
@@ -232,6 +207,83 @@ pub async fn create(
             &[("kind", other)],
         ))),
     }
+}
+
+/// A new agent row, waiting for its install script to call `/handshake`.
+pub(crate) struct PendingAgent {
+    pub id: String,
+    pub bootstrap_token: String,
+    pub bootstrap_expires_at: i64,
+}
+
+/// Add an agent row with a short-lived bootstrap token.
+///
+/// The long-term agent_token is minted by /handshake on first contact from the
+/// agent and is the only credential that ever leaves the install command.
+///
+/// `agent_token` (plaintext column, NOT NULL since migration 5) stays empty
+/// until handshake — the row is identifiable by `bootstrap_token_hash`, not by
+/// any callable credential.
+pub(crate) fn insert_agent(
+    state: &SharedState,
+    name: &str,
+    host: &str,
+    port: i64,
+    ssh_user: Option<&str>,
+    ssh_port: i64,
+) -> AppResult<PendingAgent> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let bootstrap = server_token::generate_bootstrap();
+    let expires_at = chrono::Utc::now().timestamp() + server_token::BOOTSTRAP_TTL_SECS;
+    let db = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    db.execute(
+        "INSERT INTO servers
+            (id, name, kind, host, port, agent_token,
+             bootstrap_token_hash, bootstrap_expires_at,
+             ssh_user, ssh_port)
+         VALUES (?1, ?2, 'agent', ?3, ?4, '',
+                 ?5, ?6,
+                 ?7, ?8)",
+        rusqlite::params![
+            id,
+            name,
+            host,
+            port,
+            server_token::hash(&bootstrap.plaintext),
+            expires_at,
+            ssh_user,
+            ssh_port
+        ],
+    )?;
+    Ok(PendingAgent {
+        id,
+        bootstrap_token: bootstrap.plaintext,
+        bootstrap_expires_at: expires_at,
+    })
+}
+
+/// Remove an agent row whose install never got to `/handshake`. Returns false
+/// when it did, as that server holds a live agent token, and when a service was
+/// put on it meanwhile, for the reason given in [`remove`].
+pub(crate) fn discard_pending_agent(state: &SharedState, id: &str) -> AppResult<bool> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    let rows = db.execute(
+        "DELETE FROM servers
+         WHERE id = ?1 AND kind = 'agent' AND is_local = 0 AND agent_token = ''
+           AND NOT EXISTS (SELECT 1 FROM service_replicas r WHERE r.server_id = ?1)
+           AND NOT EXISTS (
+               SELECT 1 FROM services s
+               WHERE s.server_id = ?1
+                  OR instr(COALESCE(s.cluster_config_json, ''), '\"' || ?1 || '\"') > 0)",
+        [id],
+    )?;
+    Ok(rows > 0)
 }
 
 /// POST /api/v1/servers/{id}/rotate
@@ -420,6 +472,19 @@ fn staged_binary(name: &str, arch: &str) -> Option<String> {
     })
 }
 
+/// The dir holding the running core binary (/opt/pier/bin).
+fn bin_dir() -> std::path::PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("/opt/pier/bin"))
+}
+
+/// Whether this panel has a `pier-agent` to hand to a server of `arch`.
+pub(crate) fn agent_staged(arch: &str) -> bool {
+    staged_binary("pier-agent", arch).is_some_and(|name| bin_dir().join(name).is_file())
+}
+
 /// GET /api/v1/servers/download/{name}?arch=amd64|arm64 (public — bootstrap-token auth)
 ///
 /// Serves `pier-agent` / `pier-net-helper` to a freshly-enrolling agent from the
@@ -470,12 +535,7 @@ pub async fn download_agent_binary(
     if !alive {
         return Err(AppError::Unauthorized);
     }
-    // Serve from the dir holding the running core binary (/opt/pier/bin).
-    let bin_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| std::path::PathBuf::from("/opt/pier/bin"));
-    let bytes = tokio::fs::read(bin_dir.join(&name)).await.map_err(|e| {
+    let bytes = tokio::fs::read(bin_dir().join(&name)).await.map_err(|e| {
         AppError::NotFound(crate::i18n::te_args(
             "api_messages.binary_not_staged",
             &[("name", &name), ("error", &e.to_string())],
@@ -608,6 +668,9 @@ pub async fn handshake(
 }
 
 /// DELETE /api/v1/servers/{id}
+///
+/// With a server that was promoted to its own panel go the services this panel
+/// kept of it.
 pub async fn remove(
     State(state): State<SharedState>,
     Path(id): Path<String>,
@@ -616,30 +679,32 @@ pub async fn remove(
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    let tx = db.unchecked_transaction()?;
+    let services = super::detached::delete_services(&tx, &id)?;
     // Without their server they would count as services of this one, where a
     // stack of the same name may be another service's.
-    let names = db
-        .prepare(
-            "SELECT s.name FROM services s
-             WHERE s.server_id = ?1
-                OR EXISTS (SELECT 1 FROM service_replicas r
-                           WHERE r.service_id = s.id AND r.server_id = ?1)
-                OR instr(COALESCE(s.cluster_config_json, ''), '\"' || ?1 || '\"') > 0
-             ORDER BY s.name",
-        )?
-        .query_map([&id], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let names: Vec<String> = super::detached::services_using(&tx, &id)?
+        .into_iter()
+        .map(|service| service.name)
+        .collect();
     if !names.is_empty() {
         return Err(AppError::Conflict(crate::i18n::te_args(
             "errors.servers.server_in_use",
             &[("names", &names.join(", "))],
         )));
     }
-    let rows = db.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
+    let rows = tx.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
     if rows == 0 {
         return Err(AppError::BadRequest(crate::i18n::te(
             "errors.servers.server_not_found_or_local",
         )));
+    }
+    tx.commit()?;
+    let routes = state.config.data_dir.join("traefik").join("dynamic");
+    for service in services {
+        for file in [format!("{service}.yml"), format!("tcp-{service}.yml")] {
+            let _ = std::fs::remove_file(routes.join(file));
+        }
     }
     Ok(Json(serde_json::json!({"ok": true})))
 }
@@ -976,7 +1041,7 @@ pub fn spawn_heartbeat_task(state: SharedState) {
     });
 }
 
-fn get_server_kind(state: &SharedState, id: &str) -> AppResult<String> {
+pub(crate) fn get_server_kind(state: &SharedState, id: &str) -> AppResult<String> {
     let db = state
         .db
         .lock()
@@ -990,6 +1055,11 @@ fn get_server_kind(state: &SharedState, id: &str) -> AppResult<String> {
             &[("id", id)],
         ))
     })
+}
+
+/// Note that this panel cannot connect to an agent that is installed.
+pub(crate) fn mark_agent_unreachable(state: &SharedState, id: &str) -> AppResult<()> {
+    mark_peer_error(state, id, "agent unreachable")
 }
 
 /// GET /api/v1/servers/{id}/metrics
@@ -1319,7 +1389,8 @@ pub async fn get(
                 CASE WHEN bootstrap_token_hash IS NULL THEN 0 ELSE 1 END AS bootstrap_pending,
                 token_rotated_at, token_version,
                 CASE WHEN federation_token IS NULL OR federation_token = ''
-                     THEN 0 ELSE 1 END AS federation_paired
+                     THEN 0 ELSE 1 END AS federation_paired,
+                detached_at
          FROM servers WHERE id = ?1",
             [&id],
             |row| {
@@ -1353,6 +1424,7 @@ pub async fn get(
                     "token_rotated_at": row.get::<_, Option<i64>>(22)?,
                     "token_version": row.get::<_, i64>(23)?,
                     "federation_paired": row.get::<_, i64>(24)? == 1,
+                    "detached_at": row.get::<_, Option<String>>(25)?,
                 }))
             },
         )
@@ -1554,6 +1626,25 @@ pub async fn stop_on_server(
     Ok(Json(data))
 }
 
+/// Part of the install script: a panel behind NAT does not know its public
+/// address when it makes its certificate, so the certificate lacks it and curl
+/// refuses the panel. It always names `localhost`, so then the script asks for
+/// that name while still connecting to `authority`. The certificate is checked
+/// against the pinned one either way.
+fn nat_block(authority: &str, port: u16) -> String {
+    format!(
+        r#"PIER_TLS=(--cacert "$PIER_CACERT")
+TLS_CHECK=0
+curl -sS --max-time 20 -o /dev/null "${{PIER_TLS[@]}}" "$PIER_CORE_URL/api/v1/health" 2>/dev/null || TLS_CHECK=$?
+# 60: certificate refused. Before curl 7.62, 51: it is for another name.
+if [ "$TLS_CHECK" = 60 ] || [ "$TLS_CHECK" = 51 ]; then
+    echo "The panel's certificate does not name this address: checking it as localhost."
+    PIER_TLS+=(--connect-to "localhost:{port}:{authority}")
+    PIER_CORE_URL="https://localhost:{port}"
+fi"#
+    )
+}
+
 /// GET /api/v1/servers/install-script — generate agent install script.
 ///
 /// Embeds pier-core's self-signed cert PEM inline as a trust anchor for
@@ -1605,6 +1696,23 @@ pub async fn install_script(
         return Err(AppError::Unauthorized);
     }
 
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "text/x-shellscript")],
+        render_install_script(&state, &server_id, &bootstrap_token)?,
+    ))
+}
+
+/// Stands in the install script for this panel's address while it is unknown.
+pub(crate) const UNKNOWN_PANEL_IP: &str = "YOUR_PIER_SERVER_IP";
+
+/// The agent install script for the server row `server_id`, whose live
+/// bootstrap token is `bootstrap_token`. Both are written into the script as
+/// they are: callers pass values this panel issued.
+pub(crate) fn render_install_script(
+    state: &SharedState,
+    server_id: &str,
+    bootstrap_token: &str,
+) -> AppResult<String> {
     // Get Pier server's public IP and port. Prefers IPv4; falls back
     // to IPv6 when v4 isn't known so a dual-stack core with a v4-only
     // entry still gets a sensible install command. Brackets are
@@ -1637,7 +1745,7 @@ pub async fn install_script(
             )
             .ok()
         })
-        .unwrap_or_else(|| "YOUR_PIER_SERVER_IP".to_string())
+        .unwrap_or_else(|| UNKNOWN_PANEL_IP.to_string())
     };
     let pier_port = state.config.port;
     let server_authority = crate::network::address::authority(&server_ip, pier_port.into());
@@ -1652,7 +1760,7 @@ pub async fn install_script(
         None
     };
 
-    let (scheme, cacert_block, cacert_arg) = match &cert_pem {
+    let (scheme, cacert_block, nat_block, cacert_arg) = match &cert_pem {
         Some(pem) => {
             // Heredoc body with the PEM. `'PIER_PEM'` (quoted) prevents shell
             // expansion of any unlikely `$`/backtick in the cert. Cert ends in
@@ -1665,11 +1773,17 @@ pub async fn install_script(
                  PIER_PEM\n\
                  trap 'rm -f \"$PIER_CACERT\"' EXIT",
             );
-            ("https", block, "--cacert \"$PIER_CACERT\"")
+            (
+                "https",
+                block,
+                nat_block(&server_authority, pier_port),
+                "\"${PIER_TLS[@]}\"",
+            )
         }
         None => (
             "http",
             "# WARNING: pier-core TLS is disabled — calls are plaintext.".to_string(),
+            String::new(),
             "",
         ),
     };
@@ -1709,6 +1823,7 @@ esac
 echo "=== Pier Agent Installer ==="
 echo "Core server: $PIER_CORE_URL"
 echo "Server id:   $SERVER_ID"
+{nat_block}
 
 # 1. Install Docker if not present
 if ! command -v docker &>/dev/null; then
@@ -1922,10 +2037,7 @@ echo "Agent registered with Pier core."
 "#
     );
 
-    Ok((
-        [(axum::http::header::CONTENT_TYPE, "text/x-shellscript")],
-        script,
-    ))
+    Ok(script)
 }
 
 /// Resolved connection info for a server, used by every core→agent call.
@@ -1952,6 +2064,7 @@ pub(crate) fn get_server_info(state: &SharedState, id: &str) -> Result<AgentConn
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    super::detached::require_attached(&db, id)?;
 
     // Prefer the mesh IP when this server's wireguard_peers row is
     // `active` and the global mesh is enabled. This is what flips
@@ -2026,6 +2139,50 @@ pub(crate) fn get_server_info(state: &SharedState, id: &str) -> Result<AgentConn
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs [`nat_block`] with a `curl` that ends with `exit`, and returns the
+    /// address and the options the rest of the script then uses.
+    #[cfg(unix)]
+    fn after_nat_block(authority: &str, exit: u8) -> (String, String) {
+        let script = format!(
+            "set -euo pipefail\ncurl() {{ return {exit}; }}\nPIER_CACERT=/ca\n\
+             PIER_CORE_URL=https://{authority}\n{}\n\
+             echo \"$PIER_CORE_URL\"; echo \"${{PIER_TLS[*]}}\"",
+            nat_block(authority, 8443)
+        );
+        let out = std::process::Command::new("bash")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines().rev();
+        let options = lines.next().unwrap().to_string();
+        (lines.next().unwrap().to_string(), options)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_panel_behind_nat_is_checked_as_localhost() {
+        // Reached, or down: as before. Only a refused certificate changes it.
+        for exit in [0, 7, 28] {
+            assert_eq!(
+                after_nat_block("192.0.2.1:8443", exit),
+                ("https://192.0.2.1:8443".into(), "--cacert /ca".into())
+            );
+        }
+        for exit in [51, 60] {
+            for authority in ["192.0.2.1:8443", "[2001:db8::1]:8443"] {
+                assert_eq!(
+                    after_nat_block(authority, exit),
+                    (
+                        "https://localhost:8443".into(),
+                        format!("--cacert /ca --connect-to localhost:8443:{authority}")
+                    )
+                );
+            }
+        }
+    }
 
     #[test]
     fn an_agent_gets_the_binary_of_its_own_architecture() {

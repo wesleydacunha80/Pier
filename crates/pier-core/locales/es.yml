@@ -307,6 +307,79 @@ projects_detail:
   has_services_one: "Este proyecto tiene %{count} servicio."
   has_services_other: "Este proyecto tiene %{count} servicios."
 
+# Quick Install: the agent over SSH (servers/quick_install.html, api/quick_install.rs).
+# "Quick Install" is a name: it stays the same in every language.
+quick_install:
+  title: "Quick Install"
+  button: "Quick Install"
+  desc: "Pier se conecta al servidor por SSH e instala el agente por ti."
+  manual_note: "También puedes instalarlo a mano: en Añadir servidor recibes un comando para ejecutar en el servidor."
+  server_name: "Nombre en Pier"
+  address: "Dirección del servidor"
+  ssh_port: "Puerto SSH"
+  user: "Usuario SSH"
+  user_hint: "root, o un usuario que pueda usar sudo sin contraseña."
+  private_key: "Clave privada"
+  private_key_hint: "La clave con la que entras en este servidor (OpenSSH, PEM o PuTTY). No el archivo .pub."
+  choose_file: "Elegir archivo"
+  passphrase: "Contraseña de la clave"
+  passphrase_hint: "Déjalo vacío si la clave no tiene."
+  key_notice: "La clave da acceso total al servidor. Pier la usa solo para esta instalación, en memoria, y no la guarda."
+  insecure: "Esta página está abierta por HTTP sin cifrar, y la clave viajaría legible por la red. Abre Pier por HTTPS para usar Quick Install."
+  next: "Continuar"
+  checking_host: "Contactando con el servidor…"
+  confirm_title: "¿Es este tu servidor?"
+  confirm_desc: "Esta es la huella digital del servidor que respondió. Compárala con la verdadera antes de seguir: tu clave solo se usa con el servidor que confirmes."
+  confirm_howto: "Para ver la verdadera, ejecuta esto en el servidor, por ejemplo en la consola web de tu proveedor:"
+  confirm_check: "La huella digital es la misma"
+  back: "Atrás"
+  start: "Instalar"
+  step_connecting: "Conectando…"
+  step_checking: "Comprobando el servidor…"
+  step_installing: "Instalando el agente. Puede tardar varios minutos…"
+  step_verifying: "Comprobando que Pier llega al agente…"
+  done_ok: "Instalado y conectado"
+  done_failed: "Sin terminar"
+  server_kept: "El servidor sigue en la lista: ya se había conectado a Pier o se le asignó un servicio."
+  output: "Salida del servidor"
+  close: "Cerrar"
+  background_note: "Puedes cerrar esta ventana: la instalación sigue, y su resultado queda en esta página y en el registro de auditoría."
+  recent: "Quick Install: recientes"
+  running: "instalando…"
+  details: "Detalles"
+  dismiss: "Descartar"
+  errors:
+    unresolved: "No se encontró esta dirección. Comprueba que esté bien escrita."
+    unreachable: "El servidor no acepta conexiones en esta dirección y puerto. Compruébalos, y también el firewall del servidor y del proveedor."
+    timeout: "El servidor tardó demasiado en responder. Comprueba la dirección, el puerto y el firewall."
+    no_handshake: "Algo responde ahí, pero no se pudo abrir una conexión SSH. Comprueba el puerto."
+    host_key_changed: "La huella digital del servidor no es la que confirmaste. La clave no se usó. Empieza de nuevo y compara la huella; si no reinstalaste el servidor, alguien puede estar interceptando la conexión."
+    login_refused: "El servidor rechazó este usuario y esta clave. Comprueba el nombre de usuario y que la clave sea la de este servidor."
+    connection_lost: "La conexión con el servidor se perdió antes de terminar."
+    bad_key: "No se pudo leer esta clave privada. Comprueba que la pegaste entera, que no es el archivo .pub y que su contraseña es correcta."
+    passphrase_needed: "Esta clave tiene contraseña. Escríbela."
+    invalid_host: "Dirección no válida. Usa solo una IP o un nombre de host."
+    invalid_port: "Puerto no válido. Usa un número del 1 al 65535."
+    invalid_user: "Nombre de usuario no válido."
+    invalid_name: "Nombre no válido: hasta 100 caracteres, en una línea."
+    host_key_unconfirmed: "Confirma primero la huella digital del servidor."
+    person_only: "Quick Install es solo para los administradores de este panel, no para otro panel."
+    internal: "Pier falló durante la instalación. Consulta el registro de Pier."
+    already_running: "Ya hay una instalación en curso en este servidor."
+    too_many: "Hay demasiadas instalaciones en curso. Espera a que termine una."
+    unsupported_processor: "El procesador de este servidor (%{detail}) no es compatible. El agente solo funciona en x86_64 y ARM64."
+    no_root: "Este usuario no es root y no puede usar sudo sin contraseña. Usa root o permite sudo sin contraseña a este usuario."
+    is_panel: "Este servidor ejecuta un panel Pier. Añádelo como peer de Pier."
+    has_agent: "Este servidor ya tiene un agente de Pier. Si está en esta lista, no lo instales de nuevo: quedaría desconectado. Si no está, ejecuta esto en el servidor e inténtalo de nuevo: sudo systemctl disable --now pier-agent && sudo rm /etc/systemd/system/pier-agent.service"
+    missing_tool: "El servidor no tiene %{detail}, necesario para la instalación. Instálalo e inténtalo de nuevo."
+    agent_not_staged: "Este Pier no tiene el agente para servidores %{detail}. Consulta “Quick Install” en INSTALL.md."
+    unexpected_answer: "El servidor no respondió como un servidor Linux. Si mostró algo, está abajo; a menudo pide otro usuario."
+    panel_address_unknown: "Pier no pudo averiguar su propia dirección pública, que el agente necesita. Comprueba que el servidor de Pier tiene acceso a internet, reinicia Pier e inténtalo de nuevo."
+    install_timeout: "La instalación pasó de 20 minutos y se detuvo."
+    script_failed: "La instalación se detuvo con un error (código %{detail}). El final de la salida dice por qué."
+    agent_unreachable: "El agente está instalado, pero Pier no puede conectarse a él por el puerto %{detail}. Abre ese puerto (TCP) para la dirección de Pier en el firewall del servidor y del proveedor, y luego pulsa Probar en el servidor."
+    not_found: "Esta instalación ya no se conoce. Puede que Pier se haya reiniciado; el registro de auditoría tiene su inicio."
+
 # Servers list (servers/list.html).
 servers_list:
   title: Servidores
@@ -474,7 +547,7 @@ servers_detail:
   transfer_passwords_no_match: "Las contraseñas no coinciden"
   promote_automatic_title: Automático (recomendado)
   promote_automatic_desc: El núcleo envía el paquete al agente, que descarga pier-core, importa el paquete, instala una unidad de systemd, se detiene a sí mismo e inicia el nuevo pier-core. Observas el registro en el destino.
-  promote_detach_label: Quitar este servidor de mi panel después de que el agente acepte la promoción
+  promote_detach_label: "Dejar de gestionar este servidor desde mi panel cuando el agente acepte la promoción (sigue en la lista hasta que lo quite)"
   promoting: Promoviendo...
   promote_now: Promover ahora
   log_label: "Registro:"
@@ -540,6 +613,13 @@ servers_detail:
   confirm_promote: "¿Promover %{name} a pier-core independiente?"
   confirm_promote_detail: El agente se detendrá a sí mismo y pier-core tomará el control en el host remoto.
   toast_promotion_started: Promoción iniciada en el servidor de destino
+  detached: "Desvinculado"
+  detached_title: "Este servidor ya tiene su propio panel"
+  detached_desc: "Este panel ya no despliega, modifica ni respalda sus servicios; solo guarda una copia de su configuración. Termine la configuración en el nuevo panel, compruebe que todo está allí y después quite el servidor aquí. Si la promoción falló, vuelva a gestionarlo desde aquí."
+  reattach: "Volver a gestionar desde aquí"
+  confirm_reattach: "Hágalo solo si la promoción falló: dos paneles no deben gestionar el mismo servidor. ¿Continuar?"
+  toast_reattached: "Este panel vuelve a gestionar el servidor"
+  confirm_remove_detached: "La configuración, las programaciones y la lista de copias de seguridad de sus servicios se eliminan de este panel. Los contenedores, volúmenes y archivos de copia no se tocan. Compruebe antes que el nuevo panel lo tiene todo."
   err_bundle_export: La exportación del paquete falló
   toast_bundle_downloaded: Paquete descargado
   prompt_confirm_removal: "Escribe \"%{name}\" para confirmar la eliminación:"
@@ -2764,6 +2844,7 @@ errors:
     agent_refused_rotation: "el agente rechazó la rotación (%{status}): %{body}"
     bootstrap_token_required: bootstrap_token es obligatorio
     server_not_found_or_local: Servidor no encontrado o es local (no se puede eliminar)
+    server_detached: "El servidor %{name} fue promovido a su propio panel y ya no se gestiona aquí. Use el nuevo panel o, si la promoción falló, elija \"Volver a gestionar desde aquí\" en la página del servidor."
     cannot_connect_agent_at: "No se puede conectar al agente en %{url}: %{error}"
     agent_responded_status: "El agente respondió con estado: %{status}"
     agent_unreachable: "Agente inaccesible: %{error}"
@@ -3034,6 +3115,7 @@ errors:
     local_server: No se puede promover el servidor local
     agent_unreachable: "agente inaccesible: %{v}"
     agent_rejected: "agente: %{v}"
+    shared_services: "Estos servicios están solo en parte en este servidor, por lo que no puede salir de este panel: %{names}. Deje antes cada uno en un único servidor, o promueva sin desvincular."
   transfer:
     password_required: "Introduzca la contraseña de transferencia"
     wrong_password: "Contraseña de transferencia incorrecta"

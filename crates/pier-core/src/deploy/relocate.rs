@@ -1129,6 +1129,10 @@ impl Move {
         let db = lock(&self.state)?;
         // With the lock held: whoever cancels later is told it is too late.
         self.still_wanted()?;
+        // One can have become a panel of its own meanwhile.
+        for end in [&self.from, &self.to] {
+            crate::api::detached::require_attached(&db, &end.id).map_err(|e| anyhow!("{e}"))?;
+        }
         let tx = db.unchecked_transaction()?;
         let to = Some(self.to.id.as_str()).filter(|id| !id.is_empty());
         let service = tx.execute(
@@ -1969,6 +1973,7 @@ pub(crate) fn status(state: &SharedState, service_id: &str) -> AppResult<serde_j
     let away = placement::is_remote(&db, &own);
     let mut stmt = db.prepare(
         "SELECT id, name FROM servers WHERE is_local = ?1 AND (is_local = 1 OR kind = 'agent')
+           AND detached_at IS NULL
          ORDER BY name",
     )?;
     let targets: Vec<serde_json::Value> = stmt

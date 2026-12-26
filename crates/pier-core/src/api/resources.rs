@@ -886,6 +886,16 @@ async fn create_resource_inner(
             "errors.resources.name_unsafe_chars",
         )));
     }
+    {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        let nodes = body.node_distribution.iter().map(|node| &node.server_id);
+        for server_id in body.server_id.iter().chain(nodes) {
+            super::detached::require_attached(&db, server_id.trim())?;
+        }
+    }
     // Project membership gate: if a project is supplied, the caller needs at
     // least Editor on it. Standalone resources (no project_id) remain admin-only.
     match body.project_id.as_deref() {
@@ -4581,6 +4591,9 @@ pub async fn scale(
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        if let Some(server_id) = body.server_id.as_deref() {
+            super::detached::require_attached(&db, server_id)?;
+        }
         db.query_row(
             "SELECT name, catalog_id, cluster_mode, cluster_config_json, env_json FROM services WHERE id = ?1",
             [&id],
@@ -5081,6 +5094,7 @@ pub async fn load_balance(
             if server_info.contains_key(&slot.server_id) {
                 continue;
             }
+            super::detached::require_attached(&db, &slot.server_id)?;
             let info = db
                 .query_row(
                     "SELECT host, port, agent_token, is_local, agent_tls_fingerprint

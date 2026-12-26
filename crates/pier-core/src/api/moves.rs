@@ -119,7 +119,7 @@ fn held(method: &Method, path: &str, moving: impl Fn(&str) -> (bool, bool)) -> b
     }
     path.split('/').filter(|s| !s.is_empty()).any(|segment| {
         let (service, server) = moving(segment);
-        service || (server && *method == Method::DELETE)
+        service || (server && (*method == Method::DELETE || path.contains("/promote")))
     })
 }
 
@@ -135,6 +135,7 @@ mod tests {
         assert!(held(Method::DELETE, "/api/v1/resources/svc"));
         assert!(held(Method::PUT, "/api/v1/resources/svc/env"));
         assert!(held(Method::DELETE, "/api/v1/servers/srv"));
+        assert!(held(Method::POST, "/api/v1/servers/srv/promote-bundle"));
         assert!(!held(Method::GET, "/api/v1/resources/svc/move"));
         assert!(!held(Method::POST, "/api/v1/resources/svc/move/cancel"));
         assert!(!held(Method::POST, "/api/v1/resources/other/redeploy"));

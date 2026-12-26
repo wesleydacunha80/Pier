@@ -233,6 +233,19 @@ fn drop_unified_for_backup(db: &Connection, backup_schedule_id: &str) -> anyhow:
     Ok(())
 }
 
+/// Drop the mirror rows of every backup schedule of a service about to be
+/// deleted.
+pub(super) fn drop_unified_for_service(db: &Connection, service_id: &str) -> anyhow::Result<()> {
+    let ids = db
+        .prepare("SELECT id FROM backup_schedules WHERE service_id = ?1")?
+        .query_map([service_id], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for id in ids {
+        drop_unified_for_backup(db, &id)?;
+    }
+    Ok(())
+}
+
 /// GET /api/v1/resources/{id}/backup-schedules
 /// Returns all schedules for the service, cluster-wide first then per-DB.
 pub async fn list_schedules(

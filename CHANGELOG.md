@@ -66,6 +66,14 @@ Update a running panel from **Settings → Updates**.
   *Update* button covers only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as
   before, without the traffic and what is listed above for other servers.
+- **Quick Install** (optional) puts the agent on a server from the Servers page.
+  A global admin enters the address, SSH port, user and private key, compares the
+  server's fingerprint, and Pier connects over SSH and runs the same script as
+  the install command, showing its output. The key is used in memory for that
+  install only and is not saved. The user has to be root or have sudo without a
+  password. The install goes on when the page is closed; its start and outcome
+  are in the audit log (`server.quick_install`). The command to copy and run by
+  hand works as before. See [Adding a server](INSTALL.md#adding-a-server).
 - Pier on ARM can manage x86_64 servers too. The install command used to hand
   every server the agent of Pier's own architecture, which could not start on
   the other one. A Pier installed with the one-liner has the x86_64 agent from
@@ -112,6 +120,11 @@ Update a running panel from **Settings → Updates**.
   update is seen without clearing the browser cache.
 
 ### Fixed
+- The agent installs on a server when Pier's own server is behind NAT, as on
+  Oracle Cloud and AWS. The certificate of such a panel does not name its public
+  address, and the install script stopped with "no alternative certificate
+  subject name matches". It now checks the same certificate by the name
+  `localhost`, which it always has. Nothing has to be changed on Pier's server.
 - Stop, Start, Restart and Redeploy act on the server where the service runs, and
   on each of them when its replicas or cluster nodes are on several. So does
   "Save & Redeploy", except for clusters. They used the Docker of the main server
@@ -127,6 +140,17 @@ Update a running panel from **Settings → Updates**.
   cluster without redeploying still works.
 - Auto-healing no longer takes a service whose replicas or nodes are all on other
   servers for a missing one.
+- A server promoted to its own panel no longer leaves its services behind as
+  services of Pier's own server, where a later backup, restore or deletion could
+  reach another service of the same name. The server stays listed as *Detached*
+  with its services: Pier no longer deploys, changes or backs them up, and
+  removing the server deletes what this panel has of them. Containers, volumes
+  and backup files are not touched. If the promotion fails, *Manage from here
+  again* on the server's page undoes it
+  (`POST /api/v1/servers/{id}/reattach`); a server that was in the mesh has to
+  be added to it again.
+- The promotion is refused, before the agent is asked, when the server is to be
+  detached and one of its services also runs on another server.
 
 ## [1.9.106] - 2026-12-22
 

@@ -1731,12 +1731,18 @@ const MIGRATIONS: &[&str] = &[
         tx_bytes  INTEGER NOT NULL
     );
     "#,
-    // Migration 78: services moved to another server with their data (see
+    // Migration 78: when a server was promoted to a panel of its own and left
+    // this one (see `api/detached.rs`). Its services stay until it is removed.
+    r#"
+    ALTER TABLE servers ADD COLUMN detached_at TEXT;
+    "#,
+    // Migration 79: services moved to another server with their data (see
     // `deploy/relocate.rs`). `phase`: working, moved, done, failed.
     // `containers` are those stopped on the old server, to start again when it
     // fails; `dirty` says the new server may hold a part of a failed copy (2: in
     // a folder that was there before); `old_copy` that the old one still has the
-    // data, `old_up` its stopped containers. No foreign keys: what is left on a server outlives the service.
+    // data, `old_up` its stopped containers. No foreign keys: what
+    // is left on a server outlives the service.
     r#"
     CREATE TABLE IF NOT EXISTS service_moves (
         id          TEXT PRIMARY KEY NOT NULL,

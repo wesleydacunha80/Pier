@@ -106,6 +106,13 @@ pub async fn create(
 ) -> AppResult<impl IntoResponse> {
     // Need Editor on the service's project before we even touch DB.
     enforce_resource_role(&state, &user, &body.service_id, ProjectRole::Editor)?;
+    {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        super::detached::require_service_attached(&db, &body.service_id)?;
+    }
     // Parse full URL: extract hostname and optional path prefix
     // Input examples: "https://api.example.com/v1", "api.example.com", "http://example.com/api/v2"
     let mut raw = body.domain.trim().to_lowercase();

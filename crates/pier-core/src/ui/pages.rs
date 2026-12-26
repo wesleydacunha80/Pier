@@ -212,7 +212,11 @@ pub async fn servers_list(
     render(
         &state,
         "servers/list.html",
-        minijinja::context! { user => user.username, page => "servers" },
+        minijinja::context! {
+            user => user.username,
+            page => "servers",
+            can_quick_install => user.global_role.at_least(crate::auth::rbac::GlobalRole::Admin),
+        },
     )
 }
 

@@ -120,6 +120,17 @@ pub async fn run_pipeline_with_id(
     }
 
     // Read service config from DB
+    // A push or a dependency can still ask for it.
+    let left = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| crate::api::detached::server_of(&db, &service_id).ok())
+        .flatten();
+    if let Some(server) = left {
+        tracing::warn!("Pipeline: {service_id} is on {server}, which left this panel");
+        return;
+    }
     let svc = service_info(&state, &service_id);
 
     let svc = match svc {

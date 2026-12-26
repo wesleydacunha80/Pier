@@ -45,6 +45,8 @@ pub enum AuthEvent {
     ServiceDeployed,
     // Emergency env/DB export (archive download)
     SecretsExported,
+    // Agent installed on a server over SSH (start and outcome)
+    ServerQuickInstall,
 }
 
 impl AuthEvent {
@@ -73,6 +75,7 @@ impl AuthEvent {
             Self::ProjectMemberRemoved => "project.member_removed",
             Self::ServiceDeployed => "service.deployed",
             Self::SecretsExported => "secrets.exported",
+            Self::ServerQuickInstall => "server.quick_install",
         }
     }
 }
