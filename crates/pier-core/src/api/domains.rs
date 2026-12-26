@@ -1098,7 +1098,7 @@ pub(crate) async fn regenerate_for_service_routed(
 
 /// Write or delete a file on a remote agent via its `/api/v1/agent/files`
 /// endpoint (pinned-TLS channel).
-async fn agent_file_op(
+pub(crate) async fn agent_file_op(
     conn: &crate::api::servers::AgentConn,
     path: &str,
     content: &str,
@@ -1309,7 +1309,7 @@ pub async fn create_service_domain(
     Ok(domain)
 }
 
-async fn get_server_ip(state: &SharedState) -> Result<String, AppError> {
+pub(crate) async fn get_server_ip(state: &SharedState) -> Result<String, AppError> {
     let cached = {
         let db = state
             .db

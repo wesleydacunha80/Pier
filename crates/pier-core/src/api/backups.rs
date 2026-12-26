@@ -917,6 +917,7 @@ pub async fn restore_backup(
     };
 
     restore_to_the_end(
+        service_id.clone(),
         container,
         catalog_id,
         env_vars,
@@ -1020,6 +1021,7 @@ pub async fn restore_database_from_upload(
     let container = Container::of(&state, &id, &name)?;
 
     restore_to_the_end(
+        id.clone(),
         container,
         catalog_id,
         env_vars,
@@ -1158,7 +1160,9 @@ fn detect_format(filename: &str, catalog_id: &str) -> AppResult<UploadFormat> {
 
 /// [`apply_restore`], also when whoever asked goes away: stopped halfway, the
 /// database is already dropped and not filled yet.
+#[allow(clippy::too_many_arguments)]
 async fn restore_to_the_end(
+    service_id: String,
     container: Container,
     catalog_id: String,
     env_vars: std::collections::HashMap<String, String>,
@@ -1168,6 +1172,11 @@ async fn restore_to_the_end(
     blob: Vec<u8>,
 ) -> AppResult<()> {
     crate::i18n::to_the_end(async move {
+        // Copied to another server now, it would arrive half restored.
+        if crate::deploy::relocate::is_moving(&service_id) {
+            return Err(AppError::Conflict(crate::i18n::te("errors.move.under_way")));
+        }
+        let _guard = crate::healing::guard::lock(&service_id).await;
         apply_restore(
             &container,
             &catalog_id,

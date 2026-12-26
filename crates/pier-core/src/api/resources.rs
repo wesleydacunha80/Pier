@@ -775,13 +775,23 @@ async fn check_app_target(user: &AuthUser, conn: &crate::api::servers::AgentConn
 /// are only unique in a project, and the stack's folder goes by the name: on
 /// each server, and on this one, which keeps the Dockerfile and the deploy key
 /// of the apps on others.
-fn check_stack_name(
+pub(crate) fn check_stack_name(
     state: &SharedState,
     service_id: &str,
     stack_name: &str,
     servers: &[&str],
     remote_app: bool,
 ) -> AppResult<()> {
+    let held = with_db(state, |db| {
+        let held = crate::deploy::relocate::holds_name(db, stack_name, service_id)?;
+        Ok(held)
+    })?;
+    if held {
+        return Err(AppError::Conflict(crate::i18n::te_args(
+            "errors.move.name_held",
+            &[("name", stack_name)],
+        )));
+    }
     let taken = with_db(state, |db| {
         let same: Vec<String> = db
             .prepare("SELECT id, name FROM services WHERE id <> ?1")?
@@ -3533,7 +3543,7 @@ pub(crate) async fn purge_backup_blobs(state: &SharedState, blobs: &[(String, St
 /// (stops + removes containers and the stack network) plus removal of the
 /// agent's Traefik dynamic config for this service. An error means its
 /// containers may still be there.
-async fn agent_teardown(
+pub(crate) async fn agent_teardown(
     conn: &crate::api::servers::AgentConn,
     stack_name: &str,
     service_id: &str,
@@ -3727,6 +3737,17 @@ pub async fn remove(
     tracing::info!(
         "Deleting resource '{name}' (id={id}, stack={stack_name}, delete_volumes={delete_volumes}, delete_backups={delete_backups})"
     );
+
+    // Without the service nothing here would know of the data left behind.
+    if params.get("force").is_none_or(|v| v != "true") {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        if let Some(key) = crate::deploy::relocate::left_behind(&db, &id)? {
+            return Err(AppError::Conflict(crate::i18n::te(key)));
+        }
+    }
 
     // Resolve the service's target server for server-aware teardown. A remote
     // service lives on an agent: its stack + Traefik config must be torn down

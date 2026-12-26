@@ -62,12 +62,6 @@ impl Log {
         self.saved = Instant::now();
     }
 
-    fn step(&mut self, line: &str) {
-        self.text.push_str(line);
-        self.text.push('\n');
-        self.save();
-    }
-
     pub(super) fn into_text(self) -> String {
         self.text
     }
@@ -79,6 +73,12 @@ impl Watch for Log {
         if self.saved.elapsed() >= super::LOG_FLUSH_INTERVAL {
             self.save();
         }
+    }
+
+    fn step(&mut self, line: &str) {
+        self.text.push_str(line);
+        self.text.push('\n');
+        self.save();
     }
 
     /// Cancelled by the user, a newer deployment took over, or the service was
@@ -99,7 +99,7 @@ impl Watch for Log {
 }
 
 /// Files of this run that go away with it.
-struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 
 impl Drop for Temp {
     fn drop(&mut self) {
@@ -132,8 +132,7 @@ impl Run<'_> {
                 let up = Up {
                     source: Some(source.0.clone()),
                     no_cache: self.no_cache,
-                    fresh: false,
-                    host_port: None,
+                    ..Default::default()
                 };
                 self.up(&yaml, up, log).await?
             }
@@ -161,6 +160,17 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// Only build the image there, from a Dockerfile or with Railpack.
+    pub(super) async fn image(&self, log: &mut dyn Watch) -> Result<()> {
+        remote::require_jobs(self.conn).await?;
+        tokio::fs::remove_dir_all(self.repo_dir.join(".git")).await?;
+        let context = super::service_context_dir(self.repo_dir, self.svc.root_path.as_deref())?;
+        match self.svc.build_strategy.as_deref() {
+            Some("railpack") => self.railpack(&context, log).await,
+            _ => self.dockerfile(&context, log).await,
+        }
+    }
+
     fn image_yaml(&self) -> String {
         build::generate_compose_for_image(
             &self.svc.name,
@@ -185,7 +195,7 @@ impl Run<'_> {
         .await
     }
 
-    async fn dockerfile(&self, context: &Path, log: &mut Log) -> Result<()> {
+    async fn dockerfile(&self, context: &Path, log: &mut dyn Watch) -> Result<()> {
         let source = Temp(remote::temp_file(self.state, ".tgz")?);
         pack(context, Vec::new(), &source.0).await?;
         let archive = source.0.clone();
@@ -201,7 +211,12 @@ impl Run<'_> {
         self.build(&source.0, &spec, log).await
     }
 
-    async fn build(&self, source: &Path, spec: &serde_json::Value, log: &mut Log) -> Result<()> {
+    async fn build(
+        &self,
+        source: &Path,
+        spec: &serde_json::Value,
+        log: &mut dyn Watch,
+    ) -> Result<()> {
         let size = tokio::fs::metadata(source).await?.len();
         log.step(&format!("Sending {} KB of source...", size / 1024 + 1));
         let job = Job::new(self.conn);
@@ -215,7 +230,7 @@ impl Run<'_> {
 
     /// Railpack reads the source and writes a plan here; its BuildKit frontend
     /// carries the plan out there.
-    async fn railpack(&self, context: &Path, log: &mut Log) -> Result<()> {
+    async fn railpack(&self, context: &Path, log: &mut dyn Watch) -> Result<()> {
         let version = railpack_version().await?;
         let vars = build::parse_kv_lines(self.svc.build_env_vars.as_deref());
         // Outside of the clone: a link in it could point this anywhere.

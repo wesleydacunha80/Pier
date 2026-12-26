@@ -3,6 +3,7 @@ pub(crate) mod catalog_scale;
 pub(crate) mod compose_scale;
 pub mod deps;
 pub(crate) mod placement;
+pub(crate) mod relocate;
 pub(crate) mod remote;
 mod remote_build;
 pub mod rollback;
@@ -31,6 +32,31 @@ pub struct CommitInfo {
     pub sha: String,
     pub message: String,
     pub branch: String,
+}
+
+fn service_info(state: &AppState, service_id: &str) -> Option<ServiceInfo> {
+    let db = state.db.lock().ok()?;
+    db.query_row(
+        "SELECT name, git_repo_url, git_branch, git_source_id, build_strategy, compose_content, image, start_cmd, build_env_vars, compose_path, root_path
+         FROM services WHERE id = ?1",
+        [service_id],
+        |row| {
+            Ok(ServiceInfo {
+                name: row.get(0)?,
+                git_repo_url: row.get(1)?,
+                git_branch: row.get(2)?,
+                git_source_id: row.get(3)?,
+                build_strategy: row.get(4)?,
+                compose_content: row.get(5)?,
+                current_image: row.get(6)?,
+                start_cmd: row.get(7)?,
+                build_env_vars: row.get(8)?,
+                compose_path: row.get(9)?,
+                root_path: row.get(10)?,
+            })
+        },
+    )
+    .ok()
 }
 
 /// Run the full deploy pipeline for a service, generating a fresh deployment id.
@@ -69,43 +95,43 @@ pub async fn run_pipeline_with_id(
     no_cache: bool,
 ) {
     let start = Instant::now();
+    // Before the look at moves: one that begins now sees this.
+    let _running = Pipeline::of(&service_id);
+
+    // Its files and its image are on their way to another server.
+    if relocate::is_moving(&service_id) {
+        tracing::warn!("Pipeline: service {service_id} is being moved");
+        if let Ok(db) = state.db.lock() {
+            let _ = db.execute(
+                "INSERT INTO deployments (id, service_id, commit_sha, commit_message, branch, status, triggered_by, build_log, finished_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'failed', ?6, ?7, datetime('now'))",
+                rusqlite::params![
+                    deploy_id,
+                    service_id,
+                    commit.sha,
+                    commit.message,
+                    commit.branch,
+                    triggered_by,
+                    "The service is being moved to another server. Deploy again when that is done.\n",
+                ],
+            );
+        }
+        return;
+    }
 
     // Read service config from DB
-    let svc = {
-        let db = match state.db.lock() {
-            Ok(db) => db,
-            Err(e) => {
-                tracing::error!("Pipeline DB lock failed: {e}");
-                return;
-            }
-        };
-        // A push or a dependency can still ask for it.
-        if let Ok(Some(server)) = crate::api::detached::server_of(&db, &service_id) {
-            tracing::warn!("Pipeline: {service_id} is on {server}, which left this panel");
-            return;
-        }
-        db.query_row(
-            "SELECT name, git_repo_url, git_branch, git_source_id, build_strategy, compose_content, image, start_cmd, build_env_vars, compose_path, root_path
-             FROM services WHERE id = ?1",
-            [&service_id],
-            |row| {
-                Ok(ServiceInfo {
-                    name: row.get(0)?,
-                    git_repo_url: row.get(1)?,
-                    git_branch: row.get(2)?,
-                    git_source_id: row.get(3)?,
-                    build_strategy: row.get(4)?,
-                    compose_content: row.get(5)?,
-                    current_image: row.get(6)?,
-                    start_cmd: row.get(7)?,
-                    build_env_vars: row.get(8)?,
-                    compose_path: row.get(9)?,
-                    root_path: row.get(10)?,
-                })
-            },
-        )
+    // A push or a dependency can still ask for it.
+    let left = state
+        .db
+        .lock()
         .ok()
-    };
+        .and_then(|db| crate::api::detached::server_of(&db, &service_id).ok())
+        .flatten();
+    if let Some(server) = left {
+        tracing::warn!("Pipeline: {service_id} is on {server}, which left this panel");
+        return;
+    }
+    let svc = service_info(&state, &service_id);
 
     let svc = match svc {
         Some(s) => s,
@@ -3453,7 +3479,7 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
         // before any docker work. Each redeploy can take seconds, so
         // holding the lock across the loop would block every other
         // request.
-        let candidates: Vec<(String, String, String)> = {
+        let candidates: Vec<String> = {
             let db = match state.db.lock() {
                 Ok(d) => d,
                 Err(e) => {
@@ -3462,7 +3488,7 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
                 }
             };
             let mut stmt = match db.prepare(
-                "SELECT id, name, compose_content \
+                "SELECT id \
                  FROM services \
                  WHERE service_type = 'compose' \
                    AND compose_content IS NOT NULL \
@@ -3476,13 +3502,7 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
                     return;
                 }
             };
-            let rows = match stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            }) {
+            let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
                 Ok(r) => r,
                 Err(e) => {
                     tracing::warn!("redeploy_all_compose: query: {e}");
@@ -3501,7 +3521,23 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
             candidates.len()
         );
 
-        for (id, name, yaml) in candidates {
+        for id in candidates {
+            // It gets the names where it arrives.
+            if relocate::is_moving(&id) {
+                continue;
+            }
+            let _guard = crate::healing::guard::lock(&id).await;
+            // What was waited for can have deleted, stopped or moved it.
+            let now = state.db.lock().ok().and_then(|db| {
+                db.query_row(
+                    "SELECT name, compose_content FROM services
+                     WHERE id = ?1 AND status = 'running' AND compose_content <> ''",
+                    [&id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .ok()
+            });
+            let Some((name, yaml)) = now else { continue };
             if let Some(placement) = placement::of(&state, &id) {
                 let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
                 match placement.up(&state, &id, &stack_name, false).await {
@@ -3524,6 +3560,34 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
             }
         }
     });
+}
+
+/// Service ids of the pipelines that run, also of cancelled deploys: those go
+/// on to their end.
+static PIPELINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+struct Pipeline(String);
+
+impl Pipeline {
+    fn of(service_id: &str) -> Self {
+        let mut list = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+        list.push(service_id.to_string());
+        Self(service_id.to_string())
+    }
+}
+
+impl Drop for Pipeline {
+    fn drop(&mut self) {
+        let mut list = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = list.iter().position(|id| *id == self.0) {
+            list.swap_remove(at);
+        }
+    }
+}
+
+pub(crate) fn pipeline_runs(service_id: &str) -> bool {
+    let list = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+    list.iter().any(|id| id == service_id)
 }
 
 fn normalize_mesh_hostname(name: &str) -> String {

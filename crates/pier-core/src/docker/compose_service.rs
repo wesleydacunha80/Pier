@@ -152,6 +152,21 @@ pub(crate) async fn prepare_service_stack(
     with_pier_init(state, service_id, &yaml).await
 }
 
+/// The same for a service that is still on another server, whose network here
+/// is not in the database's answer yet. Returns what runs, and what to store.
+pub(crate) async fn prepare_arriving_stack(
+    state: &AppState,
+    service_id: &str,
+    stack_name: &str,
+    yaml: &str,
+    network: &str,
+) -> (String, String) {
+    crate::deploy::write_env_file(state, service_id, stack_name).await;
+    let stored = with_pier_ports(state, service_id, &apply_pier_networks(yaml, network));
+    let yaml = with_mesh_hosts(state, &stored);
+    (with_pier_init(state, service_id, &yaml).await, stored)
+}
+
 /// Materialize `.env` from the service's encrypted `env_json` and run
 /// `docker compose up -d`.
 pub async fn deploy_service_stack(

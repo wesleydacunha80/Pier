@@ -239,6 +239,10 @@ async fn main() -> Result<()> {
     // previous core process exited.
     tasks::recover::run_on_boot(state.clone());
 
+    // Bring services that were on their way to another server back, or finish
+    // their move. Before anything else looks at them.
+    deploy::relocate::run_on_boot(state.clone());
+
     // Settle services left at 'deploying' by a previous process. Nothing else
     // in the codebase moves such a row, so without this a crash or upgrade
     // mid-deploy pins the service until someone deletes it.

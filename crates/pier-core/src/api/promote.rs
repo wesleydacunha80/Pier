@@ -224,6 +224,7 @@ pub async fn trigger(
         detached::require_attached(&db, &id)?;
         if body.detach_after {
             detached::require_whole_services(&db, &id)?;
+            detached::require_no_old_copies(&db, &id)?;
         }
         let bundle = build_bundle(&db, &id, &name)?;
         // From here on, so that nothing changes that the bundle does not have.

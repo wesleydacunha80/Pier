@@ -73,6 +73,10 @@ async fn answer(conn: &AgentConn, request: reqwest::RequestBuilder) -> Result<Va
 
 /// Whether the agent knows jobs. An error means it did not answer.
 pub(crate) async fn has_jobs(conn: &AgentConn) -> Result<bool> {
+    can(conn, "jobs").await
+}
+
+async fn can(conn: &AgentConn, what: &str) -> Result<bool> {
     let resp = request(conn, reqwest::Method::GET, "info", ASK)?
         .send()
         .await
@@ -84,7 +88,7 @@ pub(crate) async fn has_jobs(conn: &AgentConn) -> Result<bool> {
     let info: Value = resp.json().await.unwrap_or_default();
     Ok(info["capabilities"]
         .as_array()
-        .is_some_and(|list| list.iter().any(|c| c == "jobs")))
+        .is_some_and(|list| list.iter().any(|c| c == what)))
 }
 
 /// Refuse with what to do about it when the agent is too old.
@@ -93,6 +97,24 @@ pub(crate) async fn require_jobs(conn: &AgentConn) -> Result<()> {
         return Ok(());
     }
     Err(too_old(conn))
+}
+
+/// The same for moving a service with its data.
+pub(crate) async fn require_moves(conn: &AgentConn) -> Result<()> {
+    if can(conn, "moves").await? {
+        return Ok(());
+    }
+    Err(too_old(conn))
+}
+
+/// What the agent's server has, before a service moves to or from it.
+pub(crate) async fn survey(
+    conn: &AgentConn,
+    ask: &crate::docker::stack_copy::Ask,
+) -> Result<crate::docker::stack_copy::Survey> {
+    // Measuring large volumes takes a while.
+    let request = request(conn, reqwest::Method::POST, "survey", ASK * 12)?.json(ask);
+    Ok(serde_json::from_value(answer(conn, request).await?)?)
 }
 
 fn too_old(conn: &AgentConn) -> anyhow::Error {
@@ -118,6 +140,10 @@ pub(crate) trait Watch: Send {
     fn log(&mut self, text: &str);
     fn cancelled(&self) -> bool {
         false
+    }
+    /// A line of Pier's own.
+    fn step(&mut self, line: &str) {
+        self.log(&format!("{line}\n"));
     }
 }
 
@@ -438,6 +464,10 @@ pub(crate) struct Up {
     pub source: Option<PathBuf>,
     pub no_cache: bool,
     pub fresh: bool,
+    /// The image is there: `source` only goes along for the next build.
+    pub built: bool,
+    /// Build and do not start.
+    pub build_only: bool,
     /// The host port asked for, when the stack declares none.
     pub host_port: Option<u16>,
 }
@@ -504,7 +534,7 @@ fn ports_taken(state: &AppState, service_id: &str, yaml: &str) -> Vec<String> {
 
 /// The user's compose file as Pier runs it on another server: the same rewrites
 /// as on this one, but `pier-net` is the only network there.
-fn prepare(state: &AppState, service_id: &str, yaml: &str) -> String {
+pub(crate) fn prepare(state: &AppState, service_id: &str, yaml: &str) -> String {
     let yaml = super::apply_pier_networks(yaml, super::PIER_NET);
     let yaml = if super::has_port_rows(state, service_id) {
         super::backfill_orphan_ports(state, service_id, &yaml);
@@ -515,7 +545,7 @@ fn prepare(state: &AppState, service_id: &str, yaml: &str) -> String {
     with_mesh(state, &yaml)
 }
 
-fn with_mesh(state: &AppState, yaml: &str) -> String {
+pub(crate) fn with_mesh(state: &AppState, yaml: &str) -> String {
     let hosts = super::mesh_hosts_for_inject(state);
     super::inject_mesh_extra_hosts_into_services(yaml, &hosts)
 }
@@ -538,7 +568,8 @@ async fn compose(
         "stack_name": stack_name,
         "compose_yaml": yaml,
         "registry_auth": logins,
-        "build": up.source.is_some(),
+        "build": up.source.is_some() && !up.built,
+        "build_only": up.build_only,
         "no_cache": up.no_cache,
         "fresh": up.fresh,
     });
@@ -550,6 +581,23 @@ async fn compose(
         bail!("cancelled");
     }
     job.run(&spec, watch).await.map(drop)
+}
+
+/// Bring up a stack as it is, without a word to the database: whether it stays
+/// there is not decided yet.
+pub(crate) async fn trial_up(
+    state: &AppState,
+    conn: &AgentConn,
+    service_id: &str,
+    stack_name: &str,
+    yaml: &str,
+    up: &Up,
+    watch: &mut dyn Watch,
+) -> Result<()> {
+    let env = env_file(state, service_id);
+    let named = format!("{}\n{env}", login_text(yaml, up).await);
+    let logins = logins_for(state, service_id, &named);
+    compose(conn, stack_name, yaml, Some(env), &logins, up, watch).await
 }
 
 /// Bring up a catalog service whose image needs a login. Its file is already

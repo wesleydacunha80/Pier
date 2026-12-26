@@ -39,9 +39,29 @@ Update a running panel from **Settings → Updates**.
 - Databases on another server can be backed up and restored, by hand and on
   schedule, to the same storages as before, and their databases, users and
   passwords are managed from the Databases tab.
+- An existing service can be moved, with the data in its volumes, from Pier's own
+  server to one with an agent, or back: *Danger zone → Move to another server*,
+  for global admins. Pier first lists what is in the way and changes nothing.
+  Then it gets the images ready while the service runs, stops it, copies each
+  volume and compares every file with the original, starts the copy and checks
+  that it runs. Only then does the service belong to the new server. If anything
+  fails, or the move is cancelled, the same containers start again where they
+  were.
+  - The data on the old server is never removed by the move. The page shows it,
+    and removes it when asked to, after the service's name is typed.
+  - For another processor, public images are pulled for it, and an app with one
+    Dockerfile or Railpack build is built again from the commit that runs.
+  - Not moved: clusters, scaled services, services with a public port, with
+    folders of the server (bind mounts), with shared or external volumes, or
+    with data in unnamed volumes. Nor to a server that has another version of
+    its image under the same name, or from one agent straight to another.
+  - While data of a move is left on a server, no other service can take its
+    name, and the service is only deleted from Pier when that is asked for.
+  - Owners, permissions, links and file capabilities are kept. POSIX ACLs and
+    other extended attributes are not: Docker does not copy them.
 - Not yet on another server: scaling your own apps, public ports, sleep when
-  idle, the data browser, rolling back a docker-compose app, renaming,
-  choosing the network, and moving an existing service there with its data.
+  idle, the data browser, rolling back a docker-compose app, renaming, and
+  choosing the network.
 - **Agents have to be updated for these**, by hand on each server, as the panel's
   *Update* button covers only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as

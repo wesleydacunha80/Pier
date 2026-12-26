@@ -68,6 +68,29 @@ pub(super) fn require_whole_services(db: &Connection, server_id: &str) -> AppRes
     )))
 }
 
+/// Refuse to detach a server while the data one of its services had before a
+/// move is still on another server: nobody could remove it from here any more.
+pub(super) fn require_no_old_copies(db: &Connection, server_id: &str) -> AppResult<()> {
+    let service = db
+        .query_row(
+            "SELECT s.name FROM services s
+             JOIN service_moves m ON m.service_id = s.id AND m.old_copy = 1
+             JOIN servers v ON v.id = m.from_server
+             WHERE s.server_id = ?1 AND m.from_server <> ?1
+             ORDER BY s.name LIMIT 1",
+            [server_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+    match service {
+        None => Ok(()),
+        Some(name) => Err(AppError::Conflict(crate::i18n::te_args(
+            "errors.promote.old_copies",
+            &[("name", &name)],
+        ))),
+    }
+}
+
 fn shared_services(db: &Connection, server_id: &str) -> rusqlite::Result<Vec<String>> {
     Ok(services_using(db, server_id)?
         .into_iter()
@@ -268,6 +291,27 @@ mod tests {
 
     fn count(db: &Connection, sql: &str) -> i64 {
         db.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
+    #[test]
+    fn data_left_elsewhere_by_a_move_stops_the_detach() {
+        let db = db();
+        db.execute(
+            "INSERT INTO service_moves
+                 (id, service_id, stack_name, from_server, to_server, phase, old_copy)
+             VALUES ('m', 'on-a', 'pier-on-a', 'local', 'a', 'done', 1)",
+            [],
+        )
+        .unwrap();
+        assert!(matches!(
+            require_no_old_copies(&db, "a"),
+            Err(AppError::Conflict(_))
+        ));
+        assert!(require_no_old_copies(&db, "b").is_ok());
+
+        db.execute("UPDATE service_moves SET old_copy = 0", [])
+            .unwrap();
+        assert!(require_no_old_copies(&db, "a").is_ok());
     }
 
     #[test]

@@ -30,7 +30,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
-use crate::{require_auth, stack, SharedState};
+use crate::{require_auth, stack, stack_copy, SharedState};
 
 const MAX_LOG: usize = 5 * 1024 * 1024;
 /// How long a finished or never started job is kept.
@@ -128,6 +128,13 @@ pub enum Spec {
     PruneImages {
         repository: String,
         keep: Vec<String>,
+    },
+    /// Part of moving a stack to or from this server.
+    Move {
+        stack_name: String,
+        step: stack_copy::Step,
+        #[serde(default)]
+        registry_auth: HashMap<String, String>,
     },
 }
 
@@ -283,6 +290,21 @@ impl Job {
         inner.size = size;
         inner.sha256 = hex::encode(hasher.finalize());
         Ok(())
+    }
+}
+
+impl stack_copy::Runner for Job {
+    async fn run(
+        &self,
+        cmd: &mut Command,
+        input: Option<&FsPath>,
+        output: Option<&FsPath>,
+    ) -> Result<(), String> {
+        if input.is_none() && output.is_none() {
+            self.step(cmd).await
+        } else {
+            self.pipe(cmd, input, output).await
+        }
     }
 }
 
@@ -564,6 +586,28 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
             drop_untagged(job, REPOSITORY_LABEL, &repository).await;
             Ok(())
         }
+        Spec::Move {
+            stack_name,
+            step,
+            registry_auth,
+        } => {
+            // So that stopping the stack ends this too.
+            job.for_stack(&stack_name);
+            let input = job.input();
+            let (output, scratch) = (job.dir.join("output"), job.dir.join("scratch"));
+            let desk = stack_copy::Desk {
+                input: input.as_deref(),
+                output: &output,
+                scratch: &scratch,
+                docker: docker_with_auth(&job.dir, &registry_auth).await?,
+            };
+            if let Some(content) = stack_copy::carry_out(job, &step, desk).await? {
+                let mut inner = job.lock();
+                inner.size = content.bytes;
+                inner.sha256 = content.sha256;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -749,7 +793,9 @@ pub async fn start(
         for name in ["docker", "secrets", "context"] {
             let _ = tokio::fs::remove_dir_all(job.dir.join(name)).await;
         }
-        let _ = tokio::fs::remove_file(job.dir.join("input")).await;
+        for name in ["input", "scratch"] {
+            let _ = tokio::fs::remove_file(job.dir.join(name)).await;
+        }
         let mut inner = job.lock();
         inner.touched = Instant::now();
         inner.pid = None;
@@ -1001,6 +1047,14 @@ mod tests {
             serde_json::from_str(r#"{"kind":"exec","container":"pier-db","argv":["psql"]}"#)
                 .unwrap();
         assert!(matches!(spec, Spec::Exec { container, .. } if container == "pier-db"));
+        let spec: Spec = serde_json::from_str(
+            r#"{"kind":"move","stack_name":"pier-db","step":{"do":"halt","containers":["a"]}}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            spec,
+            Spec::Move { step: stack_copy::Step::Halt { containers }, .. } if containers == ["a"]
+        ));
         assert!(serde_json::from_str::<Spec>(r#"{"kind":"anything"}"#).is_err());
     }
 }

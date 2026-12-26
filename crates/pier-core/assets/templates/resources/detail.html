@@ -2170,6 +2170,100 @@ NODE_ENV=production"></textarea>
 
     <!-- Danger Zone Tab -->
     <div x-show="tab === 'danger'" class="space-y-4">
+        <!-- Move to another server. `move` stays null for whoever may not. -->
+        <template x-if="move && (move.targets.length || move.last || move.old_copies.length)">
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-6 space-y-4">
+            <div>
+                <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-1">{{ t('resources_detail.move_title') }}</h3>
+                <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('resources_detail.move_desc') }}</p>
+            </div>
+
+            <div x-show="!move.active && move.targets.length" class="space-y-3">
+                <div class="flex flex-wrap items-end gap-2">
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">{{ t('resources_detail.move_target') }}</label>
+                        <select x-model="moveTarget" @change="movePlan = null; moveAgreed = false" :disabled="moveBusy"
+                                class="px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg dark:text-white">
+                            <template x-for="s in move.targets" :key="s.id">
+                                <option :value="s.id" :selected="s.id === moveTarget" x-text="s.name"></option>
+                            </template>
+                        </select>
+                    </div>
+                    <button @click="checkMove()" :disabled="moveBusy || !moveTarget"
+                            class="px-4 py-2 text-sm font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg transition-colors disabled:opacity-50">
+                        <span x-show="!moveBusy">{{ t('resources_detail.move_check') }}</span>
+                        <span x-show="moveBusy" x-cloak>{{ t('resources_detail.move_checking') }}</span>
+                    </button>
+                </div>
+                <template x-if="movePlan">
+                    <div class="space-y-3 text-sm">
+                        <div x-show="movePlan.blockers.length" class="text-red-600 dark:text-red-400">
+                            <p class="font-medium">{{ t('resources_detail.move_blocked') }}</p>
+                            <ul class="list-disc pl-4 mt-1 space-y-1">
+                                <template x-for="text in movePlan.blockers" :key="text"><li class="break-words" x-text="text"></li></template>
+                            </ul>
+                        </div>
+                        <div x-show="!movePlan.blockers.length" class="space-y-3">
+                            <p class="font-medium text-green-600">{{ t('resources_detail.move_ready') }}</p>
+                            <div class="text-gray-600 dark:text-gray-400">
+                                <p x-show="movePlan.volumes.length">{{ t('resources_detail.move_data') }}</p>
+                                <p x-show="!movePlan.volumes.length">{{ t('resources_detail.move_no_data') }}</p>
+                                <template x-for="v in movePlan.volumes" :key="v.name">
+                                    <p class="font-mono text-xs break-all" x-text="v.name + (v.size === null ? '' : ' · ' + formatBytes(v.size))"></p>
+                                </template>
+                            </div>
+                            <ul class="list-disc pl-4 space-y-1 text-yellow-700 dark:text-yellow-400">
+                                <template x-for="text in movePlan.warnings" :key="text"><li class="break-words" x-text="text"></li></template>
+                            </ul>
+                            <label class="flex items-start gap-2 text-gray-700 dark:text-gray-300">
+                                <input type="checkbox" x-model="moveAgreed" class="mt-0.5">
+                                <span>{{ t('resources_detail.move_agree') }}</span>
+                            </label>
+                            <button @click="startMove()" :disabled="!moveAgreed || moveBusy"
+                                    class="px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-50">
+                                {{ t('resources_detail.move_start') }}
+                            </button>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <template x-if="move.last">
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-3">
+                        <p class="text-sm font-medium" :class="move.active ? 'text-blue-600 dark:text-blue-400' : move.last.phase === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-green-600'">
+                            <span x-show="move.active">{{ t('resources_detail.move_running') }}</span>
+                            <span x-show="!move.active && move.last.phase === 'failed'">{{ t('resources_detail.move_failed') }}</span>
+                            <span x-show="!move.active && move.last.phase === 'done'">{{ t('resources_detail.move_done') }}</span>
+                        </p>
+                        <button x-show="move.can_cancel" @click="cancelMove()"
+                                class="px-3 py-1.5 text-xs font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg shrink-0">
+                            {{ t('resources_detail.move_cancel') }}
+                        </button>
+                    </div>
+                    <p x-show="!move.active && move.last.error" class="text-sm text-red-600 dark:text-red-400 whitespace-pre-wrap break-words" x-text="move.last.error"></p>
+                    <pre class="text-xs font-mono bg-gray-50 dark:bg-gray-950 text-gray-700 dark:text-gray-300 rounded-lg p-3 max-h-72 overflow-auto whitespace-pre-wrap break-words" x-text="move.last.log"></pre>
+                </div>
+            </template>
+
+            <template x-for="copy in (move.active ? [] : move.old_copies)" :key="copy.id">
+                <div class="border-t border-gray-200 dark:border-gray-800 pt-4 space-y-2">
+                    <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300" x-text="'{{ t('resources_detail.move_old_title') }}'.replace('%{server}', copy.server)"></h4>
+                    <p class="text-sm text-gray-500 dark:text-gray-400">{{ t('resources_detail.move_old_desc') }}</p>
+                    <p class="font-mono text-xs text-gray-500 break-all" x-text="copy.volumes.join(', ')"></p>
+                    <div class="flex flex-wrap gap-2">
+                        <input type="text" x-model="oldCopyConfirm[copy.id]" placeholder="{{ t('resources_detail.move_old_confirm') }}"
+                               class="flex-1 min-w-0 px-3 py-2 text-sm bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg dark:text-white">
+                        <button @click="removeOldCopy(copy.id)" :disabled="moveBusy || oldCopyConfirm[copy.id] !== resource.name"
+                                class="px-4 py-2 text-sm font-medium bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors disabled:opacity-50">
+                            {{ t('resources_detail.move_old_remove') }}
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
+        </template>
+
         <div class="bg-white dark:bg-gray-900 border border-red-200 dark:border-red-800/50 rounded-xl p-6">
             <h3 class="text-lg font-semibold text-red-600 dark:text-red-400 mb-1">{{ t('resources_detail.danger_zone') }}</h3>
             <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">{{ t('resources_detail.danger_zone_intro') }}</p>
@@ -2325,7 +2419,7 @@ NODE_ENV=production"></textarea>
                                class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-red-600 focus:ring-red-500">
                         <span class="text-sm text-gray-600 dark:text-gray-400">{{ t('resources_detail.delete_s3_backups') }}</span>
                     </label>
-                    <label x-show="deleteFailed && (resource.elsewhere || resource.server_id)" class="flex items-center gap-2 mt-2 cursor-pointer">
+                    <label x-show="deleteFailed && (resource.elsewhere || resource.server_id || move?.last)" class="flex items-center gap-2 mt-2 cursor-pointer">
                         <input type="checkbox" x-model="deleteForce"
                                class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-red-600 focus:ring-red-500">
                         <span class="text-sm text-gray-600 dark:text-gray-400">{{ t('resources_detail.delete_only_here') }}</span>
@@ -2549,6 +2643,7 @@ function resourceDetail(id) {
         serviceDeps: [], depCandidates: [], newDepId: '',
         ciDeployments: [], expandedLog: null, selectedDeploy: null, deploysPage: 1, deploysPerPage: 10, cancellingDeploy: false,
         togglingPublic: false,
+        move: null, moveTarget: '', movePlan: null, moveAgreed: false, moveBusy: false, oldCopyConfirm: {},
         publicPort: 0,
         showPublicConfirm: false, publicConfirmDomains: [], publicConfirmPort: 0,
         changingNetwork: false,
@@ -3327,7 +3422,7 @@ function resourceDetail(id) {
             }
         },
         async init() {
-            await this.refresh(); this.loadRemote(); this.loadEnv(); if(this.supportsBackup){this.loadSchedules();this.loadBackups();this.loadDatabases();} this.loadCluster(); this.loadScaleInfo(); this.loadDomains(); this.loadComposeServices(); this.loadGitConfig(); this.loadSecuritySettings(); this.loadPgdataStatus();
+            await this.refresh(); this.loadMove(); this.loadRemote(); this.loadEnv(); if(this.supportsBackup){this.loadSchedules();this.loadBackups();this.loadDatabases();} this.loadCluster(); this.loadScaleInfo(); this.loadDomains(); this.loadComposeServices(); this.loadGitConfig(); this.loadSecuritySettings(); this.loadPgdataStatus();
             // Logs tab opened by link, bookmark or page reload: only the tab
             // BUTTON loads them, so fill the panel here — first, before the
             // slower lookups below, so the log is not kept waiting on them.
@@ -3361,6 +3456,9 @@ function resourceDetail(id) {
                 const oldStatus = this.resource.status;
                 const oldCount = this.ciDeployments.length;
                 if (this.resource.remote) this.loadRemote();
+                // Its end is told on its own card, and is no deploy's.
+                const moving = this.move?.active;
+                if (moving) await this.loadMove();
                 await this.refresh();
                 await this.loadDeployments();
                 // Action History has to refresh too, otherwise a deploy that is
@@ -3374,7 +3472,7 @@ function resourceDetail(id) {
                 // Announce the transition out of 'deploying'. `oldStatus` was
                 // captured and then never used, so a failed deploy just went
                 // quietly red.
-                if (oldStatus === 'deploying' && this.resource.status !== 'deploying') {
+                if (oldStatus === 'deploying' && this.resource.status !== 'deploying' && !moving) {
                     if (this.resource.status === 'failed') {
                         toast('{{ t('resources_detail.toast_deploy_failed') }}', 'error');
                         this.tab = 'deployments'; this.loadDeploymentLogs();
@@ -3774,6 +3872,49 @@ function resourceDetail(id) {
             if (this.deleteConfirmName !== this.resource.name) return false;
             if (this.requirePwOnDelete && !this.deletePassword) return false;
             return true;
+        },
+        async loadMove() {
+            const r = await fetch('/api/v1/resources/' + this.id + '/move').catch(() => null);
+            if (!r || !r.ok) return;
+            this.move = await r.json();
+            if (!this.move.targets.some(s => s.id === this.moveTarget)) {
+                this.moveTarget = this.move.targets[0]?.id || '';
+                this.movePlan = null; this.moveAgreed = false;
+            }
+        },
+        async callMove(action, method, body) {
+            this.moveBusy = true;
+            try {
+                return await api('/api/v1/resources/' + this.id + '/move' + action, { method, body: JSON.stringify(body) });
+            } catch(e) {
+                toast(e.message, 'error');
+                return null;
+            } finally {
+                this.moveBusy = false;
+            }
+        },
+        async checkMove() {
+            this.movePlan = null; this.moveAgreed = false;
+            this.movePlan = await this.callMove('/check', 'POST', { server_id: this.moveTarget });
+        },
+        async startMove() {
+            if (!this.moveAgreed || this.moveBusy) return;
+            if (await this.callMove('', 'POST', { server_id: this.moveTarget })) {
+                toast('{{ t('resources_detail.toast_move_started') }}');
+                this.movePlan = null; this.moveAgreed = false;
+            }
+            await this.loadMove(); await this.refresh();
+        },
+        async cancelMove() {
+            await this.callMove('/cancel', 'POST', {});
+            await this.loadMove();
+        },
+        async removeOldCopy(moveId) {
+            const body = { move_id: moveId, confirm: this.oldCopyConfirm[moveId] };
+            if (await this.callMove('/old-data', 'DELETE', body)) {
+                toast('{{ t('resources_detail.toast_old_removed') }}');
+            }
+            await this.loadMove();
         },
         async removeResource() {
             if (!this.canDeleteResource || this.deleting) return;

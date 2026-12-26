@@ -22,6 +22,8 @@ mod tls;
 
 // One source for both binaries: what the agent sends here is what the core
 // reads there.
+#[path = "../../pier-core/src/docker/stack_copy.rs"]
+mod stack_copy;
 #[path = "../../pier-core/src/traffic/counter.rs"]
 mod traffic_counter;
 
@@ -133,7 +135,7 @@ async fn info(State(state): State<SharedState>, headers: HeaderMap) -> impl Into
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "arch": std::env::consts::ARCH,
-        "capabilities": ["jobs"],
+        "capabilities": ["jobs", "moves"],
     }))
     .into_response()
 }
@@ -1111,6 +1113,7 @@ async fn main() -> Result<()> {
 
     // What an earlier run left: its jobs are gone, their files are not.
     let _ = tokio::fs::remove_dir_all(format!("{}/jobs", state.data_dir)).await;
+    tokio::spawn(stack_copy::clear_holders());
     jobs::start_gc_loop(state.clone());
 
     // Periodically drop finished shell runs from the in-memory registry.
@@ -1132,6 +1135,7 @@ async fn main() -> Result<()> {
         .route("/metrics", get(metrics))
         .route("/api/v1/agent/tls/fingerprint", get(tls_fingerprint))
         .route("/api/v1/agent/info", get(info))
+        .route("/api/v1/agent/survey", post(stack::survey))
         .route("/api/v1/agent/containers", get(stack::containers))
         .route("/api/v1/agent/containers/logs", get(stack::logs))
         .route(

@@ -102,8 +102,14 @@ pub async fn locale_layer(req: Request, next: Next) -> Response {
 pub async fn to_the_end<T: Send + 'static>(
     work: impl std::future::Future<Output = T> + Send + 'static,
 ) -> anyhow::Result<T> {
-    let locale = current_locale();
-    Ok(tokio::spawn(CURRENT_LOCALE.scope(locale, work)).await?)
+    Ok(in_background(work).await?)
+}
+
+/// Start `work` in the request's language without waiting for it.
+pub fn in_background<T: Send + 'static>(
+    work: impl std::future::Future<Output = T> + Send + 'static,
+) -> tokio::task::JoinHandle<T> {
+    tokio::spawn(CURRENT_LOCALE.scope(current_locale(), work))
 }
 
 /// Translate an error-message key for the current request locale.
@@ -528,7 +534,7 @@ mod tests {
     /// the values of the English text. The pages' own go inside JS strings.
     #[test]
     fn remote_service_texts_are_in_every_catalog() {
-        const SECTIONS: [(&str, &str); 3] = [
+        const SECTIONS: [(&str, &str); 4] = [
             (
                 "errors.resources",
                 "agent_too_old agent_restarted remote_compose_build remote_port_taken \
@@ -538,7 +544,22 @@ mod tests {
             ("resources_create", "target_server_app_hint"),
             (
                 "resources_detail",
-                "runs_on remote_containers remote_no_containers",
+                "runs_on remote_containers remote_no_containers \
+                 move_title move_desc move_target move_check move_checking \
+                 move_blocked move_ready move_data move_no_data move_agree \
+                 move_start move_running move_cancel move_failed move_done \
+                 move_old_title move_old_desc move_old_confirm move_old_remove \
+                 toast_move_started toast_old_removed",
+            ),
+            (
+                "errors.move",
+                "servers spread public_port no_compose other_processor \
+                 newer_commit no_room_there no_room_here folders \
+                 foreign_volumes unnamed_volumes volumes_there names_there \
+                 ports_there not_running busy under_way too_late confirm \
+                 no_old_copy in_use_there new_copy_missing old_copy_left \
+                 warn_domains warn_ports warn_names warn_attributes \
+                 image_there no_size name_held copy_left not_running_there",
             ),
         ];
         let backend = crate::_rust_i18n_backend();
