@@ -250,17 +250,17 @@ api POST "/resources/$FROZEN/restart" '{}' >/dev/null
 wait_visit frozen.e2e.test site-heal-frozen 60
 is "sleeping" "$(asleep heal-frozen)" 0
 
+say "A crash is brought back"
+wait_event crash heal-crash 420
+is "crash" "${found%% *}" true
+is "container" "$(state_of pier-heal-crash)" running
+
 say "It sleeps through a restart of its server"
 put_to_sleep "$STOPPED" heal-stopped
 docker restart -t 20 "$FAR" >/dev/null
 for _ in $(seq 60); do curl -skf "https://$ADDRESS:3001/health" >/dev/null && break; sleep 1; done
 is "container" "$(state_of pier-heal-stopped)" exited
 wait_visit stopped.e2e.test site-heal-stopped 90
-
-say "A crash is brought back"
-wait_event crash heal-crash 420
-is "crash" "${found%% *}" true
-is "container" "$(state_of pier-heal-crash)" running
 
 say "Idle, it sleeps by itself"
 wait_event sleep heal-idle 480
@@ -291,6 +291,10 @@ is "image nothing needs" "$(far docker images -q pier-gone)" ""
 for volume in keep-auto keep-manual keep-button; do
     far docker volume inspect "$volume" >/dev/null || fail "the volume $volume is gone"
 done
+
+say "The restart of the server took the crashed service down again"
+for _ in $(seq 60); do [ "$(state_of pier-heal-crash)" = running ] && break; sleep 5; done
+is "container" "$(state_of pier-heal-crash)" running
 
 say "A server that does not answer is no crash and no idle service"
 before=$(api GET /system/auto-healing | jq '[.events[] | select(.kind == "crash" or .kind == "sleep")] | length')
