@@ -1086,6 +1086,14 @@ pub(crate) async fn regenerate_for_service_routed(
     let conn = crate::api::servers::get_server_info(state, &server_id)?;
     ensure_agent_traefik(state, &conn).await?;
     let targets = build_domain_targets(state, service_id)?;
+    // The agent holds a service that sleeps, and writes its route itself.
+    if let Some(routes) = crate::healing::far::new_routes(state, service_id, &targets) {
+        let limit = std::time::Duration::from_secs(15);
+        crate::deploy::remote::healing(&conn, "healing/route", routes, limit)
+            .await
+            .map_err(|e| AppError::OperationFailed(e.to_string()))?;
+        return Ok(());
+    }
     let path = format!("traefik/dynamic/{service_id}.yml");
     if targets.is_empty() {
         agent_file_op(&conn, &path, "", true).await?;

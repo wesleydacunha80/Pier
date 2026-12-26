@@ -4132,6 +4132,8 @@ pub async fn wake_now(
         crate::healing::sleep::asleep(&db, &id).is_some()
     };
     if asleep {
+        // Its agent wakes it: say so at once when that cannot be asked.
+        crate::healing::far::require(&state, &id).await?;
         crate::healing::wake::begin(&state, &id);
     }
     Ok(Json(serde_json::json!({"ok": true, "was_asleep": asleep})))
@@ -7085,6 +7087,9 @@ pub async fn update_settings(
     Json(body): Json<UpdateSettingsRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    if body.auto_sleep_minutes.is_some_and(|minutes| minutes != 0) {
+        crate::healing::far::require(&state, &id).await?;
+    }
     // Its own scope: the guard must be gone before a service is woken below.
     let wake = {
         let db = state

@@ -8,6 +8,8 @@
 //! * [`sleep`] stops idle services that opted in; [`wake`] starts them again
 //!   on the next request.
 //!
+//! [`far`] is the same for the services on other servers, through their agents.
+//!
 //! State lives in `settings` rows rather than in tables: migrations are
 //! numbered by position, and one added here would take the number of the next
 //! one upstream.
@@ -15,10 +17,13 @@
 pub mod crash;
 pub mod disk;
 pub mod events;
+pub mod far;
+pub mod gate;
 pub mod guard;
 pub mod settings;
 pub mod sleep;
 pub mod ssl;
+pub mod usage;
 pub mod wake;
 
 use std::time::Duration;
@@ -40,7 +45,7 @@ pub fn start(state: SharedState) {
         async move {
             tokio::time::sleep(Duration::from_secs(300)).await;
             loop {
-                if let Err(e) = disk::tick(&state, false).await {
+                if let Err(e) = disk::tick_all(&state).await {
                     tracing::warn!("Auto-healing, disk: {e}");
                 }
                 tokio::time::sleep(Duration::from_secs(600)).await;
@@ -83,7 +88,9 @@ pub(crate) struct ServiceRow {
     pub container_id: Option<String>,
     pub database: bool,
     pub migrating: bool,
+    /// On another server, which is `server_id`.
     pub remote: bool,
+    pub server_id: String,
     pub updated_at: String,
     /// Seconds since `updated_at`.
     pub age: i64,
@@ -98,7 +105,8 @@ pub(crate) fn services(db: &Connection, id: Option<&str>) -> rusqlite::Result<Ve
                 COALESCE(s.server_id, '') NOT IN ('', 'local') AND COALESCE(sv.is_local, 1) = 0,
                 s.updated_at,
                 COALESCE(CAST(strftime('%s', 'now') AS INTEGER)
-                       - CAST(strftime('%s', s.updated_at) AS INTEGER), 0)
+                       - CAST(strftime('%s', s.updated_at) AS INTEGER), 0),
+                COALESCE(s.server_id, '')
          FROM services s LEFT JOIN servers sv ON sv.id = s.server_id
          WHERE ?1 IS NULL OR s.id = ?1",
     )?;
@@ -113,9 +121,15 @@ pub(crate) fn services(db: &Connection, id: Option<&str>) -> rusqlite::Result<Ve
             remote: r.get(6)?,
             updated_at: r.get(7)?,
             age: r.get(8)?,
+            server_id: r.get(9)?,
         })
     })?;
     rows.collect()
+}
+
+/// The name of a service's stack.
+pub(crate) fn stack_of(service_name: &str) -> String {
+    format!("pier-{}", service_name.to_lowercase().replace(' ', "-"))
 }
 
 /// One service, read under a fresh lock.
@@ -140,7 +154,7 @@ pub(crate) fn containers_of<'a>(
     if !labelled.is_empty() {
         return labelled;
     }
-    let project = format!("pier-{}", service.name.to_lowercase().replace(' ', "-"));
+    let project = stack_of(&service.name);
     let in_project: Vec<_> = list
         .iter()
         .filter(own)
@@ -201,12 +215,18 @@ pub(crate) async fn bring_up(state: &SharedState, id: &str) -> anyhow::Result<St
         .filter(|y| !y.trim().is_empty())
         .ok_or_else(|| anyhow::anyhow!("no compose file stored for this service"))?;
     let out = crate::api::resources::start_stack(state, id, &name, &yaml).await?;
-    let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let stack_name = stack_of(&name);
     if undo_if_stopped(state, id, &stack_name).await {
         anyhow::bail!("stopped while it was starting");
     }
-    crate::deploy::persist_container_name(state, id, &stack_name).await;
-    crate::proxy::reconcile_service_networks(state, id).await;
+    let elsewhere = state
+        .db
+        .lock()
+        .is_ok_and(|db| crate::deploy::placement::only_elsewhere(&db, id));
+    if !elsewhere {
+        crate::deploy::persist_container_name(state, id, &stack_name).await;
+        crate::proxy::reconcile_service_networks(state, id).await;
+    }
     Ok(out)
 }
 
@@ -229,7 +249,10 @@ pub(crate) fn record(
         events::Event {
             at: chrono::Utc::now().to_rfc3339(),
             kind: kind.to_string(),
-            service_id: service.map(|(id, _)| id.to_string()),
+            // A cleanup names a server and no service.
+            service_id: service
+                .map(|(id, _)| id.to_string())
+                .filter(|id| !id.is_empty()),
             service: service.map(|(_, name)| name.to_string()),
             ok,
             note,
