@@ -57,14 +57,16 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          # amd64 is off for now. To bring it back, uncomment these two lines
-          # and the amd64 files of both releases below. Until then `latest`
-          # keeps the last amd64 files it was given, and a new versioned
-          # release has none.
-          # - arch: amd64
-          #   runner: ubuntu-latest
+          # Pier itself is not built for amd64 for now, only what a remote
+          # amd64 server needs to be managed. To bring it back, add `pier` to
+          # `bins` and put its two files back into both releases below. Until
+          # then `latest` keeps the last amd64 `pier` it was given.
+          - arch: amd64
+            runner: ubuntu-latest
+            bins: pier-agent pier-net-helper
           - arch: arm64
             runner: ubuntu-24.04-arm
+            bins: pier pier-agent pier-net-helper
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -85,23 +87,25 @@ jobs:
           restore-keys: ${{ runner.os }}-${{ matrix.arch }}-cargo-
 
       - name: Build release binary
-        run: cargo build --release
+        env:
+          BINS: ${{ matrix.bins }}
+        run: cargo build --release $(printf -- '--bin %s ' $BINS)
 
       - name: Prepare artifacts
         env:
           ARCH: ${{ matrix.arch }}
+          BINS: ${{ matrix.bins }}
         run: |
-          # cargo build --release builds the whole workspace, so pier-agent and
-          # pier-net-helper are already present alongside pier. The agent
-          # enrollment script downloads these exact filenames from the `latest`
-          # release, so publishing them here is required for fresh enrollment.
+          # bootstrap.sh downloads these exact filenames from the `latest`
+          # release, the agent's for both architectures, so publishing them
+          # here is required for enrolling servers.
           mkdir -p dist
-          for bin in pier pier-agent pier-net-helper; do
+          for bin in $BINS; do
             cp "target/release/$bin" "dist/$bin-linux-$ARCH"
             chmod +x "dist/$bin-linux-$ARCH"
             (cd dist && sha256sum "$bin-linux-$ARCH" > "$bin-linux-$ARCH.sha256")
           done
-          file dist/pier-linux-$ARCH
+          file dist/*-linux-$ARCH
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -140,14 +144,14 @@ jobs:
             Commit: ${{ github.sha }}
             Built: ${{ github.event.head_commit.timestamp }}
           prerelease: true
-          # amd64, off for now; these go back into the list below:
+          # Off for now (see `build`); these go back into the list below:
           #   pier-linux-amd64
           #   pier-linux-amd64.sha256
-          #   pier-agent-linux-amd64
-          #   pier-agent-linux-amd64.sha256
-          #   pier-net-helper-linux-amd64
-          #   pier-net-helper-linux-amd64.sha256
           files: |
+            pier-agent-linux-amd64
+            pier-agent-linux-amd64.sha256
+            pier-net-helper-linux-amd64
+            pier-net-helper-linux-amd64.sha256
             pier-linux-arm64
             pier-linux-arm64.sha256
             pier-agent-linux-arm64
@@ -220,14 +224,14 @@ jobs:
           # in the repo header — `latest` deliberately stays a prerelease and
           # never claims that badge.
           prerelease: false
-          # amd64, off for now; these go back into the list below:
+          # Off for now (see `build`); these go back into the list below:
           #   pier-linux-amd64
           #   pier-linux-amd64.sha256
-          #   pier-agent-linux-amd64
-          #   pier-agent-linux-amd64.sha256
-          #   pier-net-helper-linux-amd64
-          #   pier-net-helper-linux-amd64.sha256
           files: |
+            pier-agent-linux-amd64
+            pier-agent-linux-amd64.sha256
+            pier-net-helper-linux-amd64
+            pier-net-helper-linux-amd64.sha256
             pier-linux-arm64
             pier-linux-arm64.sha256
             pier-agent-linux-arm64

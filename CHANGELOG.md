@@ -24,10 +24,17 @@ Update a running panel from **Settings → Updates**.
   *Update* button covers only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as
   before, without the traffic.
+- Pier on ARM can manage x86_64 servers too. The install command used to hand
+  every server the agent of Pier's own architecture, which could not start on
+  the other one. A Pier installed with the one-liner has the x86_64 agent from
+  its next update on. The other way round needs a Pier built from source, with
+  `pier-agent-linux-arm64` and `pier-net-helper-linux-arm64` from the release
+  put in `/opt/pier/bin`.
 
 ### Changed
-- Releases carry no new amd64 binaries for now, arm64 only. On an x86_64 server
-  the *Update* button reinstalls the last amd64 build; update from source there.
+- Releases carry no new amd64 build of Pier itself for now, arm64 only
+  (`pier-agent` and `pier-net-helper` come for both). On an x86_64 server the
+  *Update* button reinstalls the last amd64 build; update from source there.
 - Pier uses less of the server it runs on:
   - **Network.** Pages, scripts, styles and API answers are sent gzip-compressed
     (about a fifth of the bytes). htmx, which no page used, is no longer shipped,

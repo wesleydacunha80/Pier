@@ -586,6 +586,14 @@ for _b in pier-agent pier-net-helper; do
     else
         warn "$_b not found next to core binary — agent enrollment of $_b will fail"
     fi
+    # The other architecture's, when bootstrap.sh fetched it. Kept from before
+    # when it did not.
+    for _f in "$_b-linux-amd64" "$_b-linux-arm64"; do
+        if [[ -f "$(dirname "$BINARY_PATH")/$_f" ]]; then
+            install -m755 "$(dirname "$BINARY_PATH")/$_f" "$BIN_DIR/$_f"
+            info "Staged $_f for agent enrollment"
+        fi
+    done
 done
 
 # ── Create .env (only if not exists — preserve existing config on upgrade) ───
