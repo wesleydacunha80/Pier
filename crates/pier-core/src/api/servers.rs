@@ -311,9 +311,7 @@ pub async fn rotate_token_internal(state: &SharedState, id: &str) -> AppResult<R
 
     // The move goes on with the token it began with.
     if crate::deploy::relocate::uses_server(id) {
-        return Err(AppError::Conflict(crate::i18n::te(
-            "errors.move.under_way",
-        )));
+        return Err(AppError::Conflict(crate::i18n::te("errors.move.under_way")));
     }
 
     // Mint the new token. Hash now so we never write the plaintext

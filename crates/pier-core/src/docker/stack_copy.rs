@@ -374,8 +374,11 @@ fn in_use(port: u16) -> bool {
         .is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)
 }
 
-/// Where the disk of each folder is mounted, and the bytes free on it.
-fn disks_of(a: &Path, b: &Path) -> (Option<(PathBuf, u64)>, Option<(PathBuf, u64)>) {
+/// Where a disk is mounted, and the bytes free on it.
+type Disk = Option<(PathBuf, u64)>;
+
+/// The disk of each folder, from one look at both.
+fn disks_of(a: &Path, b: &Path) -> (Disk, Disk) {
     let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
         return (None, None);
     };

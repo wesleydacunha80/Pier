@@ -1619,7 +1619,9 @@ fn other_images(source: &Survey, target: &Survey, project: &str) -> Vec<String> 
     let mut others = BTreeSet::new();
     for container in &source.containers {
         let there = target.images.get(&container.image);
-        if there.is_some_and(|i| !is_image_of(i, container)) && !was_built(&container.image, project) {
+        if there.is_some_and(|i| !is_image_of(i, container))
+            && !was_built(&container.image, project)
+        {
             others.insert(container.image.clone());
         }
     }
@@ -1966,11 +1968,7 @@ pub(crate) fn left_behind(
 /// Whether a stack name stands for what a move of another service left on a
 /// server, or is about to put there. Compose would give its volumes to whoever
 /// takes the name.
-pub(crate) fn holds_name(
-    db: &Connection,
-    stack: &str,
-    service_id: &str,
-) -> rusqlite::Result<bool> {
+pub(crate) fn holds_name(db: &Connection, stack: &str, service_id: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT COUNT(*) FROM service_moves m JOIN services s ON s.id = m.service_id
          WHERE m.stack_name = ?1 AND m.service_id <> ?2
@@ -2191,7 +2189,10 @@ pub(crate) fn run_on_boot(state: SharedState) {
 
 /// The archives of a process that ended in the middle: whole volumes.
 fn clear_files(data_dir: &Path) {
-    for entry in std::fs::read_dir(data_dir.join("tmp")).into_iter().flatten() {
+    for entry in std::fs::read_dir(data_dir.join("tmp"))
+        .into_iter()
+        .flatten()
+    {
         let Ok(entry) = entry else { continue };
         let name = entry.file_name();
         let name = name.to_string_lossy();

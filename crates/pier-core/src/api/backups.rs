@@ -1161,9 +1161,7 @@ async fn restore_to_the_end(
     crate::i18n::to_the_end(async move {
         // Copied to another server now, it would arrive half restored.
         if crate::deploy::relocate::is_moving(&service_id) {
-            return Err(AppError::Conflict(crate::i18n::te(
-                "errors.move.under_way",
-            )));
+            return Err(AppError::Conflict(crate::i18n::te("errors.move.under_way")));
         }
         let _guard = crate::healing::guard::lock(&service_id).await;
         apply_restore(

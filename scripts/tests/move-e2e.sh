@@ -177,7 +177,7 @@ docker run -d --name only-here --network pier-net alpine:3.20 sleep 86400 >/dev/
 APP=$(compose_service e2e-app 'services:
   app:
     image: alpine:3.20
-    command: sh -c "nslookup only-here || exit 3; date >> /data/starts; exec sleep 86400"
+    command: sh -c "getent hosts only-here || exit 3; date >> /data/starts; exec sleep 86400"
     restart: unless-stopped
     volumes:
       - data:/data
