@@ -156,7 +156,13 @@ docker run -d --name "$FAR" --privileged -v /var/lib/docker -v "$ROOT/target/deb
     sh -c 'rm -f /var/run/docker.pid /run/containerd/containerd.pid
         dockerd >/var/log/dockerd.log 2>&1 &
         until docker info >/dev/null 2>&1; do sleep 1; done
-        exec /pier/pier-agent' >/dev/null
+        # What systemd does: the agent ends when the panel gives it a new token.
+        while true; do
+            if [ -f /etc/pier-agent/auth.env ]; then
+                set -a; . /etc/pier-agent/auth.env; set +a
+            fi
+            /pier/pier-agent; sleep 1
+        done' >/dev/null
 for _ in $(seq 60); do far docker info >/dev/null 2>&1 && break; sleep 1; done
 far docker network create pier-net >/dev/null
 for _ in $(seq 30); do
