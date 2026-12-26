@@ -16,29 +16,30 @@
 //! With the fast wake of a service on, its container is frozen where it would
 //! be stopped. It keeps its memory, uses no CPU and runs again in milliseconds,
 //! and the request that wakes it is held and passed on (see [`super::wake`]).
+//!
+//! A service on another server is measured, stopped and woken by the agent there
+//! (see [`super::far`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use super::{events::Note, guard, settings, wake, ServiceRow};
+use super::gate::{self, NOISE, ROUTE_SETTLES};
+use super::{events::Note, far, guard, settings, wake, ServiceRow};
 use crate::config::{PierConfig, TlsMode};
 use crate::docker::containers::{self, ContainerInfo};
 use crate::error::AppResult;
+use crate::proxy::config::DomainTarget;
 use crate::state::{AppState, SharedState};
 
 /// Idle times that can be chosen, in minutes.
 pub const MINUTES: [u32; 6] = [15, 30, 60, 240, 720, 1440];
 const CHECK_INTERVAL: Duration = Duration::from_secs(60);
-/// Bytes sent between two checks that do not count as use.
-const NOISE: u64 = 100;
 /// A service somebody just worked on is left alone this long.
 const GRACE: i64 = 300;
-/// Time for Traefik to take the new route before the container stops.
-const ROUTE_SETTLES: Duration = Duration::from_secs(4);
 /// Waits, in seconds, between the tries Pier makes on its own to wake a service
 /// that does not start. As many tries as waits; after them it is left for a
 /// visit or its owner.
@@ -141,7 +142,10 @@ pub(crate) fn asleep_ids(db: &Connection) -> HashSet<String> {
 /// Everything that decides whether a service may sleep.
 #[derive(Default, Clone, Debug)]
 pub struct SleepFacts {
+    /// On another server that has no agent of this panel.
     pub remote: bool,
+    /// The agent there does not know how.
+    pub agent_old: bool,
     pub database: bool,
     pub cluster: bool,
     pub scaled: bool,
@@ -157,6 +161,7 @@ pub struct SleepFacts {
 pub fn blocked(f: &SleepFacts) -> Option<&'static str> {
     [
         (f.remote, "remote"),
+        (f.agent_old, "agent_old"),
         (f.database, "database"),
         (f.cluster, "cluster"),
         (f.scaled, "scaled"),
@@ -188,7 +193,8 @@ pub(crate) fn facts(db: &Connection, service_id: &str) -> rusqlite::Result<Sleep
         .map(|yaml| crate::deploy::parse_compose_services(&yaml, &HashMap::new()).len())
         .unwrap_or(0);
     Ok(SleepFacts {
-        remote: row.remote,
+        remote: row.remote && !far::has_agent(db, &row.server_id),
+        agent_old: row.remote && far::is_too_old(&row.server_id),
         database: row.database,
         cluster,
         scaled: replicas > 1
@@ -277,8 +283,29 @@ fn upstream(tls: &TlsMode, port: u16) -> String {
     format!("{scheme}://host.docker.internal:{port}")
 }
 
+/// The domains of a service, all leading to who answers for it while it sleeps.
+pub(super) fn asleep_targets(
+    targets: &[DomainTarget],
+    forward: bool,
+    upstream: &str,
+) -> Vec<DomainTarget> {
+    let asleep = targets.iter().map(|t| DomainTarget {
+        domain: t.domain.clone(),
+        use_tls: t.use_tls,
+        compose_service: None,
+        target_url: upstream.to_string(),
+        // The waiting page reloads the address it was asked for; a request
+        // passed on has to reach the container as its own route sends it.
+        strip_prefix: forward && t.strip_prefix,
+        extra_upstreams: Vec::new(),
+        sticky_cookie: None,
+    });
+    asleep.collect()
+}
+
 /// Write the route of a sleeping service: its domains lead to Pier. Returns
-/// `false`, writing nothing, for a service that is awake.
+/// `false`, writing nothing, for a service that is awake or whose route is on
+/// another server.
 pub(crate) fn write_route(state: &AppState, service_id: &str) -> AppResult<bool> {
     let row = {
         let db = state
@@ -287,28 +314,16 @@ pub(crate) fn write_route(state: &AppState, service_id: &str) -> AppResult<bool>
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
         asleep(&db, service_id)
     };
-    let Some(row) = row else {
+    let Some(row) = row.filter(|_| !far::is_there(state, service_id)) else {
         return Ok(false);
     };
-    let targets: Vec<_> = crate::api::domains::build_domain_targets(state, service_id)?
-        .into_iter()
-        .map(|t| crate::proxy::config::DomainTarget {
-            domain: t.domain,
-            use_tls: t.use_tls,
-            compose_service: None,
-            target_url: pier_upstream(&state.config),
-            // The waiting page reloads the address it was asked for; a request
-            // passed on has to reach the container as its own route sends it.
-            strip_prefix: row.forward && t.strip_prefix,
-            extra_upstreams: Vec::new(),
-            sticky_cookie: None,
-        })
-        .collect();
+    let targets = crate::api::domains::build_domain_targets(state, service_id)?;
+    let targets = asleep_targets(&targets, row.forward, &pier_upstream(&state.config));
     crate::proxy::config::write_sleeping_config(
         &state.config.data_dir,
         service_id,
         &targets,
-        wake::HEADER,
+        gate::HEADER,
         &format!("{service_id}.{}", row.token),
     )
     .map_err(|e| anyhow::anyhow!("Write Traefik config: {e}"))?;
@@ -317,9 +332,10 @@ pub(crate) fn write_route(state: &AppState, service_id: &str) -> AppResult<bool>
 
 /// Let the container of a service that sleeps frozen run again, for whoever
 /// is about to work on it. The record is settled by them or by the next check.
+/// An agent does this by itself.
 pub(crate) async fn thaw(state: &AppState, service_id: &str) {
     let entry = state.db.lock().ok().and_then(|db| asleep(&db, service_id));
-    let Some(entry) = entry.filter(|e| e.paused) else {
+    let Some(entry) = entry.filter(|e| e.paused && !far::is_there(state, service_id)) else {
         return;
     };
     let thawed = containers::unpause_container(&state.docker, &entry.container).await;
@@ -341,17 +357,18 @@ pub(crate) fn forwardable(urls: &[&str]) -> bool {
 }
 
 /// Forget that the service sleeps and give it its route back. Does nothing for
-/// one that is awake. Takes the DB lock.
+/// one that is awake. On another server the agent restored it already. Takes the
+/// DB lock.
 pub(crate) fn mark_awake(state: &AppState, service_id: &str) {
     let was_asleep = state.db.lock().is_ok_and(|db| {
         let was = asleep(&db, service_id).is_some();
         let _ = settings::remove(&db, &asleep_key(service_id));
         was
     });
-    if !was_asleep {
+    if !was_asleep || far::is_there(state, service_id) {
         return;
     }
-    wake::note_woken(service_id);
+    gate::note_woken(service_id);
     if let Err(e) = crate::api::domains::regenerate_for_service(state, service_id) {
         tracing::error!("Route of {service_id} not restored after waking it: {e}");
     }
@@ -383,27 +400,74 @@ pub(super) fn start(state: SharedState) {
 }
 
 async fn tick(state: &SharedState, seen: &mut HashMap<String, Activity>) -> anyhow::Result<()> {
-    let (opted_in, sleeping) = {
+    let (opted_in, sleeping, places, servers) = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        (ids_with(&db, MINUTES_PREFIX), asleep_ids(&db))
+        // The server of each service that is not on this one.
+        let places: HashMap<String, String> = super::services(&db, None)?
+            .into_iter()
+            .filter(|s| s.remote)
+            .map(|s| (s.id, s.server_id))
+            .collect();
+        (
+            ids_with(&db, MINUTES_PREFIX),
+            asleep_ids(&db),
+            places,
+            far::servers(&db)?,
+        )
     };
     seen.retain(|id, _| opted_in.contains(id));
-    if opted_in.is_empty() && sleeping.is_empty() {
-        return Ok(());
-    }
-    let list = containers::list_containers(&state.docker, true).await?;
+    // Every server with services: one may hold a service Pier lost sight of.
+    let asked: BTreeSet<String> = servers
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| places.values().any(|server| server == id))
+        .collect();
+    let looks = far::looks(state, asked).await;
+    let here = |id: &String| !places.contains_key(id);
+    let list = if opted_in.iter().any(here) || sleeping.iter().any(here) {
+        // Nothing can be told about the services here without it.
+        containers::list_containers(&state.docker, true)
+            .await
+            .inspect_err(|e| tracing::warn!("Auto-sleep: {e}"))
+            .ok()
+    } else {
+        None
+    };
+    // The containers where the service is, if they are known.
+    let around = |id: &String| match places.get(id) {
+        Some(server) => looks.get(server).map(|look| look.containers.as_slice()),
+        None => list.as_deref(),
+    };
+
     for id in &sleeping {
         seen.remove(id);
-        if let Err(e) = check_sleeping(state, id, &list) {
+        let checked = match places.get(id).map(|server| looks.get(server)) {
+            Some(Some(look)) => far::reconcile(state, id, look).await,
+            // It sleeps or it does not: the agent keeps it either way.
+            Some(None) => Ok(()),
+            None => match &list {
+                Some(list) => check_sleeping(state, id, list),
+                None => Ok(()),
+            },
+        };
+        if let Err(e) = checked {
             tracing::warn!("Sleeping service {id}: {e}");
         }
     }
+    for (server, look) in &looks {
+        far::wake_strays(state, server, look).await;
+    }
     let mut idle = Vec::new();
     for id in opted_in.iter().filter(|id| !sleeping.contains(*id)) {
-        match check_awake(state, id, &list, seen).await {
+        let Some(list) = around(id) else {
+            // How long it is idle cannot be told across the gap.
+            seen.remove(id);
+            continue;
+        };
+        match check_awake(state, id, list, seen).await {
             Ok(found) => idle.extend(found),
             Err(e) => tracing::warn!("Auto-sleep of {id}: {e}"),
         }
@@ -421,7 +485,7 @@ async fn tick(state: &SharedState, seen: &mut HashMap<String, Activity>) -> anyh
 /// Status, idle time and obstacle of a service, read together. `None` when
 /// it was deleted; an error says nothing about it.
 #[allow(clippy::type_complexity)]
-fn read(
+pub(super) fn read(
     state: &SharedState,
     id: &str,
 ) -> anyhow::Result<Option<(ServiceRow, u32, Option<&'static str>)>> {
@@ -438,14 +502,14 @@ fn read(
 
 /// What to do about a service recorded as sleeping.
 #[derive(PartialEq, Eq, Debug)]
-enum Upkeep {
+pub(super) enum Upkeep {
     Keep,
     Wake,
     /// It is up, or stopped on purpose: only the record is out of date.
     Settle,
 }
 
-fn upkeep(status: &str, started: bool, may_sleep: bool) -> Upkeep {
+pub(super) fn upkeep(status: &str, started: bool, may_sleep: bool) -> Upkeep {
     match status {
         "deploying" => Upkeep::Keep,
         // After a failed deploy the container of before is still there, and
@@ -480,20 +544,22 @@ fn check_sleeping(state: &SharedState, id: &str, list: &[ContainerInfo]) -> anyh
     match upkeep(&row.status, started, minutes > 0 && blocked.is_none()) {
         Upkeep::Keep => {}
         Upkeep::Wake => {
-            let due = {
-                let db = state
-                    .db
-                    .lock()
-                    .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-                take_try(&db, id, chrono::Utc::now().timestamp())?
-            };
-            if due {
+            if is_try_due(state, id)? {
                 wake::begin(state, id);
             }
         }
         Upkeep::Settle => mark_awake(state, id),
     }
     Ok(())
+}
+
+/// [`take_try`] at this moment.
+pub(super) fn is_try_due(state: &SharedState, service_id: &str) -> anyhow::Result<bool> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    take_try(&db, service_id, chrono::Utc::now().timestamp())
 }
 
 /// Count one more try to wake a sleeping service on Pier's own account. `false`
@@ -539,7 +605,7 @@ async fn check_awake(
     if row.status != "running" || blocked.is_some() || rollout || container.state != "running" {
         return Ok(None);
     }
-    let Some(tx) = bytes_sent(state, &container.id).await else {
+    let Some(tx) = traffic(state, &row, &container.id).await else {
         return Ok(None);
     };
     let now = chrono::Utc::now().timestamp();
@@ -552,31 +618,21 @@ async fn check_awake(
     Ok(Some(Idle { row, container, tx }))
 }
 
+/// Bytes the container of a service sent so far, wherever it is.
+async fn traffic(state: &SharedState, row: &ServiceRow, container: &str) -> Option<u64> {
+    if row.remote {
+        far::bytes_sent(state, &row.server_id, container).await
+    } else {
+        bytes_sent(state, container).await
+    }
+}
+
 async fn bytes_sent(state: &SharedState, container: &str) -> Option<u64> {
     containers::container_stats(&state.docker, container)
         .await
         .ok()?
         .get("network_tx")?
         .as_u64()
-}
-
-/// Whether the container can be reached other than through Traefik: by a port
-/// open to other machines, or by sharing a network that is not its own. Such a
-/// connection could not wake the service, and in the second case its traffic
-/// is not measured either.
-async fn reachable_directly(state: &SharedState, container: &str) -> anyhow::Result<bool> {
-    let info = containers::inspect_container(&state.docker, container).await?;
-    let host = info.host_config.unwrap_or_default();
-    let shared = host
-        .network_mode
-        .is_some_and(|m| m == "host" || m.starts_with("container:"));
-    let bindings = host.port_bindings.unwrap_or_default();
-    Ok(shared
-        || bindings
-            .into_values()
-            .flatten()
-            .flatten()
-            .any(|b| !matches!(b.host_ip.as_deref(), Some("127.0.0.1" | "::1"))))
 }
 
 /// Ask for Pier from inside Traefik. A firewall in between would leave a
@@ -602,7 +658,7 @@ async fn traefik_reaches_pier(state: &SharedState) -> bool {
 }
 
 /// Leave a word on why an idle service stays awake.
-fn refuse(state: &SharedState, row: &ServiceRow, note: &str) {
+pub(super) fn refuse(state: &SharedState, row: &ServiceRow, note: &str) {
     let first = REFUSED.lock().is_ok_and(|mut s| s.insert(row.id.clone()));
     if first {
         let who = Some((row.id.as_str(), row.name.as_str()));
@@ -611,7 +667,7 @@ fn refuse(state: &SharedState, row: &ServiceRow, note: &str) {
 }
 
 /// Text for a service that cannot be put to sleep at this moment.
-const BUSY: &str = "errors.healing.sleep_busy";
+pub(super) const BUSY: &str = "errors.healing.sleep_busy";
 
 /// Put a service to sleep now, idle or not, at its owner's request. `Some` is
 /// the catalog key of the reason it stays awake.
@@ -620,7 +676,11 @@ pub(crate) async fn force(state: &SharedState, id: &str) -> anyhow::Result<Optio
     let Some((row, _, _)) = read(state, id)? else {
         return busy();
     };
-    let list = containers::list_containers(&state.docker, true).await?;
+    let list = if row.remote {
+        far::look(state, &row.server_id).await?.containers
+    } else {
+        containers::list_containers(&state.docker, true).await?
+    };
     let own = super::containers_of(&list, &row);
     let [container] = own.as_slice() else {
         return busy();
@@ -629,10 +689,36 @@ pub(crate) async fn force(state: &SharedState, id: &str) -> anyhow::Result<Optio
     if rollout || container.state != "running" {
         return busy();
     }
-    let Some(tx) = bytes_sent(state, &container.id).await else {
+    let Some(tx) = traffic(state, &row, &container.id).await else {
         return busy();
     };
     put_to_sleep(state, &row, container, tx, true).await
+}
+
+/// The record of a service that goes to sleep. `None` when its route leads to no
+/// port to wait for.
+pub(super) fn new_entry(container: &str, targets: &[DomainTarget], paused: bool) -> Option<Asleep> {
+    let urls: Vec<&str> = targets.iter().map(|t| t.target_url.as_str()).collect();
+    let port = crate::deploy::compose_scale::url_port(urls.first()?)?;
+    let token: [u8; 32] = rand::random();
+    Some(Asleep {
+        since: chrono::Utc::now().to_rfc3339(),
+        container: container.to_string(),
+        port,
+        token: hex::encode(token),
+        alerted: false,
+        tries: 0,
+        next_try: 0,
+        paused,
+        forward: paused && forwardable(&urls),
+    })
+}
+
+pub(super) fn note_asleep(state: &SharedState, row: &ServiceRow, paused: bool) {
+    tracing::info!("{} is idle and was put to sleep", row.name);
+    let who = Some((row.id.as_str(), row.name.as_str()));
+    let note = if paused { "sleep_paused" } else { "sleep_done" };
+    super::record(state, "sleep", who, true, Note::new(note, &[]));
 }
 
 /// Put a service to sleep. `Some` is the catalog key of the reason it stays
@@ -646,7 +732,6 @@ async fn put_to_sleep(
     forced: bool,
 ) -> anyhow::Result<Option<String>> {
     let id = row.id.as_str();
-    let who = Some((id, row.name.as_str()));
     let busy = || Ok(Some(BUSY.to_string()));
     let Some(_guard) = guard::try_lock(id) else {
         return busy();
@@ -666,34 +751,24 @@ async fn put_to_sleep(
         }
         _ => return busy(),
     }
-    if reachable_directly(state, &container.id).await? {
+    if row.remote {
+        return far::put_to_sleep(state, row, container, (!forced).then_some(tx)).await;
+    }
+    let info = containers::inspect_container(&state.docker, &container.id).await?;
+    if gate::reachable_directly(info, &[]) {
         refuse(state, row, "sleep_refused_port");
         return Ok(Some("healing_events.sleep_refused_port".to_string()));
     }
     let targets = crate::api::domains::build_domain_targets(state, id)?;
-    let urls: Vec<&str> = targets.iter().map(|t| t.target_url.as_str()).collect();
-    let first = urls.first().copied().unwrap_or_default();
-    let Some(port) = crate::deploy::compose_scale::url_port(first) else {
+    let paused = state.db.lock().is_ok_and(|db| fast(&db, id));
+    let Some(entry) = new_entry(&container.name, &targets, paused) else {
         return busy();
     };
-    let paused = state.db.lock().is_ok_and(|db| fast(&db, id));
     if !traefik_reaches_pier(state).await {
         refuse(state, row, "sleep_refused_traefik");
         return Ok(Some("healing_events.sleep_refused_traefik".to_string()));
     }
 
-    let token: [u8; 32] = rand::random();
-    let entry = Asleep {
-        since: chrono::Utc::now().to_rfc3339(),
-        container: container.name.clone(),
-        port,
-        token: hex::encode(token),
-        alerted: false,
-        tries: 0,
-        next_try: 0,
-        paused,
-        forward: paused && forwardable(&urls),
-    };
     {
         let db = state
             .db
@@ -713,7 +788,7 @@ async fn put_to_sleep(
     // A deploy does not wait for the guard.
     let changed = super::service(state, id)
         .is_none_or(|s| s.status != "running" || s.updated_at != row.updated_at);
-    if used || changed || wake::pending(id) {
+    if used || changed || gate::pending(id) {
         wake::keep_route(state, id, &entry).await;
         mark_awake(state, id);
         return busy();
@@ -727,9 +802,7 @@ async fn put_to_sleep(
         mark_awake(state, id);
         return Err(e);
     }
-    tracing::info!("{} is idle and was put to sleep", row.name);
-    let note = if paused { "sleep_paused" } else { "sleep_done" };
-    super::record(state, "sleep", who, true, Note::new(note, &[]));
+    note_asleep(state, row, paused);
     Ok(None)
 }
 
@@ -750,8 +823,9 @@ mod tests {
     fn every_obstacle_is_named() {
         assert_eq!(blocked(&may_sleep()), None);
         type Change = fn(&mut SleepFacts);
-        let cases: [(Change, &str); 10] = [
+        let cases: [(Change, &str); 11] = [
             (|f| f.remote = true, "remote"),
+            (|f| f.agent_old = true, "agent_old"),
             (|f| f.database = true, "database"),
             (|f| f.cluster = true, "cluster"),
             (|f| f.scaled = true, "scaled"),

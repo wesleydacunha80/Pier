@@ -29,6 +29,15 @@ pub async fn lock(state: &SharedState, stack: &str) -> tokio::sync::OwnedMutexGu
     lock.lock_owned().await
 }
 
+/// The same without waiting: `None` when the stack is being worked on.
+pub fn try_lock(state: &SharedState, stack: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    let lock = {
+        let mut locks = state.stack_locks.lock().unwrap_or_else(|e| e.into_inner());
+        locks.entry(stack.to_string()).or_default().clone()
+    };
+    lock.try_lock_owned().ok()
+}
+
 /// A stack name becomes one folder under `stacks/`. The panel's rule: names
 /// with dots, spaces or non-Latin letters are in use.
 pub fn name_ok(name: &str) -> bool {
@@ -167,13 +176,43 @@ pub async fn up(
         cmd.args(["--force-recreate", "--pull", "always"]);
     }
     job.no_way_back()?;
+    crate::healing::thaw(state, &deploy.stack_name).await;
     job.step(&mut cmd).await?;
+    crate::healing::release(state, &deploy.stack_name).await;
     if deploy.build {
         if let Some(project) = project_args(&deploy.stack_name, &yaml).last() {
             jobs::drop_untagged(job, "com.docker.compose.project", project).await;
         }
     }
     Ok(())
+}
+
+/// Bring a stack up again as it was last deployed, for one whose containers are
+/// gone. The caller holds its lock.
+pub async fn bring_back(state: &SharedState, stack: &str) -> Result<(), String> {
+    if !name_ok(stack) {
+        return Err("invalid stack name".into());
+    }
+    let dir = dir_of(state, stack);
+    let file = dir.join("docker-compose.yml");
+    let yaml = tokio::fs::read_to_string(&file)
+        .await
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    let out = Command::new("docker")
+        .arg("compose")
+        .args(project_args(stack, &yaml))
+        .arg("-f")
+        .arg(&file)
+        .args(["up", "-d"])
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .map_err(|e| format!("docker: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
 }
 
 /// A file must not put itself in another stack's project: the commands that

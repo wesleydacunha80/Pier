@@ -816,6 +816,7 @@ resources_detail:
   auto_sleep_fast: "Schnelles Aufwecken"
   auto_sleep_fast_desc: "Friert den ungenutzten Container ein, statt ihn anzuhalten. Er behält seinen Arbeitsspeicher, braucht keine CPU und läuft in Millisekunden weiter: Der Besuch, der ihn weckt, wird von der App beantwortet, ohne Warteseite. Nicht für Apps, die Verbindungen offen halten (WebSocket, SSE): Diese bleiben bis zum nächsten Besuch eingefroren."
   auto_sleep_blocked_remote: "Nicht verfügbar: Der Dienst läuft auf einem anderen Server."
+  auto_sleep_blocked_agent_old: "Noch nicht verfügbar: Der Agent auf dem Server dieses Dienstes ist eine ältere Version. Aktualisieren Sie ihn unter Einstellungen → Updates."
   auto_sleep_blocked_database: "Für Datenbanken nicht verfügbar."
   auto_sleep_blocked_cluster: "Für Cluster nicht verfügbar."
   auto_sleep_blocked_scaled: "Nicht verfügbar, solange der Dienst mehrere Replikate hat."
@@ -1930,6 +1931,7 @@ settings_index:
   tab_auto_healing: "Selbstheilung"
   healing_title: "Selbstheilung"
   healing_desc: "Probleme, die Pier selbst behebt."
+  healing_servers_note: "Abgestürzte Dienste und volle Festplatten werden auch auf verbundenen Servern behandelt, sobald deren Agent aktualisiert ist."
   healing_crash: "Abgestürzte Dienste neu starten"
   healing_crash_desc: "Docker startet einen Container, der einfach abstürzt, selbst neu. Pier übernimmt, wenn er in einer Neustartschleife hängt, nie gestartet ist oder fehlt: bis zu 5 Versuche, dann eine Warnung. Ein Container, den Sie angehalten haben, bleibt unberührt."
   healing_unhealthy: "Auch Container neu starten, deren Health-Check fehlschlägt (nie Datenbanken)"
@@ -1968,6 +1970,9 @@ settings_index:
   timezone_desc: Wird für Benachrichtigungen und Zeitstempel verwendet.
   timezone_now: 'Jetzt: '
   cleanup_title: Systembereinigung
+  cleanup_server: "Server"
+  cleanup_this_server: "Dieser Server"
+  cleanup_only_here: "Läuft nur auf diesem Server."
   build_cache: Build-Cache
   build_cache_desc: Ungenutzte Docker-Build-Layer
   clean: Bereinigen
@@ -2781,6 +2786,7 @@ healing_events:
   sleep_paused: "Kein Datenverkehr. Der Container wurde eingefroren."
   sleep_refused_port: "Nicht schlafen gelegt: Der Dienst hat einen für andere Rechner offenen Port oder nutzt das Netzwerk des Servers, und eine Verbindung dorthin könnte ihn nicht wecken."
   sleep_refused_traefik: "Nicht schlafen gelegt: Traefik erreicht Pier nicht, ein Besuch könnte den Dienst also nicht wecken."
+  sleep_refused_agent: "Nicht schlafen gelegt: Traefik auf jenem Server erreicht dessen Agent nicht, ein Besuch könnte den Dienst also nicht wecken. Möglicherweise blockiert dort eine Firewall den Port des Agents."
   wake_done: "In %{seconds} s gestartet."
   wake_failed: "Konnte nicht gestartet werden: %{error}"
   wake_silent: "Gestartet, aber auf Port %{port} antwortet nichts."
@@ -2795,6 +2801,8 @@ errors:
     invalid_minutes: "Nicht unterstützte Inaktivitätsdauer"
     sleep_busy: "Der Dienst kann gerade nicht schlafen gelegt werden: Er läuft nicht, wird bereitgestellt oder wacht gerade auf."
     sleep_off: "Aktivieren Sie zuerst Schlafen bei Inaktivität für diesen Dienst."
+    not_an_agent: "Dies ist kein verbundener Server mit Agent"
+    agent_updating: "Der Agent dieses Servers wird gerade aktualisiert. Versuchen Sie es in einer Minute erneut."
   unauthorized: Nicht autorisiert
   docker: Docker-Fehler
   database: Datenbankfehler

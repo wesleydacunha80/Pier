@@ -8,13 +8,19 @@
 //!
 //! Tries are spaced out and limited. When they run out one alert is sent and
 //! the service is left alone until it recovers or somebody acts on it.
+//!
+//! A service on another server goes by the same rules, seen and restarted
+//! through its agent. While that does not answer nothing is known about it: its
+//! trouble neither grows nor passes.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use super::far::{self, Look};
 use super::{events::Note, guard, settings, ServiceRow};
+use crate::deploy::placement;
 use crate::docker::containers::{self, ContainerInfo};
 use crate::state::SharedState;
 
@@ -130,15 +136,8 @@ pub fn streak(prev: u32, bad: bool) -> u32 {
 }
 
 /// Whether Pier may touch the service at all.
-pub fn eligible(
-    status: &str,
-    remote: bool,
-    migrating: bool,
-    rollout: bool,
-    asleep: bool,
-    age: i64,
-) -> bool {
-    status == "running" && !remote && !migrating && !rollout && !asleep && age >= GRACE
+pub fn eligible(status: &str, migrating: bool, rollout: bool, asleep: bool, age: i64) -> bool {
+    status == "running" && !migrating && !rollout && !asleep && age >= GRACE
 }
 
 pub(crate) fn state_key(service_id: &str) -> String {
@@ -169,19 +168,51 @@ pub(super) fn start(state: SharedState) {
 
 fn is_eligible(s: &ServiceRow, asleep: bool) -> bool {
     let rollout = crate::deploy::start_first::temporary_upstream(&s.id).is_some();
-    eligible(&s.status, s.remote, s.migrating, rollout, asleep, s.age)
+    eligible(&s.status, s.migrating, rollout, asleep, s.age)
+}
+
+/// Where a service that is not only on this server is.
+struct Place {
+    /// The other servers.
+    servers: Vec<String>,
+    only_elsewhere: bool,
+}
+
+/// A container in trouble. `server` is `None` for one on this server.
+struct Bad {
+    server: Option<String>,
+    id: String,
+    problem: Problem,
 }
 
 async fn tick(state: &SharedState, streaks: &mut HashMap<String, u32>) -> anyhow::Result<()> {
-    let (config, services, asleep) = {
+    let (config, services, asleep, places, agents, templates) = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        let services = super::services(&db, None)?;
+        let mut places: HashMap<String, Place> = HashMap::new();
+        for s in services.iter().filter(|s| s.status == "running") {
+            let servers = placement::remote_servers_in(&db, &s.id);
+            if !servers.is_empty() {
+                let only_elsewhere = placement::only_elsewhere(&db, &s.id);
+                places.insert(
+                    s.id.clone(),
+                    Place {
+                        servers,
+                        only_elsewhere,
+                    },
+                );
+            }
+        }
         (
             settings::load(&db),
-            super::services(&db, None)?,
+            services,
             super::sleep::asleep_ids(&db),
+            places,
+            far::servers(&db)?,
+            templates(&db)?,
         )
     };
     if !config.crash_enabled || crate::updates::actions::busy().await {
@@ -191,27 +222,78 @@ async fn tick(state: &SharedState, streaks: &mut HashMap<String, u32>) -> anyhow
     // Docker unreachable: nothing can be told about any service.
     let list = containers::list_containers(&state.docker, true).await?;
     let missing = crate::api::resources::live_container_problems(state).await;
+    let asked: BTreeSet<String> = agents
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| places.values().any(|place| place.servers.contains(id)))
+        .collect();
+    let looks = far::looks(state, asked).await;
     streaks.retain(|id, _| services.iter().any(|s| s.id == *id));
 
     for s in services.iter().filter(|s| s.status == "running") {
-        let sleeping = asleep.contains(&s.id);
-        let own = super::containers_of(&list, s);
+        let place = places.get(&s.id);
+        let here = match place {
+            Some(place) if place.only_elsewhere => Vec::new(),
+            _ => super::containers_of(&list, s),
+        };
+        let there: Vec<(&String, Option<&Look>)> = place
+            .into_iter()
+            .flat_map(|place| &place.servers)
+            .map(|id| (id, looks.get(id)))
+            .collect();
+        let sleeping = asleep.contains(&s.id)
+            || there
+                .iter()
+                .any(|(_, look)| look.is_some_and(|look| look.is_asleep(&s.id)));
+        let found: Vec<(&String, &Look, Vec<&ContainerInfo>)> = there
+            .iter()
+            .filter_map(|(id, look)| Some((*id, (*look)?)))
+            .map(|(id, look)| (id, look, super::containers_of(&look.containers, s)))
+            .collect();
+        let count = here.len() + found.iter().map(|(_, _, own)| own.len()).sum::<usize>();
+
+        let ignored = |problem: Problem| {
+            problem == Problem::Unhealthy && (!config.crash_unhealthy || s.database)
+        };
         let mut bad = Vec::new();
-        for c in &own {
-            if let Some(problem) = examine(state, c, own.len()).await {
-                let ignored =
-                    problem == Problem::Unhealthy && (!config.crash_unhealthy || s.database);
-                if !ignored {
-                    bad.push((c.id.clone(), problem));
+        for c in &here {
+            if let Some(problem) = examine(state, c, count).await.filter(|p| !ignored(*p)) {
+                bad.push(Bad {
+                    server: None,
+                    id: c.id.clone(),
+                    problem,
+                });
+            }
+        }
+        // A server that did not answer, or a container it could not look at.
+        let mut unknown = there.iter().any(|(_, look)| look.is_none());
+        for (server, look, own) in &found {
+            for c in own {
+                match examine_there(look, c, count) {
+                    Seen::Unknown => unknown = true,
+                    Seen::Fine => {}
+                    Seen::Bad(problem) if ignored(problem) => {}
+                    Seen::Bad(problem) => bad.push(Bad {
+                        server: Some((*server).clone()),
+                        id: c.id.clone(),
+                        problem,
+                    }),
                 }
             }
         }
-        let gone = own.is_empty() && missing.get(&s.id) == Some(&"missing");
+        let gone = count == 0
+            && match place {
+                Some(place) if place.only_elsewhere => !unknown && templates.contains(&s.id),
+                _ => missing.get(&s.id) == Some(&"missing"),
+            };
         let problem = if gone {
             Some(Problem::Missing)
         } else {
-            bad.first().map(|(_, p)| *p)
+            bad.first().map(|b| b.problem)
         };
+        if unknown && problem.is_none() {
+            continue;
+        }
 
         let count = streaks.entry(s.id.clone()).or_default();
         *count = streak(*count, problem.is_some());
@@ -223,10 +305,61 @@ async fn tick(state: &SharedState, streaks: &mut HashMap<String, u32>) -> anyhow
         if !lasting || !is_eligible(s, sleeping) {
             continue;
         }
-        let ids: Vec<String> = bad.into_iter().map(|(id, _)| id).collect();
-        heal(state, s, problem, &ids).await?;
+        let servers: Vec<String> = place.map(|p| p.servers.clone()).unwrap_or_default();
+        if servers.is_empty() {
+            heal(state, s, problem, &bad, &servers).await?;
+            continue;
+        }
+        // Detached: a slow server must not hold up the other services. The guard
+        // keeps the next check from starting it twice.
+        let (state, s) = (state.clone(), s.clone());
+        tokio::spawn(async move {
+            if let Err(e) = heal(&state, &s, problem, &bad, &servers).await {
+                tracing::warn!("Auto-healing of {}: {e}", s.name);
+            }
+        });
     }
     Ok(())
+}
+
+/// Services from a template, whose containers can be told to be missing: those
+/// of a git stack carry no label (see `live_container_problems`).
+fn templates(db: &rusqlite::Connection) -> rusqlite::Result<HashSet<String>> {
+    let mut stmt = db.prepare(
+        "SELECT id FROM services
+         WHERE COALESCE(catalog_id, '') <> '' AND catalog_id NOT LIKE 'git-%'",
+    )?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    rows.collect()
+}
+
+#[derive(PartialEq, Eq, Debug)]
+enum Seen {
+    Fine,
+    Bad(Problem),
+    /// Its agent could not look closer.
+    Unknown,
+}
+
+/// The same as `examine`, with what the agent told.
+fn examine_there(look: &Look, c: &ContainerInfo, containers: usize) -> Seen {
+    let unhealthy = c.status.contains("(unhealthy)");
+    if c.state == "running" && !unhealthy {
+        return Seen::Fine;
+    }
+    let Some(detail) = look.detail(&c.id) else {
+        return Seen::Unknown;
+    };
+    let problem = diagnose(&Facts {
+        state: &c.state,
+        policy: &detail.policy,
+        exit_code: detail.exit_code,
+        oom_killed: detail.oom_killed,
+        error: &detail.error,
+        containers,
+        unhealthy,
+    });
+    problem.map_or(Seen::Fine, Seen::Bad)
 }
 
 /// Look closer at a container that is not plainly running.
@@ -282,9 +415,15 @@ async fn heal(
     state: &SharedState,
     s: &ServiceRow,
     problem: Problem,
-    bad: &[String],
+    bad: &[Bad],
+    servers: &[String],
 ) -> anyhow::Result<()> {
     let Some(_guard) = guard::try_lock(&s.id) else {
+        return Ok(());
+    };
+    // An agent about to restart would lose the work halfway.
+    let acting: Option<Vec<_>> = servers.iter().map(|id| far::act_on(id)).collect();
+    let Some(_acting) = acting else {
         return Ok(());
     };
     let now = chrono::Utc::now().timestamp();
@@ -342,7 +481,7 @@ async fn heal(
             let result = if problem == Problem::Missing {
                 super::bring_up(state, &s.id).await.map(|_| ())
             } else {
-                restart(state, bad).await
+                restart(state, s, bad).await
             };
             if super::is_stopped(state, &s.id) {
                 return Ok(());
@@ -375,9 +514,16 @@ async fn heal(
     Ok(())
 }
 
-async fn restart(state: &SharedState, ids: &[String]) -> anyhow::Result<()> {
-    for id in ids {
-        containers::restart_container(&state.docker, id).await?;
+async fn restart(state: &SharedState, s: &ServiceRow, bad: &[Bad]) -> anyhow::Result<()> {
+    let mut there: HashMap<&String, Vec<String>> = HashMap::new();
+    for b in bad {
+        match &b.server {
+            None => containers::restart_container(&state.docker, &b.id).await?,
+            Some(server) => there.entry(server).or_default().push(b.id.clone()),
+        }
+    }
+    for (server, ids) in there {
+        far::restart(state, server, &s.name, &ids).await?;
     }
     Ok(())
 }
@@ -494,15 +640,40 @@ mod tests {
 
     #[test]
     fn services_somebody_else_is_in_charge_of_are_left_alone() {
-        let ok = |status, age| eligible(status, false, false, false, false, age);
+        let ok = |status, age| eligible(status, false, false, false, age);
         assert!(ok("running", GRACE));
         assert!(!ok("running", GRACE - 1));
         for status in ["stopped", "failed", "deploying", "created"] {
             assert!(!ok(status, 10_000), "{status}");
         }
-        assert!(!eligible("running", true, false, false, false, 10_000));
-        assert!(!eligible("running", false, true, false, false, 10_000));
-        assert!(!eligible("running", false, false, true, false, 10_000));
-        assert!(!eligible("running", false, false, false, true, 10_000));
+        assert!(!eligible("running", true, false, false, 10_000));
+        assert!(!eligible("running", false, true, false, 10_000));
+        assert!(!eligible("running", false, false, true, 10_000));
+    }
+
+    #[test]
+    fn what_an_agent_tells_is_judged_by_the_same_rules() {
+        let look = far::tests::look();
+        let seen = |id: &str| {
+            let c = look.containers.iter().find(|c| c.id == id).unwrap();
+            examine_there(&look, c, 1)
+        };
+        assert_eq!(seen("a"), Seen::Fine);
+        assert_eq!(seen("b"), Seen::Bad(Problem::Exited));
+        assert_eq!(seen("c"), Seen::Unknown);
+    }
+
+    #[test]
+    fn only_a_template_can_miss_its_container() {
+        let db = crate::healing::tests::db();
+        for (id, catalog) in [("web", "nginx"), ("app", "git-compose"), ("own", "")] {
+            crate::healing::tests::add_service(&db, id, "running");
+            db.execute(
+                "UPDATE services SET catalog_id = ?2 WHERE id = ?1",
+                [id, catalog],
+            )
+            .unwrap();
+        }
+        assert_eq!(templates(&db).unwrap(), HashSet::from(["web".to_string()]));
     }
 }

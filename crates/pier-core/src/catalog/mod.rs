@@ -293,6 +293,7 @@ pub fn load_catalog() -> Vec<CatalogItem> {
                         "terraria" => 23,
                         "kasm-chrome" => 24,
                         "kasm-desktop" => 25,
+                        "vaultwarden" => 26,
                         _ => 99,
                     };
                     svc(&a.meta.id).cmp(&svc(&b.meta.id))

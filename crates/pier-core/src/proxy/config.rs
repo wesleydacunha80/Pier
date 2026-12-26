@@ -710,8 +710,18 @@ pub(crate) fn write_sleeping_config(
     }
     let dynamic_dir = data_dir.join("traefik").join("dynamic");
     std::fs::create_dir_all(&dynamic_dir)?;
-    let config = generate_multi_target(service_id, targets, Some((header, value)));
+    let config = sleeping_config(service_id, targets, header, value);
     write_route_file(&dynamic_dir.join(format!("{service_id}.yml")), &config)
+}
+
+/// The text of that route.
+pub(crate) fn sleeping_config(
+    service_id: &str,
+    targets: &[DomainTarget],
+    header: &str,
+    value: &str,
+) -> String {
+    generate_multi_target(service_id, targets, Some((header, value)))
 }
 
 /// Regenerate Traefik config for a service with ALL its domains.

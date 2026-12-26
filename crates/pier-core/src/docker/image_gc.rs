@@ -24,11 +24,13 @@
 //! Every ambiguity resolves toward keeping the image. Missing an orphan
 //! costs disk; deleting a live one costs a rebuild.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
+use bollard::models::{ContainerSummary, ImageSummary};
 use bollard::query_parameters::{ListContainersOptions, ListImagesOptions};
 use serde::Serialize;
 use std::collections::HashSet;
 
+use crate::healing::far::Server;
 use crate::state::SharedState;
 
 /// One image in a scan result.
@@ -72,13 +74,30 @@ pub struct RemovalSummary {
     pub errors: Vec<String>,
 }
 
-/// Classify every local image as dangling, orphaned, or in use.
+/// Classify every image of this server, or of the one given, as dangling, orphaned, or in use.
 ///
 /// Uses the Engine API rather than `docker system df`, so sizes come back as
 /// exact byte counts instead of strings like `"7.647GB"` that have to be
 /// parsed back — and so the numbers cannot drift from what
 /// [`remove_orphan_images`] actually deletes.
-pub async fn scan(state: &SharedState) -> Result<ImageScan> {
+pub async fn scan(state: &SharedState, there: Option<&Server>) -> Result<ImageScan> {
+    let (images, containers) = match there {
+        Some(server) => {
+            let mut lists = crate::deploy::remote::images(&server.conn).await?;
+            let unread = "the agent's list of images cannot be read";
+            (
+                serde_json::from_value(lists["images"].take()).context(unread)?,
+                serde_json::from_value(lists["containers"].take()).context(unread)?,
+            )
+        }
+        None => lists_here(state).await?,
+    };
+    // Those of every server: which one a service is on can change.
+    let protected = load_protected(state)?;
+    Ok(classify(images, &containers, &protected))
+}
+
+async fn lists_here(state: &SharedState) -> Result<(Vec<ImageSummary>, Vec<ContainerSummary>)> {
     let images = state
         .docker
         .list_images(Some(ListImagesOptions {
@@ -97,11 +116,18 @@ pub async fn scan(state: &SharedState) -> Result<ImageScan> {
             ..Default::default()
         }))
         .await?;
+    Ok((images, containers))
+}
 
+fn classify(
+    images: Vec<ImageSummary>,
+    containers: &[ContainerSummary],
+    protected: &Protected,
+) -> ImageScan {
     // Containers pin images by ID, but compose-created ones often record only
     // the name they were started from, so collect both.
     let mut in_use: HashSet<String> = HashSet::new();
-    for c in &containers {
+    for c in containers {
         if let Some(id) = &c.image_id {
             in_use.insert(id.clone());
         }
@@ -117,7 +143,6 @@ pub async fn scan(state: &SharedState) -> Result<ImageScan> {
         }
     }
 
-    let protected = load_protected(state)?;
     let mut scan = ImageScan::default();
 
     for img in images {
@@ -163,7 +188,7 @@ pub async fn scan(state: &SharedState) -> Result<ImageScan> {
 
     scan.dangling.sort_by_key(|a| std::cmp::Reverse(a.size));
     scan.orphans.sort_by_key(|a| std::cmp::Reverse(a.size));
-    Ok(scan)
+    scan
 }
 
 /// Remove every image [`scan`] classifies as an orphan.
@@ -176,8 +201,11 @@ pub async fn scan(state: &SharedState) -> Result<ImageScan> {
 /// a container that still references it — if the daemon refuses, the
 /// protection rules missed something and that belongs in the response, not
 /// under a bulldozer.
-pub async fn remove_orphan_images(state: &SharedState) -> Result<RemovalSummary> {
-    let orphans = scan(state).await?.orphans;
+pub async fn remove_orphan_images(
+    state: &SharedState,
+    there: Option<&Server>,
+) -> Result<RemovalSummary> {
+    let orphans = scan(state, there).await?.orphans;
 
     let mut summary = RemovalSummary {
         removed: 0,
@@ -186,7 +214,16 @@ pub async fn remove_orphan_images(state: &SharedState) -> Result<RemovalSummary>
     };
 
     for image in orphans {
-        match super::images::remove_image(&state.docker, &image.id, false).await {
+        let removed = match there {
+            None => super::images::remove_image(&state.docker, &image.id, false).await,
+            Some(_) => super::cleanup::docker(state, there, &["image", "rm", &image.id])
+                .await
+                .and_then(|ran| match ran.success {
+                    true => Ok(()),
+                    false => Err(anyhow::anyhow!(ran.error)),
+                }),
+        };
+        match removed {
             Ok(()) => {
                 tracing::info!("Image GC: removed {} ({} bytes)", image.name, image.size);
                 summary.removed += 1;
@@ -377,7 +414,42 @@ fn compose_image_refs(compose: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compose_declares_service, compose_image_refs};
+    use super::{classify, compose_declares_service, compose_image_refs, Protected};
+
+    /// The lists of an agent, which come as JSON.
+    #[test]
+    fn only_images_nothing_needs_are_offered() {
+        let image = |id: &str, tags: &[&str], size: i64, shared: i64| {
+            serde_json::json!({
+                "Id": id, "ParentId": "", "RepoTags": tags, "RepoDigests": [],
+                "Created": 0, "Size": size, "SharedSize": shared, "Labels": {},
+                "Containers": -1,
+            })
+        };
+        let images = serde_json::from_value(serde_json::json!([
+            image("sha256:a", &["nginx:1"], 10, 0),
+            image("sha256:b", &["pier-old:1"], 30, 10),
+            image("sha256:c", &[], 5, 0),
+            image("sha256:d", &["pier-web:2"], 50, 0),
+            image("sha256:e", &["redis:latest"], 60, 0),
+        ]))
+        .unwrap();
+        let containers: Vec<bollard::models::ContainerSummary> =
+            serde_json::from_value(serde_json::json!([
+                {"Id": "1", "ImageID": "sha256:a", "Image": "nginx:1", "State": "exited"},
+                {"Id": "2", "ImageID": "sha256:x", "Image": "redis", "State": "running"},
+            ]))
+            .unwrap();
+        let protected = Protected {
+            exact: Default::default(),
+            projects: vec![("web".into(), String::new())],
+        };
+        let scan = classify(images, &containers, &protected);
+        assert_eq!(scan.orphans.len(), 1);
+        assert_eq!(scan.orphans[0].name, "pier-old:1");
+        assert_eq!(scan.orphan_bytes(), 20, "what others share stays");
+        assert_eq!(scan.dangling_bytes(), 5);
+    }
 
     const COMPOSE: &str = "services:\n\
                            \x20 api:\n\

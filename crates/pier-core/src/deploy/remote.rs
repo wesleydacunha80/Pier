@@ -97,6 +97,49 @@ pub(crate) async fn info(conn: &AgentConn) -> Result<Option<Value>> {
     Ok(Some(resp.json().await.unwrap_or_default()))
 }
 
+/// What auto-healing decides on (`healing::far`). `None` from an agent too old
+/// for it.
+pub(crate) async fn healing_look(conn: &AgentConn, limit: Duration) -> Result<Option<Value>> {
+    let resp = request(conn, reqwest::Method::GET, "healing", limit)?
+        .send()
+        .await
+        .map_err(|e| unreachable(conn, &e))?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
+    let text = resp.text().await.map_err(|e| unreachable(conn, &e))?;
+    if !status.is_success() {
+        bail!("{}", super::placement::agent_error(&text));
+    }
+    let look = serde_json::from_str(&text).context("the agent's answer is not JSON")?;
+    Ok(Some(look))
+}
+
+/// Have the agent do something for auto-healing.
+pub(crate) async fn healing(
+    conn: &AgentConn,
+    path: &str,
+    body: Value,
+    limit: Duration,
+) -> Result<Value> {
+    let request = request(conn, reqwest::Method::POST, path, limit)?.json(&body);
+    answer(conn, request).await
+}
+
+/// Bytes a container on the agent's server sent since it started.
+pub(crate) async fn healing_traffic(conn: &AgentConn, container: &str) -> Result<Option<u64>> {
+    let request = request(conn, reqwest::Method::GET, "healing/traffic", ASK)?
+        .query(&[("container", container)]);
+    Ok(answer(conn, request).await?["sent"].as_u64())
+}
+
+/// The images and containers of the agent's server, as Docker lists them.
+pub(crate) async fn images(conn: &AgentConn) -> Result<Value> {
+    let request = request(conn, reqwest::Method::GET, "healing/images", ASK * 4)?;
+    answer(conn, request).await
+}
+
 /// How a command on the agent's server ended.
 pub(crate) struct ShellRun {
     pub success: bool,
@@ -189,7 +232,7 @@ fn wants_a_stack(status: reqwest::StatusCode, text: &str) -> bool {
     status == reqwest::StatusCode::BAD_REQUEST && text.contains("stack_name")
 }
 
-fn too_old(conn: &AgentConn) -> anyhow::Error {
+pub(crate) fn too_old(conn: &AgentConn) -> anyhow::Error {
     anyhow::anyhow!(crate::i18n::te_args(
         "errors.resources.agent_too_old",
         &[("host", &conn.host)],

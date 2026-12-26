@@ -817,6 +817,7 @@ resources_detail:
   auto_sleep_fast: "Réveil rapide"
   auto_sleep_fast_desc: "Fige le conteneur inactif au lieu de l’arrêter. Il garde sa mémoire, n’utilise pas de CPU et repart en quelques millisecondes : la visite qui le réveille reçoit la réponse de l’application, sans page d’attente. Ne convient pas aux applications qui gardent des connexions ouvertes (WebSocket, SSE) : elles restent figées jusqu’à une autre visite."
   auto_sleep_blocked_remote: "Indisponible : le service tourne sur un autre serveur."
+  auto_sleep_blocked_agent_old: "Pas encore disponible : l’agent du serveur de ce service est une ancienne version. Mettez-le à jour dans Paramètres → Mises à jour."
   auto_sleep_blocked_database: "Indisponible pour les bases de données."
   auto_sleep_blocked_cluster: "Indisponible pour les clusters."
   auto_sleep_blocked_scaled: "Indisponible tant que le service a plusieurs réplicas."
@@ -1931,6 +1932,7 @@ settings_index:
   tab_auto_healing: "Auto-réparation"
   healing_title: "Auto-réparation"
   healing_desc: "Les problèmes que Pier corrige tout seul."
+  healing_servers_note: "Les services plantés et les disques pleins sont aussi pris en charge sur les serveurs connectés, une fois leur agent à jour."
   healing_crash: "Redémarrer les services plantés"
   healing_crash_desc: "Docker redémarre un conteneur qui plante simplement. Pier prend le relais quand il reste dans une boucle de redémarrage, n’a jamais démarré ou a disparu : jusqu’à 5 tentatives, puis une alerte. Un conteneur que vous avez arrêté n’est pas touché."
   healing_unhealthy: "Redémarrer aussi les conteneurs dont le contrôle de santé échoue (jamais les bases de données)"
@@ -1969,6 +1971,9 @@ settings_index:
   timezone_desc: Utilisé pour les notifications et les horodatages.
   timezone_now: 'Maintenant : '
   cleanup_title: Nettoyage du système
+  cleanup_server: "Serveur"
+  cleanup_this_server: "Ce serveur"
+  cleanup_only_here: "S’exécute uniquement sur ce serveur."
   build_cache: Cache de build
   build_cache_desc: Couches de build Docker inutilisées
   clean: Nettoyer
@@ -2736,6 +2741,7 @@ healing_events:
   sleep_paused: "Aucun trafic. Le conteneur a été figé."
   sleep_refused_port: "Pas de mise en veille : il a un port ouvert à d’autres machines ou utilise le réseau du serveur, et une connexion par là ne pourrait pas le réveiller."
   sleep_refused_traefik: "Pas de mise en veille : Traefik ne peut pas joindre Pier, une visite ne pourrait donc pas le réveiller."
+  sleep_refused_agent: "Pas de mise en veille : le Traefik de ce serveur ne peut pas joindre son agent, une visite ne pourrait donc pas réveiller le service. Un pare-feu y bloque peut-être le port de l’agent."
   wake_done: "Démarré en %{seconds} s."
   wake_failed: "Impossible de démarrer : %{error}"
   wake_silent: "Démarré, mais rien ne répond sur le port %{port}."
@@ -2750,6 +2756,8 @@ errors:
     invalid_minutes: "Durée d’inactivité non prise en charge"
     sleep_busy: "Le service ne peut pas être mis en veille maintenant : il ne tourne pas, est en cours de déploiement ou se réveille."
     sleep_off: "Activez d’abord la mise en veille en cas d’inactivité pour ce service."
+    not_an_agent: "Ce n’est pas un serveur connecté avec un agent"
+    agent_updating: "L’agent de ce serveur est en cours de mise à jour. Réessayez dans une minute."
   unauthorized: Non autorisé
   docker: Erreur Docker
   database: Erreur de base de données

@@ -279,7 +279,7 @@ Für Projekte, die Overrides brauchen, legen Sie eine [`railpack.json`](https://
 
 **Datenbanken** — PostgreSQL, MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse, Cassandra, ScyllaDB
 
-**Dienste** — Grafana, Gitea, Forgejo, Matrix Synapse, Elasticsearch, Kibana, RabbitMQ, Centrifugo, Directus, Supabase, NocoDB, Portainer, Gotify, Audiobookshelf, Berth, Qdrant, Beszel, Bugsink
+**Dienste** — Grafana, Gitea, Forgejo, Matrix Synapse, Elasticsearch, Kibana, RabbitMQ, Centrifugo, Directus, Supabase, NocoDB, Portainer, Gotify, Audiobookshelf, Berth, Qdrant, Beszel, Bugsink, Vaultwarden
 
 **Spiele** — Minecraft, Terraria
 

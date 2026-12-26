@@ -15,6 +15,7 @@ use tracing_subscriber::EnvFilter;
 #[cfg(unix)]
 mod helper_client;
 
+mod healing;
 mod jobs;
 mod shell;
 mod stack;
@@ -22,10 +23,14 @@ mod tls;
 
 // One source for both binaries: what the agent sends here is what the core
 // reads there.
+#[path = "../../pier-core/src/healing/gate.rs"]
+mod gate;
 #[path = "../../pier-core/src/docker/stack_copy.rs"]
 mod stack_copy;
 #[path = "../../pier-core/src/traffic/counter.rs"]
 mod traffic_counter;
+#[path = "../../pier-core/src/healing/usage.rs"]
+mod usage;
 
 // ---------------------------------------------------------------------------
 // State
@@ -47,6 +52,8 @@ struct AgentState {
     /// Builds, stacks with source, copies: see `jobs`.
     jobs: jobs::Jobs,
     stack_locks: stack::Locks,
+    /// The services that sleep here.
+    healing: healing::Healing,
 }
 
 type SharedState = Arc<AgentState>;
@@ -152,7 +159,7 @@ async fn info(State(state): State<SharedState>, headers: HeaderMap) -> impl Into
         "version": env!("CARGO_PKG_VERSION"),
         "arch": std::env::consts::ARCH,
         "sha256": *OWN_SHA256,
-        "capabilities": ["jobs", "moves"],
+        "capabilities": ["jobs", "moves", "healing"],
     }))
     .into_response()
 }
@@ -311,6 +318,7 @@ async fn deploy(
             .into_response();
     }
 
+    healing::thaw(&state, &body.stack_name).await;
     let output = tokio::process::Command::new("docker")
         .arg("compose")
         .args(stack::project_args(&body.stack_name, &body.compose_yaml))
@@ -324,6 +332,9 @@ async fn deploy(
         .current_dir(&stack_dir)
         .output()
         .await;
+    if output.as_ref().is_ok_and(|out| out.status.success()) {
+        healing::release(&state, &body.stack_name).await;
+    }
 
     match output {
         Ok(out) if out.status.success() => Json(serde_json::json!({
@@ -440,6 +451,8 @@ async fn stop(
 
     jobs::end_for_stack(&state, &body.stack_name).await;
     let _guard = stack::lock(&state, &body.stack_name).await;
+    // A visit must not start again what its owner stops.
+    healing::release(&state, &body.stack_name).await;
     let stack_dir = format!("{}/stacks/{}", state.data_dir, body.stack_name);
     let compose_path = format!("{stack_dir}/docker-compose.yml");
 
@@ -974,6 +987,9 @@ async fn promote(
             tokio::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).await;
     }
 
+    // The new panel knows of no service that sleeps, and this agent goes away.
+    healing::release_all(&state).await;
+
     // 3. Spawn detached. `setsid` detaches from the controlling terminal, and the
     //    final `&` + redirect to a log file ensures the script survives after
     //    pier-agent is killed by its own script.
@@ -1154,6 +1170,7 @@ async fn main() -> Result<()> {
     let docker = Docker::connect_with_local_defaults()
         .map_err(|e| anyhow::anyhow!("Docker connect failed: {e}"))?;
 
+    let healing = healing::Healing::load(&data_dir, port);
     let state = Arc::new(AgentState {
         token,
         docker,
@@ -1162,12 +1179,14 @@ async fn main() -> Result<()> {
         shell_runs: Arc::new(RwLock::new(HashMap::new())),
         jobs: Default::default(),
         stack_locks: Default::default(),
+        healing,
     });
 
     // What an earlier run left: its jobs are gone, their files are not.
     let _ = tokio::fs::remove_dir_all(format!("{}/jobs", state.data_dir)).await;
     tokio::spawn(stack_copy::clear_holders());
     jobs::start_gc_loop(state.clone());
+    healing::start(state.clone());
 
     // Periodically drop finished shell runs from the in-memory registry.
     // Core has already persisted them by then; keeping a 5-minute grace
@@ -1211,6 +1230,13 @@ async fn main() -> Result<()> {
         .route("/api/v1/agent/exec", post(exec_cmd))
         .route("/api/v1/agent/status", get(stack_status))
         .route("/api/v1/agent/promote", post(promote))
+        .route("/api/v1/agent/healing", get(healing::look))
+        .route("/api/v1/agent/healing/images", get(healing::images))
+        .route("/api/v1/agent/healing/traffic", get(healing::traffic))
+        .route("/api/v1/agent/healing/restart", post(healing::restart))
+        .route("/api/v1/agent/healing/sleep", post(healing::sleep))
+        .route("/api/v1/agent/healing/route", post(healing::route))
+        .route("/api/v1/agent/healing/wake", post(healing::wake_now))
         // Mesh: thin proxy into pier-net-helper. {op} is the helper op
         // name (install_wireguard, apply, …). Preflight is a read-only
         // check that doesn't round-trip through the helper.
@@ -1230,6 +1256,12 @@ async fn main() -> Result<()> {
             "/api/v1/agent/shell/{run_id}/cancel",
             post(shell::cancel_run),
         )
+        // Requests for sleeping services end here; none reaches the routes
+        // above.
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            healing::layer,
+        ))
         .with_state(state);
 
     // `[::]:PORT` binds both IPv4 and IPv6 on Linux by default

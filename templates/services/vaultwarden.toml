@@ -1,0 +1,64 @@
+[meta]
+id = "vaultwarden"
+name = "Vaultwarden"
+description = "Self-hosted password manager, compatible with Bitwarden apps"
+category = "service"
+icon = "vaultwarden"
+tags = ["passwords", "security", "bitwarden", "vault", "2fa"]
+long_description = """
+Vaultwarden is a lightweight password manager server written in Rust that speaks the Bitwarden API. The official Bitwarden browser extensions, desktop and mobile apps work with it: point them at your own domain and the encrypted vault stays on your server.
+
+Use it for a family or a small team that wants shared passwords, passkeys, TOTP codes, secure notes and attachments without a per-seat subscription. It is an independent project, not affiliated with Bitwarden Inc.
+
+How it works on Pier — port 80 behind Traefik. Everything (SQLite database, attachments, keys) is in the /data volume. HTTPS is required: the web vault does not work over plain HTTP, so attach a domain and set DOMAIN to https://your-domain. Create your account, then set SIGNUPS_ALLOWED to false in the Environment tab and Save & Redeploy, otherwise anyone who finds the address can register. The /admin page stays off unless you add an ADMIN_TOKEN variable.
+
+Back up the /data volume outside the server before you store real passwords in it: without that copy, losing the volume means losing the vault.
+
+Compared to alternatives — the official self-hosted Bitwarden server is heavier. KeePassXC keeps a local file and needs no server, but syncing and sharing are up to you.
+"""
+
+[docker]
+image = "vaultwarden/server:{{version}}"
+
+[ports.primary]
+internal = 80
+protocol = "tcp"
+description = "Web vault & API"
+
+[volumes.data]
+mount = "/data"
+
+# No [healthcheck]: the image ships one (/healthcheck.sh).
+
+[env]
+# Must be a full URL: Vaultwarden does not start with a DOMAIN that has no scheme.
+DOMAIN = { default = "http://localhost", description = "Public URL with the scheme: https://your-domain. Needed for attachments, passkeys and links" }
+SIGNUPS_ALLOWED = { default = "true", description = "true lets anyone register; set to false after creating your account" }
+
+[versions]
+available = ["1.38.0"]
+default = "1.38.0"
+
+[ui.fields.name]
+type = "text"
+label = "Service Name"
+required = true
+placeholder = "my-vaultwarden"
+
+[ui.fields.version]
+type = "select"
+label = "Version"
+options_from = "versions.available"
+
+[ui.fields.domain]
+type = "text"
+label = "Public URL (with https://)"
+placeholder = "https://vault.example.com"
+maps_to = "DOMAIN"
+
+[ui.fields.signups_allowed]
+type = "select"
+label = "Allow new sign-ups (turn off after creating your account)"
+options = ["true", "false"]
+default = "true"
+maps_to = "SIGNUPS_ALLOWED"
