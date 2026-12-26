@@ -72,16 +72,19 @@
 
         <div class="space-y-4">
             <!-- Update Progress -->
-            <div x-show="updating" x-cloak class="space-y-3">
+            <!-- Comes with an update that is already running in it. -->
+            <div x-show="updating" {% if not pier_run.running %}x-cloak{% endif %} class="space-y-3">
                 <div class="flex items-center gap-3">
                     <svg class="w-5 h-5 text-blue-500 spinner shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                     <div class="flex-1">
-                        <p class="text-sm font-medium text-gray-900 dark:text-white" x-text="progressMessage"></p>
-                        <p class="text-xs text-gray-500 mt-0.5" x-text="progressDetail"></p>
+                        <p class="text-sm font-medium text-gray-900 dark:text-white" x-text="progressMessage">{% if pier_run.running %}{{ t('settings_updates.updater_running') }}{% endif %}</p>
+                        <p class="text-xs text-gray-500 mt-0.5" x-text="progressDetail">{% if pier_run.running %}{{ t('settings_updates.updater_running_detail') }}{% endif %}</p>
                     </div>
+                    <!-- Only the server's own figure; the bar of the others is a guess. -->
+                    <span x-show="serverPercent" {% if not pier_run.running %}x-cloak{% endif %} class="text-sm font-medium text-gray-900 dark:text-white" x-text="progressPercent + '%'">{{ pier_run.percent }}%</span>
                 </div>
                 <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden">
-                    <div class="h-full bg-blue-500 rounded-full transition-all duration-500"
+                    <div class="h-full bg-blue-500 rounded-full transition-all duration-500" style="width: {{ pier_run.percent }}%"
                          :style="'width: ' + progressPercent + '%'"
                          :class="progressPercent >= 100 ? '' : 'animate-pulse'"></div>
                 </div>
@@ -206,7 +209,7 @@
                 <div class="flex items-center gap-3 shrink-0">
                     <span x-show="agent.state === 'current'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-500/10 text-green-600 dark:text-green-400">{{ t('agent_update.current') }}</span>
                     <span x-show="agent.state === 'outdated'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">{{ t('agent_update.outdated') }}</span>
-                    <span x-show="agent.state === 'updating'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 animate-pulse">{{ t('agent_update.updating') }}</span>
+                    <span x-show="agent.state === 'updating'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 animate-pulse">{{ t('agent_update.updating') }} <span x-text="(agent.percent || 0) + '%'"></span></span>
                     <span x-show="agent.state === 'offline'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">{{ t('agent_update.offline') }}</span>
                     <span x-show="agent.state === 'manual'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">{{ t('agent_update.manual') }}</span>
                     <span x-show="agent.state === 'unavailable'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">{{ t('agent_update.unavailable') }}</span>
@@ -350,6 +353,8 @@
 
 <script>
 // Texts of the components card, as JSON so quotes in a translation are safe.
+// Pier's own update as it was when the page was made.
+const PIER_RUN = {{ pier_run | tojson }};
 const UPDATES_TEXT = {
     checkedAt: {{ t('settings_updates.checked_at') | tojson }},
     neverChecked: {{ t('settings_updates.never_checked') | tojson }},
@@ -415,7 +420,7 @@ function agentUpdates() {
                 const agent = this.agents.find(a => a.id === id);
                 try {
                     await api('/api/v1/servers/' + id + '/agent-update', { method: 'POST' });
-                    if (agent) { agent.state = 'updating'; agent.error = null; }
+                    if (agent) { agent.state = 'updating'; agent.percent = 5; agent.error = null; }
                 } catch (e) {
                     toast((agent ? agent.name + ': ' : '') + e.message, 'error');
                 }
@@ -468,13 +473,14 @@ function updatesPage() {
         lastRunId: '',
 
         // Update install — one at a time, whichever component it is.
-        updating: false,
+        updating: PIER_RUN.running,
+        serverPercent: PIER_RUN.running,
         updateComplete: false,
         updateError: '',
         updateLog: '',
-        progressMessage: '',
-        progressDetail: '',
-        progressPercent: 0,
+        progressMessage: PIER_RUN.running ? '{{ t('settings_updates.updater_running') }}' : '',
+        progressDetail: PIER_RUN.running ? '{{ t('settings_updates.updater_running_detail') }}' : '',
+        progressPercent: PIER_RUN.percent,
 
         // Settings
         settings: { auto_check: true },
@@ -484,6 +490,9 @@ function updatesPage() {
         settingsLoaded: false,
 
         async init() {
+            // It loads itself again at the end; until then its news stay.
+            window.pierHold = () => this.updating || !!this.updateError;
+            if (PIER_RUN.running) this.joinUpdater(PIER_RUN);
             this.loadSystemInfo();
             this.loadSettings();
             this.loadUpdates();
@@ -493,7 +502,7 @@ function updatesPage() {
             // below, `install.sh` over ssh — shows up without a manual reload.
             // It also keeps uptime honest: the ticker below counts on from the
             // value it was handed, which is wrong the moment pier restarts.
-            this._infoInterval = setInterval(() => this.loadSystemInfo(), 60000);
+            this._infoInterval = setInterval(() => { this.loadSystemInfo(); this.lookForUpdater(); }, 60000);
         },
 
         // Reads version/build/uptime, retrying while pier is down.
@@ -707,6 +716,7 @@ function updatesPage() {
             this.updateComplete = false;
             this.notStarted = [];
             this.lastRun = '';
+            this.serverPercent = false;
             this.progressMessage = message;
             this.progressDetail = '';
             this.progressPercent = 20;
@@ -924,13 +934,32 @@ function updatesPage() {
             }
         },
 
+        // An update of Pier this page did not start: found when the page was
+        // made, or started since from another tab.
+        joinUpdater(run) {
+            this.completeDesc = UPDATES_TEXT.donePier;
+            this.followUpdater(run.pending ? (run.status && run.status.started_at) || '' : '', run.percent);
+        },
+
+        async lookForUpdater() {
+            if (this.updating) return;
+            try {
+                const res = await fetch('/api/v1/system/update-status');
+                const run = await res.json();
+                if (!res.ok || !run.running || this.updating) return;
+                this.startRun('');
+                this.joinUpdater(run);
+            } catch { /* restarting, or not an administrator */ }
+        },
+
         // Follow the root self-updater (runs the installer, restarts pier).
         // pier is down for part of it, so failed fetches are expected; only
         // the updater's own status decides success or failure.
-        async followUpdater(prevStarted) {
+        async followUpdater(prevStarted, percent = 5) {
             this.progressMessage = '{{ t('settings_updates.updater_running') }}';
             this.progressDetail = '{{ t('settings_updates.updater_running_detail') }}';
-            this.progressPercent = 30;
+            this.progressPercent = percent;
+            this.serverPercent = true;
             const deadline = Date.now() + 30 * 60 * 1000;
             while (Date.now() < deadline) {
                 await this.sleep(3000);
@@ -947,9 +976,8 @@ function updatesPage() {
                 if (!st.started_at || st.started_at === prevStarted) continue;
                 if (st.state === 'running') {
                     this.progressDetail = st.message || this.progressDetail;
-                    this.progressPercent = Math.min(85, this.progressPercent + 2);
+                    this.progressPercent = Math.max(this.progressPercent, r.percent);
                 } else if (st.state === 'success') {
-                    this.progressPercent = 90;
                     this.progressDetail = '{{ t('settings_updates.progress_reconnecting') }}';
                     this.pollReconnect();
                     return;

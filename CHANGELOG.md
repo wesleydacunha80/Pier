@@ -89,6 +89,12 @@ Update a running panel from **Settings → Updates**.
   put in `/opt/pier/bin`.
 
 ### Changed
+- Pages left open notice that Pier was updated and load themselves again. While
+  somebody is typing in one, or using it, it offers a *Reload* button instead.
+- A server's page keeps its list of containers and its status up to date.
+- Settings → Updates shows how far an update of Pier or of an agent is, in
+  percent, as told by the server. Reloading the page or opening it elsewhere
+  shows the update that is running, and *Update* cannot be pressed again.
 - Releases carry no new amd64 build of Pier itself for now, arm64 only
   (`pier-agent` and `pier-net-helper` come for both). On an x86_64 server the
   *Update* button reinstalls the last amd64 build; update from source there.

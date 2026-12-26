@@ -1,3 +1,7 @@
+use std::sync::LazyLock;
+
+use axum::http::{header, HeaderValue};
+use axum::response::Response;
 use minijinja::Environment;
 use rust_embed::RustEmbed;
 use sha2::{Digest, Sha256};
@@ -25,6 +29,7 @@ pub fn init_templates() -> Environment<'static> {
     // Inject version as a global variable available in all templates
     env.add_global("version", env!("CARGO_PKG_VERSION"));
     env.add_global("asset_v", asset_version());
+    env.add_global("page_v", PAGE_VERSION.as_str());
     env.add_global("large_backup_bytes", crate::backup::LARGE_BACKUP_BYTES);
 
     // Localization: `{{ t("key") }}` / `{{ t("key", name=value) }}` resolves
@@ -67,6 +72,37 @@ fn asset_version() -> String {
         }
     }
     hex::encode(hasher.finalize())[..10].to_string()
+}
+
+/// A stamp of the pages and static files of this build. Pages already open
+/// compare it with the one on every answer (see `base.html`), and so notice
+/// that Pier was updated.
+static PAGE_VERSION: LazyLock<String> = LazyLock::new(|| {
+    let mut hasher = Sha256::new();
+    for path in TemplateAssets::iter() {
+        if let Some(file) = TemplateAssets::get(&path) {
+            hasher.update(file.metadata.sha256_hash());
+        }
+    }
+    hasher.update(asset_version());
+    hasher.update(env!("CARGO_PKG_VERSION"));
+    hex::encode(hasher.finalize())[..10].to_string()
+});
+
+/// Puts [`PAGE_VERSION`] on an answer of the panel, and has browsers ask for
+/// a page again instead of showing the one they kept.
+pub async fn stamp(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    if let Ok(version) = HeaderValue::from_str(&PAGE_VERSION) {
+        headers.insert("x-pier-page", version);
+    }
+    let page = headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
+    if page && !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    response
 }
 
 /// Resolve content type from file extension.

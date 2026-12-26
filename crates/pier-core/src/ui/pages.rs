@@ -398,6 +398,7 @@ pub async fn updates_page(
     State(state): State<SharedState>,
     axum::Extension(user): axum::Extension<AuthUser>,
 ) -> PageResult {
+    let pier_run = crate::api::system::updater_run().await;
     render(
         &state,
         "settings/updates.html",
@@ -406,6 +407,7 @@ pub async fn updates_page(
             page => "updates",
             version => env!("CARGO_PKG_VERSION"),
             self_update_disabled => crate::api::system::self_update_disabled(),
+            pier_run => pier_run,
         },
     )
 }

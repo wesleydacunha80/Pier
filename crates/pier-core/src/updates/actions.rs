@@ -117,6 +117,13 @@ pub async fn busy() -> bool {
     .await
 }
 
+/// State of Pier's own update, from what its script last wrote.
+pub(crate) async fn pier_state(raw: &Value) -> &'static str {
+    let state = text(raw, "state");
+    let active = state == "running" && any_running(&["pier-updater.service".into()]).await;
+    effective_state(&state, age_secs(raw), active)
+}
+
 /// Ask the root script to run `action`. Returns `started_at` of the previous
 /// run, so that its leftover status is not taken for the new one.
 pub async fn request(action: Action) -> std::io::Result<String> {
@@ -155,9 +162,7 @@ pub async fn request_and_refresh(state: SharedState, action: Action) -> std::io:
 /// Progress of the last run of `action` as the panel shows it.
 pub async fn status(action: Action) -> Value {
     let raw = action.raw_status().await;
-    let age = chrono::DateTime::parse_from_rfc3339(&text(&raw, "updated_at"))
-        .map(|t| (chrono::Utc::now() - t.to_utc()).num_seconds().max(0) as u64)
-        .unwrap_or(0);
+    let age = age_secs(&raw);
     let state = text(&raw, "state");
     // Ask systemd only when its answer matters.
     let active = state == "running" && any_running(&[action.service()]).await;
@@ -225,6 +230,12 @@ pub async fn log(action: Action) -> String {
     tokio::fs::read_to_string(format!("{STATE_DIR}/{}.log", action.name()))
         .await
         .unwrap_or_default()
+}
+
+fn age_secs(raw: &Value) -> u64 {
+    chrono::DateTime::parse_from_rfc3339(&text(raw, "updated_at"))
+        .map(|t| (chrono::Utc::now() - t.to_utc()).num_seconds().max(0) as u64)
+        .unwrap_or(0)
 }
 
 fn text(v: &Value, key: &str) -> String {

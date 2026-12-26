@@ -100,11 +100,21 @@ sqlite3 -cmd '.timeout 5000' "$WORK/data/pier.db" \
     "INSERT INTO servers (id, name, host, port, agent_token, is_local, kind, agent_tls_fingerprint)
      VALUES ('far', 'far', '127.0.0.1', 3001, '$TOKEN', 0, 'agent', '$PRINT');"
 
+say "Pages and answers name the same build"
+curl -sk -b "$WORK/jar" -D "$WORK/headers" -o "$WORK/page" "$PANEL/updates"
+page=$(tr -d '\r' <"$WORK/headers" | sed -n 's/^x-pier-page: //p')
+[ -n "$page" ] && grep -q "mine = '$page'" "$WORK/page" || fail "the page does not name its build: $page"
+grep -qi '^cache-control: no-cache' "$WORK/headers" || fail "the page may be kept by a browser"
+grep -q 'const PIER_RUN = {.*"running":false' "$WORK/page" || fail "the page lacks the state of the update"
+is "build on an answer" "$(curl -skI "$PANEL/api/v1/health" -X GET | tr -d '\r' | sed -n 's/^x-pier-page: //p')" "$page"
+
 say "The released agent becomes the panel's"
 is state "$(agent state)" outdated
 docker run -d --name stays alpine sleep 600 >/dev/null
 api POST /servers/far/agent-update
 if api POST /servers/far/agent-update 2>/dev/null; then fail "a second update started"; fi
+percent=$(agent percent)
+[ "$percent" -ge 5 ] && [ "$percent" -lt 100 ] || fail "percent: $percent"
 wait_update
 is error "$(agent error)" null
 is state "$(agent state)" current
