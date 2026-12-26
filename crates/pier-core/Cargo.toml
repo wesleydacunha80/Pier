@@ -96,6 +96,10 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 subtle = { workspace = true }
 
+# SSH client (Quick Install)
+russh = { workspace = true }
+zeroize = { workspace = true }
+
 # Tar archive (Docker build context)
 tar = { workspace = true }
 

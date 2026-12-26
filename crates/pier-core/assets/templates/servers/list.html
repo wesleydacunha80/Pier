@@ -9,12 +9,24 @@
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('servers_list.heading') }}</h2>
             <p class="text-sm text-gray-500 mt-1">{{ t('servers_list.subtitle') }}</p>
         </div>
+        <div class="flex items-center gap-2">
+        {% if can_quick_install %}
+        <button @click="$dispatch('quick-install')"
+                class="px-4 py-2 text-sm font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg transition-colors">
+            {{ t('quick_install.button') }}
+        </button>
+        {% endif %}
         <button @click="showAdd = true; addKind = 'agent'; lastBootstrap = null; form = { name: '', host: '', port: 3001, url: '', api_token: '' }"
                 class="px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors flex items-center gap-1.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
             {{ t('servers_list.add_server') }}
         </button>
+        </div>
     </div>
+
+    {% if can_quick_install %}
+    {% include "servers/quick_install.html" %}
+    {% endif %}
 
     <!-- Mesh Network card.
          Lives above the Servers Grid so it's the first thing the

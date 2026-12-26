@@ -42,6 +42,7 @@ pub mod project_members;
 pub mod projects;
 pub mod promote;
 pub mod proxy;
+pub mod quick_install;
 pub mod registries;
 pub mod registry_admin;
 pub mod registry_settings;
@@ -690,6 +691,19 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         // Read-only server endpoints stay in `protected` so non-admins can
         // see what infrastructure exists in the UI.
         .route("/servers", post(servers::create))
+        // Quick Install: put the agent on a server over SSH.
+        .route(
+            "/servers/quick-install",
+            get(quick_install::list).post(quick_install::start),
+        )
+        .route(
+            "/servers/quick-install/host-key",
+            post(quick_install::host_key),
+        )
+        .route(
+            "/servers/quick-install/{id}",
+            get(quick_install::get).delete(quick_install::dismiss),
+        )
         .route("/servers/{id}", delete(servers::remove))
         .route("/servers/{id}/name", put(servers::rename))
         .route("/servers/{id}/test", post(servers::test_connection))

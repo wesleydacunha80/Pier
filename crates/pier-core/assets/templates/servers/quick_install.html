@@ -1,0 +1,268 @@
+<!-- Quick Install: put the agent on a server over SSH. Optional, next to the
+     command of the Add Server dialog. Opened by the `quick-install` window
+     event. The key stays in this component until it is sent, and is wiped when
+     the install starts or the dialog closes. -->
+<div x-data="quickInstall()" @quick-install.window="open()">
+    <!-- Running and recent installs: a way back after a reload -->
+    <template x-if="jobs.length > 0">
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-4 space-y-2">
+            <div class="text-sm font-medium text-gray-900 dark:text-white">{{ t('quick_install.recent') }}</div>
+            <template x-for="j in jobs" :key="j.id">
+                <div class="flex items-center justify-between gap-3 text-xs">
+                    <div class="min-w-0 truncate">
+                        <span class="font-medium text-gray-700 dark:text-gray-300" x-text="j.name"></span>
+                        <span class="text-gray-500 font-mono" x-text="j.host"></span>
+                        <span x-show="j.running" class="text-blue-500">{{ t('quick_install.running') }}</span>
+                        <span x-show="j.ok" class="text-green-600 dark:text-green-400">{{ t('quick_install.done_ok') }}</span>
+                        <span x-show="j.error" class="text-red-500" x-text="j.error"></span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button type="button" @click="follow(j.id)" class="text-blue-500 hover:text-blue-700">{{ t('quick_install.details') }}</button>
+                        <button type="button" x-show="!j.running" @click="dismiss(j.id)" class="text-gray-500">{{ t('quick_install.dismiss') }}</button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </template>
+
+    <div x-show="stage" x-cloak class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50" style="top:0;left:0">
+        <div role="dialog" aria-modal="true" aria-labelledby="quick-install-title"
+             class="bg-white dark:bg-gray-900 rounded-xl shadow-xl w-full max-w-lg p-6 space-y-4 overflow-y-auto" style="max-height:90vh">
+            <h3 id="quick-install-title" class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('quick_install.title') }}</h3>
+
+            <!-- 1. Where, and with which key -->
+            <template x-if="stage === 'form'">
+                <form class="space-y-4" autocomplete="off" @submit.prevent="askHostKey()">
+                    <p class="text-sm text-gray-500">{{ t('quick_install.desc') }}</p>
+                    <div>
+                        <label for="qi-name" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{{ t('quick_install.server_name') }}</label>
+                        <input id="qi-name" x-model="form.name" type="text" required maxlength="100"
+                               class="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="col-span-2">
+                            <label for="qi-host" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{{ t('quick_install.address') }}</label>
+                            <input id="qi-host" x-model="form.host" type="text" required placeholder="203.0.113.10" spellcheck="false" autocapitalize="off"
+                                   class="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div>
+                            <label for="qi-port" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{{ t('quick_install.ssh_port') }}</label>
+                            <input id="qi-port" x-model.number="form.ssh_port" type="number" required min="1" max="65535"
+                                   class="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+                    </div>
+                    <div>
+                        <label for="qi-user" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{{ t('quick_install.user') }}</label>
+                        <input id="qi-user" x-model="form.user" type="text" required placeholder="ubuntu" spellcheck="false" autocapitalize="off"
+                               class="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <p class="text-xs text-gray-500 mt-1">{{ t('quick_install.user_hint') }}</p>
+                    </div>
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="qi-key" class="block text-sm font-medium text-gray-600 dark:text-gray-400">{{ t('quick_install.private_key') }}</label>
+                            <button type="button" @click="$refs.keyFile.click()" class="text-xs text-blue-500 hover:text-blue-700">{{ t('quick_install.choose_file') }}</button>
+                            <input type="file" x-ref="keyFile" class="hidden" @change="readKey($event)">
+                        </div>
+                        <textarea id="qi-key" x-model="form.private_key" rows="4" required spellcheck="false" autocomplete="off" autocapitalize="off"
+                                  class="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                        <p class="text-xs text-gray-500 mt-1">{{ t('quick_install.private_key_hint') }}</p>
+                    </div>
+                    <div>
+                        <label for="qi-passphrase" class="block text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{{ t('quick_install.passphrase') }}</label>
+                        <input id="qi-passphrase" x-model="form.passphrase" type="password" autocomplete="new-password"
+                               class="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <p class="text-xs text-gray-500 mt-1">{{ t('quick_install.passphrase_hint') }}</p>
+                    </div>
+                    <p class="text-xs text-gray-500">{{ t('quick_install.key_notice') }}</p>
+                    <p class="text-xs text-gray-500">{{ t('quick_install.manual_note') }}</p>
+                    <p x-show="insecure" class="text-sm text-red-500">{{ t('quick_install.insecure') }}</p>
+                    <p x-show="error" x-text="error" role="alert" class="text-sm text-red-500"></p>
+                    <div class="flex justify-end gap-2 pt-2">
+                        <button type="button" @click="close()" class="px-4 py-2 text-sm text-gray-500">{{ t('common.cancel') }}</button>
+                        <button type="submit" :disabled="busy || insecure"
+                                class="px-4 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50">
+                            <span x-show="!busy">{{ t('quick_install.next') }}</span>
+                            <span x-show="busy">{{ t('quick_install.checking_host') }}</span>
+                        </button>
+                    </div>
+                </form>
+            </template>
+
+            <!-- 2. Is it the right server? -->
+            <template x-if="stage === 'confirm'">
+                <div class="space-y-4">
+                    <div class="bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-200 dark:border-yellow-500/30 rounded-lg p-4 space-y-2">
+                        <p class="text-sm font-medium text-yellow-800 dark:text-yellow-400">{{ t('quick_install.confirm_title') }}</p>
+                        <p class="text-xs text-yellow-800 dark:text-yellow-400">{{ t('quick_install.confirm_desc') }}</p>
+                        <div class="text-xs text-gray-500 font-mono" x-text="hostKey.host + ' : ' + hostKey.port + ' (' + hostKey.algorithm + ')'"></div>
+                        <div class="text-sm font-mono break-all select-all text-gray-900 dark:text-white" x-text="hostKey.fingerprint"></div>
+                    </div>
+                    <p class="text-xs text-gray-500">{{ t('quick_install.confirm_howto') }}</p>
+                    <pre class="bg-gray-50 dark:bg-gray-800 rounded px-3 py-2 text-xs font-mono text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-all select-all" x-text="fingerprintCommand()"></pre>
+                    <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+                        <input type="checkbox" x-model="confirmed">
+                        <span>{{ t('quick_install.confirm_check') }}</span>
+                    </label>
+                    <p x-show="error" x-text="error" role="alert" class="text-sm text-red-500"></p>
+                    <div class="flex justify-end gap-2 pt-2">
+                        <button type="button" @click="close()" class="px-4 py-2 text-sm text-gray-500">{{ t('common.cancel') }}</button>
+                        <button type="button" @click="stage = 'form'; error = ''" :disabled="busy" class="px-4 py-2 text-sm text-gray-500">{{ t('quick_install.back') }}</button>
+                        <button type="button" @click="start()" :disabled="!confirmed || busy"
+                                class="px-4 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50">{{ t('quick_install.start') }}</button>
+                    </div>
+                </div>
+            </template>
+
+            <!-- 3. Progress and outcome -->
+            <template x-if="stage === 'progress' && job">
+                <div class="space-y-4">
+                    <div class="text-sm text-gray-700 dark:text-gray-300">
+                        <span class="font-medium" x-text="job.name"></span>
+                        <span class="text-gray-500 font-mono" x-text="job.user + ' @ ' + job.host"></span>
+                    </div>
+                    <div role="status" class="text-sm font-medium">
+                        <div x-show="job.running" class="text-blue-500">
+                            <span x-show="job.step === 'connecting'">{{ t('quick_install.step_connecting') }}</span>
+                            <span x-show="job.step === 'checking'">{{ t('quick_install.step_checking') }}</span>
+                            <span x-show="job.step === 'installing'">{{ t('quick_install.step_installing') }}</span>
+                            <span x-show="job.step === 'verifying'">{{ t('quick_install.step_verifying') }}</span>
+                        </div>
+                        <div x-show="job.ok" class="text-green-600 dark:text-green-400">{{ t('quick_install.done_ok') }}</div>
+                        <div x-show="job.error" class="text-red-500">
+                            <div>{{ t('quick_install.done_failed') }}</div>
+                            <div class="mt-1" x-text="job.error"></div>
+                        </div>
+                    </div>
+                    <p x-show="job.error && job.server_id" class="text-xs text-gray-500">{{ t('quick_install.server_kept') }}</p>
+                    <div x-show="job.lines.length > 0">
+                        <div class="text-xs text-gray-500 mb-1">{{ t('quick_install.output') }}</div>
+                        <pre x-ref="output" class="bg-gray-50 dark:bg-gray-800 rounded px-3 py-2 text-xs font-mono text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-all overflow-y-auto" style="max-height:40vh" x-text="job.lines.join('\n')"></pre>
+                    </div>
+                    <p x-show="error" x-text="error" role="alert" class="text-sm text-red-500"></p>
+                    <p x-show="job.running" class="text-xs text-gray-500">{{ t('quick_install.background_note') }}</p>
+                    <div class="flex justify-end pt-2">
+                        <button type="button" @click="close()" class="px-4 py-2 text-sm font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">{{ t('quick_install.close') }}</button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+</div>
+
+<script>
+function quickInstall() {
+    const empty = () => ({ name: '', host: '', ssh_port: 22, user: '', private_key: '', passphrase: '' });
+    return {
+        stage: '',          // '' closed, form, confirm, progress
+        form: empty(),
+        hostKey: { algorithm: '', fingerprint: '', host: '', port: 0 },
+        confirmed: false,
+        busy: false,
+        error: '',
+        job: null,
+        watch: 0,           // which follow() is the current one
+        jobs: [],
+        // Over plain HTTP the key would cross the network readable.
+        insecure: !window.isSecureContext,
+
+        async init() {
+            await this.refreshJobs();
+            setInterval(() => { if (this.jobs.some(j => j.running)) this.refreshJobs(); }, 5000);
+        },
+        async refreshJobs() {
+            try { this.jobs = await api('/api/v1/servers/quick-install'); } catch { /* the page works without it */ }
+        },
+        open() {
+            this.form = empty();
+            this.error = '';
+            this.stage = 'form';
+        },
+        close() {
+            this.stage = '';
+            this.watch++;
+            this.form = empty();
+            this.refreshJobs();
+        },
+        async readKey(event) {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (file && file.size <= 65536) this.form.private_key = await file.text();
+        },
+        async askHostKey() {
+            if (this.busy) return;
+            const form = this.form, host = form.host, port = form.ssh_port;
+            this.busy = true;
+            this.error = '';
+            try {
+                const hostKey = await api('/api/v1/servers/quick-install/host-key', {
+                    method: 'POST',
+                    body: JSON.stringify({ host, ssh_port: port }),
+                });
+                // Closed, or another address typed meanwhile.
+                if (this.stage !== 'form' || this.form !== form || form.host !== host || form.ssh_port !== port) return;
+                this.hostKey = { ...hostKey, host, port };
+                this.confirmed = false;
+                this.stage = 'confirm';
+            } catch (e) {
+                this.error = e.message;
+            } finally {
+                this.busy = false;
+            }
+        },
+        fingerprintCommand() {
+            // The host key file of the kind the server presented.
+            const kind = this.hostKey.algorithm.startsWith('ecdsa') ? 'ecdsa'
+                : this.hostKey.algorithm.includes('rsa') ? 'rsa' : 'ed25519';
+            return 'ssh-keygen -lf /etc/ssh/ssh_host_' + kind + '_key.pub';
+        },
+        async start() {
+            if (this.busy || !this.confirmed) return;
+            this.busy = true;
+            this.error = '';
+            try {
+                const res = await api('/api/v1/servers/quick-install', {
+                    method: 'POST',
+                    body: JSON.stringify({ ...this.form, host_key: this.hostKey.fingerprint }),
+                });
+                this.form = empty();
+                if (this.stage === 'confirm') await this.follow(res.id);
+                else await this.refreshJobs();
+            } catch (e) {
+                // Most often the key or its passphrase: back to where they are.
+                if (this.stage === 'confirm') { this.stage = 'form'; this.error = e.message; }
+                else toast(e.message, 'error');
+            } finally {
+                this.busy = false;
+            }
+        },
+        async follow(id) {
+            this.error = '';
+            this.job = { id, name: '', host: '', user: '', step: 'connecting', running: true, ok: false, error: null, server_id: null, lines: [] };
+            this.stage = 'progress';
+            const watch = ++this.watch;
+            const watching = () => this.watch === watch;
+            while (watching()) {
+                try {
+                    const job = await api('/api/v1/servers/quick-install/' + encodeURIComponent(id));
+                    if (!watching()) return;
+                    this.job = job;
+                    this.error = '';
+                    this.$nextTick(() => { const o = this.$refs.output; if (o) o.scrollTop = o.scrollHeight; });
+                    if (!job.running) break;
+                } catch (e) {
+                    if (!watching()) return;
+                    this.error = e.message;
+                    // Gone: Pier was restarted, and the install with it.
+                    if (e.status === 404) { this.job.running = false; break; }
+                }
+                await new Promise(resolve => setTimeout(resolve, 1500));
+            }
+            this.refreshJobs();
+        },
+        async dismiss(id) {
+            try { await api('/api/v1/servers/quick-install/' + encodeURIComponent(id), { method: 'DELETE' }); } catch (e) { toast(e.message, 'error'); }
+            await this.refreshJobs();
+        },
+    };
+}
+</script>

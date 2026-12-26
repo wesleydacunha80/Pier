@@ -228,6 +228,51 @@ The two Traefik ports can be changed in *Settings → Proxy*. Port 80 has to be 
 
 ---
 
+## Adding a server
+
+A server managed by this Pier runs only the agent, on Ubuntu or Debian, x86_64
+or ARM64. Its firewall, and its provider's, must let Pier's server reach port
+3001 (TCP). There are two ways to install the agent, and both run the same script.
+
+**By hand.** *Servers → Add Server* gives a command to run on the server as root.
+It is valid for one hour.
+
+### Quick Install
+
+*Servers → Quick Install* runs the script for you over SSH. Only global admins
+have it, and the panel has to be open over HTTPS.
+
+1. Enter a name, the server's address, SSH port and user, and the private key you
+   log in with (OpenSSH, PEM or PuTTY format), with its passphrase if it has one.
+   The user is `root` or one that can run `sudo` without a password, such as
+   `ubuntu` on most cloud images. Logging in with a password is not supported.
+2. Compare the fingerprint shown with the server's own. To see that one, run this
+   on the server, for example in the provider's web console (for another kind of
+   key, the panel shows the command to use):
+
+   ```bash
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   If they differ, stop: something else answers at that address.
+3. Follow the output. You can close the window; the install goes on and its result
+   stays on the Servers page until Pier restarts, and in the audit log. If Pier
+   itself restarts during an install, remove the pending server and start again.
+
+What happens to the key: it is sent to Pier over HTTPS, kept in memory until Pier
+has logged in, and then dropped. It is never written to the database, a file, a
+log or a command line.
+
+| Message | What to do |
+|---------|------------|
+| Cannot run sudo without a password | Log in as `root`, or run `echo "USER ALL=(ALL) NOPASSWD:ALL" \| sudo tee /etc/sudoers.d/pier-install` on the server and delete that file after the install |
+| Pier cannot connect to the agent on port 3001 | Open TCP port 3001 for Pier's address in the provider's rules and on the server, then press *Test*. Oracle Cloud images also block it in the server's own `iptables` |
+| The output says `no alternative certificate subject name matches` | Pier's server is behind NAT (common on Oracle Cloud and AWS) and its certificate does not cover its public address. This stops the install by hand too. On Pier's server, add `PIER_PANEL_DOMAIN=<public IP>` to `/opt/pier/.env`, move `/opt/pier/data/tls/cert.pem` and `key.pem` away and run `sudo systemctl restart pier`; the browser asks to accept the new certificate |
+| This server already has a Pier agent | If the server is in this Pier's list, leave it: a new install would cut it off. See [Updating the agents](#updating-the-agents). Otherwise run `sudo systemctl disable --now pier-agent && sudo rm /etc/systemd/system/pier-agent.service` on it, then try again |
+| This Pier has no agent for the server's processor | Put `pier-agent-linux-amd64` (or `-arm64`) and `pier-net-helper-linux-amd64` (or `-arm64`) from the release in `/opt/pier/bin` on Pier's server. For the same processor as Pier's server, name them just `pier-agent` and `pier-net-helper`. If Pier was installed with the one-liner on ARM, *Settings → Updates* does all this |
+
+---
+
 ## Updating Pier
 
 **Installed with the one-liner (1.4.3+):** update from the panel — *Settings → Updates*, the *Update* button in the Pier row. A root service (`pier-updater`) re-runs the official installer, which refreshes the binaries (`pier`, `pier-net-helper`, `pier-agent`), their systemd units, BuildKit and railpack, then restarts Pier. `.env` and `/opt/pier/data` are preserved.
