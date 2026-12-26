@@ -92,6 +92,11 @@ Update a running panel from **Settings → Updates**.
   update is seen without clearing the browser cache.
 
 ### Fixed
+- The agent installs on a server when Pier's own server is behind NAT, as on
+  Oracle Cloud and AWS. The certificate of such a panel does not name its public
+  address, and the install script stopped with "no alternative certificate
+  subject name matches". It now checks the same certificate by the name
+  `localhost`, which it always has. Nothing has to be changed on Pier's server.
 - Stop, Start, Restart and Redeploy act on the server where the service runs, and
   on each of them when its replicas or cluster nodes are on several. So does
   "Save & Redeploy", except for clusters. They used the Docker of the main server

@@ -1549,6 +1549,25 @@ pub async fn stop_on_server(
     Ok(Json(data))
 }
 
+/// Part of the install script: a panel behind NAT does not know its public
+/// address when it makes its certificate, so the certificate lacks it and curl
+/// refuses the panel. It always names `localhost`, so then the script asks for
+/// that name while still connecting to `authority`. The certificate is checked
+/// against the pinned one either way.
+fn nat_block(authority: &str, port: u16) -> String {
+    format!(
+        r#"PIER_TLS=(--cacert "$PIER_CACERT")
+TLS_CHECK=0
+curl -sS --max-time 20 -o /dev/null "${{PIER_TLS[@]}}" "$PIER_CORE_URL/api/v1/health" 2>/dev/null || TLS_CHECK=$?
+# 60: certificate refused. Before curl 7.62, 51: it is for another name.
+if [ "$TLS_CHECK" = 60 ] || [ "$TLS_CHECK" = 51 ]; then
+    echo "The panel's certificate does not name this address: checking it as localhost."
+    PIER_TLS+=(--connect-to "localhost:{port}:{authority}")
+    PIER_CORE_URL="https://localhost:{port}"
+fi"#
+    )
+}
+
 /// GET /api/v1/servers/install-script — generate agent install script.
 ///
 /// Embeds pier-core's self-signed cert PEM inline as a trust anchor for
@@ -1647,7 +1666,7 @@ pub async fn install_script(
         None
     };
 
-    let (scheme, cacert_block, cacert_arg) = match &cert_pem {
+    let (scheme, cacert_block, nat_block, cacert_arg) = match &cert_pem {
         Some(pem) => {
             // Heredoc body with the PEM. `'PIER_PEM'` (quoted) prevents shell
             // expansion of any unlikely `$`/backtick in the cert. Cert ends in
@@ -1660,11 +1679,17 @@ pub async fn install_script(
                  PIER_PEM\n\
                  trap 'rm -f \"$PIER_CACERT\"' EXIT",
             );
-            ("https", block, "--cacert \"$PIER_CACERT\"")
+            (
+                "https",
+                block,
+                nat_block(&server_authority, pier_port),
+                "\"${PIER_TLS[@]}\"",
+            )
         }
         None => (
             "http",
             "# WARNING: pier-core TLS is disabled — calls are plaintext.".to_string(),
+            String::new(),
             "",
         ),
     };
@@ -1704,6 +1729,7 @@ esac
 echo "=== Pier Agent Installer ==="
 echo "Core server: $PIER_CORE_URL"
 echo "Server id:   $SERVER_ID"
+{nat_block}
 
 # 1. Install Docker if not present
 if ! command -v docker &>/dev/null; then
@@ -2021,6 +2047,50 @@ pub(crate) fn get_server_info(state: &SharedState, id: &str) -> Result<AgentConn
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Runs [`nat_block`] with a `curl` that ends with `exit`, and returns the
+    /// address and the options the rest of the script then uses.
+    #[cfg(unix)]
+    fn after_nat_block(authority: &str, exit: u8) -> (String, String) {
+        let script = format!(
+            "set -euo pipefail\ncurl() {{ return {exit}; }}\nPIER_CACERT=/ca\n\
+             PIER_CORE_URL=https://{authority}\n{}\n\
+             echo \"$PIER_CORE_URL\"; echo \"${{PIER_TLS[*]}}\"",
+            nat_block(authority, 8443)
+        );
+        let out = std::process::Command::new("bash")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        let mut lines = text.lines().rev();
+        let options = lines.next().unwrap().to_string();
+        (lines.next().unwrap().to_string(), options)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_panel_behind_nat_is_checked_as_localhost() {
+        // Reached, or down: as before. Only a refused certificate changes it.
+        for exit in [0, 7, 28] {
+            assert_eq!(
+                after_nat_block("192.0.2.1:8443", exit),
+                ("https://192.0.2.1:8443".into(), "--cacert /ca".into())
+            );
+        }
+        for exit in [51, 60] {
+            for authority in ["192.0.2.1:8443", "[2001:db8::1]:8443"] {
+                assert_eq!(
+                    after_nat_block(authority, exit),
+                    (
+                        "https://localhost:8443".into(),
+                        format!("--cacert /ca --connect-to localhost:8443:{authority}")
+                    )
+                );
+            }
+        }
+    }
 
     #[test]
     fn an_agent_gets_the_binary_of_its_own_architecture() {
