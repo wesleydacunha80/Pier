@@ -2876,6 +2876,7 @@ errors:
     main_server_only: "Isso só pode ser feito em serviços que rodam no servidor principal, não em outro"
     rename_unsupported: "Este serviço não pode ser renomeado: ele tem réplicas, é um cluster ou é um app que roda em outro servidor"
     rename_volume_unreadable: "O serviço não foi renomeado: o volume %{volume} está escrito no arquivo compose de um jeito que o Pier não consegue manter com o novo nome. Dê a ele um `name:` lá primeiro."
+    kept_volume_unreadable: "Não iniciado: este serviço foi renomeado e mantém os volumes do primeiro nome, mas o volume %{volume} está escrito no arquivo compose de um jeito que o Pier não consegue nomear. Dê a ele um `name:` lá."
     agent_stop_failed: "O agente não conseguiu parar o serviço (%{status}): %{error}"
     server_compose_missing: "Falta o arquivo compose deste servidor. Crie o serviço de novo para rodá-lo aqui."
     network_not_found: Rede %{name} não encontrada

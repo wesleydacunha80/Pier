@@ -167,6 +167,19 @@ pub(crate) async fn prepare_arriving_stack(
     (with_pier_init(state, service_id, &yaml).await, stored)
 }
 
+/// A renamed service runs on the volumes it had (see `deploy::rename`). Its
+/// file is made again from the catalog when its environment changes, so the
+/// names go in on every start. Refused when one cannot be written: the
+/// service would start on new, empty volumes.
+pub(crate) fn with_kept_volumes(state: &AppState, service_id: &str, yaml: &str) -> Result<String> {
+    crate::deploy::rename::kept(state, service_id, yaml).map_err(|volume| {
+        anyhow::anyhow!(crate::i18n::te_args(
+            "errors.resources.kept_volume_unreadable",
+            &[("volume", &volume)],
+        ))
+    })
+}
+
 /// Materialize `.env` from the service's encrypted `env_json` and run
 /// `docker compose up -d`.
 pub async fn deploy_service_stack(
@@ -176,7 +189,8 @@ pub async fn deploy_service_stack(
     yaml: &str,
     auth: ComposeAuth,
 ) -> Result<String> {
-    let yaml = prepare_service_stack(state, service_id, stack_name, yaml).await;
+    let yaml = with_kept_volumes(state, service_id, yaml)?;
+    let yaml = prepare_service_stack(state, service_id, stack_name, &yaml).await;
     compose::deploy_stack(stack_name, &yaml, &state.config, auth).await
 }
 
@@ -191,7 +205,8 @@ pub async fn deploy_service_stack_with_progress(
     auth: ComposeAuth,
     progress: tokio::sync::mpsc::UnboundedSender<String>,
 ) -> Result<String> {
-    let yaml = prepare_service_stack(state, service_id, stack_name, yaml).await;
+    let yaml = with_kept_volumes(state, service_id, yaml)?;
+    let yaml = prepare_service_stack(state, service_id, stack_name, &yaml).await;
     compose::deploy_stack_with_progress(stack_name, &yaml, &state.config, auth, progress).await
 }
 
@@ -204,6 +219,7 @@ pub async fn deploy_service_stack_no_cache(
     yaml: &str,
     auth: ComposeAuth,
 ) -> Result<String> {
-    let yaml = prepare_service_stack(state, service_id, stack_name, yaml).await;
+    let yaml = with_kept_volumes(state, service_id, yaml)?;
+    let yaml = prepare_service_stack(state, service_id, stack_name, &yaml).await;
     compose::deploy_stack_no_cache(stack_name, &yaml, &state.config, auth).await
 }

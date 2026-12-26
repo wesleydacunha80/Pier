@@ -559,6 +559,14 @@ pub(crate) async fn agent_up(
     progress: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> AppResult<String> {
     use super::remote;
+    // The volumes a renamed service kept, as on this server.
+    let kept = super::rename::kept(state, service_id, yaml).map_err(|volume| {
+        AppError::BadRequest(crate::i18n::te_args(
+            "errors.resources.kept_volume_unreadable",
+            &[("volume", &volume)],
+        ))
+    })?;
+    let yaml = kept.as_str();
     let mut watch = remote::Kept {
         text: String::new(),
         listener: progress,

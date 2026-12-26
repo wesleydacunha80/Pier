@@ -7301,13 +7301,17 @@ async fn rename_service(
     if crate::deploy::placement::is_split(&yaml) {
         return Err(unsupported());
     }
-    let new_yaml =
-        crate::deploy::rename::compose(&yaml, &old_stack, &new_stack).map_err(|volume| {
-            AppError::BadRequest(crate::i18n::te_args(
-                "errors.resources.rename_volume_unreadable",
-                &[("volume", &volume)],
-            ))
-        })?;
+    // The volumes are those of the first name the service had, whatever it was
+    // renamed to since.
+    let kept = with_db(&state, |db| Ok(crate::deploy::rename::kept_project_in(db, &id)))?;
+    let project = kept.unwrap_or_else(|| crate::docker::stack_copy::project_of(&old_stack));
+    let renamed = crate::deploy::rename::compose(&yaml, &project, &old_stack, &new_stack);
+    let new_yaml = renamed.map_err(|volume| {
+        AppError::BadRequest(crate::i18n::te_args(
+            "errors.resources.rename_volume_unreadable",
+            &[("volume", &volume)],
+        ))
+    })?;
 
     // Nothing is stopped while a server it runs on does not answer.
     crate::deploy::placement::require_ready(&state, &id).await?;
@@ -7340,14 +7344,14 @@ async fn rename_service(
     // 3. The name, the file, and the container the routes and the logs go by.
     with_db(&state, |db| {
         db.execute(
-            "UPDATE services SET name = ?1, compose_content = ?2,
+            "UPDATE services SET name = ?1, compose_content = ?2, volume_project = ?6,
                     container_id = CASE
                         WHEN substr(container_id, 1, length(?4)) = ?4
                         THEN ?5 || substr(container_id, length(?4) + 1)
                         ELSE container_id END,
                     updated_at = datetime('now')
              WHERE id = ?3",
-            rusqlite::params![new_name, new_yaml, id, old_stack, new_stack],
+            rusqlite::params![new_name, new_yaml, id, old_stack, new_stack, project],
         )?;
         Ok(())
     })?;

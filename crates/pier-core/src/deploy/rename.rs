@@ -5,18 +5,54 @@
 //! `<project>_<key>`, and the project is the stack. Brought up under another
 //! name, the same file gets new, empty volumes and the data stays behind in the
 //! old ones. So a rename writes the names the volumes have now into the file.
+//!
+//! The file does not stay as the rename left it: a catalog service's is made
+//! again from the catalog when its environment changes. So the service also
+//! remembers the project its volumes are of, and every start writes the names
+//! in again.
 
-use crate::docker::stack_copy::project_of;
+use crate::state::AppState;
 
 /// The compose file of `old_stack` as `new_stack` runs it: its containers by
-/// the new name, its volumes the ones it has. `Err` names a volume that is
-/// written in a way this cannot give a name to.
-pub(crate) fn compose(yaml: &str, old_stack: &str, new_stack: &str) -> Result<String, String> {
-    let pinned = pin_volumes(yaml, &project_of(old_stack))?;
+/// the new name, its volumes the ones it has in `project`. `Err` names a volume
+/// that is written in a way this cannot give a name to.
+pub(crate) fn compose(
+    yaml: &str,
+    project: &str,
+    old_stack: &str,
+    new_stack: &str,
+) -> Result<String, String> {
+    let pinned = pin_volumes(yaml, project)?;
     Ok(pinned.replace(
         &format!("container_name: {old_stack}"),
         &format!("container_name: {new_stack}"),
     ))
+}
+
+/// The project a renamed service keeps its volumes from: the one of the name
+/// it had before its first rename. `None` for a service never renamed.
+pub(crate) fn kept_project_in(db: &rusqlite::Connection, service_id: &str) -> Option<String> {
+    db.query_row(
+        "SELECT volume_project FROM services WHERE id = ?1",
+        [service_id],
+        |row| row.get::<_, Option<String>>(0),
+    )
+    .ok()
+    .flatten()
+    .filter(|project| !project.is_empty())
+}
+
+/// `yaml` as the service is started: with the volumes it kept through a rename.
+pub(crate) fn kept(state: &AppState, service_id: &str, yaml: &str) -> Result<String, String> {
+    let project = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| kept_project_in(&db, service_id));
+    match project {
+        Some(project) => pin_volumes(yaml, &project),
+        None => Ok(yaml.to_string()),
+    }
 }
 
 fn indent_of(line: &str) -> usize {
@@ -121,12 +157,13 @@ fn pin_volumes(yaml: &str, project: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::docker::stack_copy::project_of;
 
     const CATALOG: &str = "services:\n  vault:\n    image: vaultwarden/server:1.38.0\n    container_name: pier-vault\n    volumes:\n      - data:/data\n    networks:\n      - pier-net\nvolumes:\n  data:\nnetworks:\n  pier-net:\n    external: true\n";
 
     #[test]
     fn a_renamed_service_keeps_its_volume() {
-        let renamed = compose(CATALOG, "pier-vault", "pier-senhas").unwrap();
+        let renamed = compose(CATALOG, "pier-vault", "pier-vault", "pier-senhas").unwrap();
         assert!(renamed.contains("    container_name: pier-senhas\n"));
         assert!(renamed.contains("volumes:\n  data:\n    name: pier-vault_data\nnetworks:\n"));
         // The mount in the service is not a volume's definition.
@@ -136,17 +173,44 @@ mod tests {
 
     #[test]
     fn a_second_rename_keeps_the_first_volume() {
-        let once = compose(CATALOG, "pier-vault", "pier-senhas").unwrap();
-        let twice = compose(&once, "pier-senhas", "pier-cofre").unwrap();
+        let once = compose(CATALOG, "pier-vault", "pier-vault", "pier-senhas").unwrap();
+        let twice = compose(&once, "pier-vault", "pier-senhas", "pier-cofre").unwrap();
         assert!(twice.contains("    container_name: pier-cofre\n"));
         assert!(twice.contains("  data:\n    name: pier-vault_data\n"));
         assert!(!twice.contains("pier-senhas"));
     }
 
     #[test]
+    fn a_file_made_again_from_the_catalog_keeps_the_first_volume() {
+        // What an environment change stores for the renamed service.
+        let made_again = CATALOG.replace("pier-vault", "pier-senhas");
+        let twice = compose(&made_again, "pier-vault", "pier-senhas", "pier-cofre").unwrap();
+        assert!(twice.contains("  data:\n    name: pier-vault_data\n"));
+        // And what every start makes of it.
+        let started = pin_volumes(&made_again, "pier-vault").unwrap();
+        assert!(started.contains("  data:\n    name: pier-vault_data\n"));
+        assert_eq!(pin_volumes(&started, "pier-vault").unwrap(), started);
+    }
+
+    #[test]
+    fn only_a_renamed_service_has_a_project_to_keep() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE services (id TEXT, volume_project TEXT);
+             INSERT INTO services VALUES ('renamed', 'pier-vault'), ('new', NULL), ('blank', '');",
+        )
+        .unwrap();
+        let kept = kept_project_in(&db, "renamed");
+        assert_eq!(kept.as_deref(), Some("pier-vault"));
+        for never in ["new", "blank", "missing"] {
+            assert_eq!(kept_project_in(&db, never), None, "{never}");
+        }
+    }
+
+    #[test]
     fn every_container_of_a_stack_is_renamed() {
         let yaml = "services:\n  a:\n    container_name: pier-db-node-1\n  b:\n    container_name: pier-db-node-2\n";
-        let renamed = compose(yaml, "pier-db", "pier-main").unwrap();
+        let renamed = compose(yaml, "pier-db", "pier-db", "pier-main").unwrap();
         assert!(renamed.contains("container_name: pier-main-node-1"));
         assert!(renamed.contains("container_name: pier-main-node-2"));
     }
@@ -190,7 +254,8 @@ mod tests {
     #[test]
     fn the_project_is_the_one_compose_makes_of_the_stack() {
         let yaml = "volumes:\n  data:\n";
-        let renamed = compose(yaml, "pier-My.App", "pier-x").unwrap();
+        let project = project_of("pier-My.App");
+        let renamed = compose(yaml, &project, "pier-My.App", "pier-x").unwrap();
         assert!(renamed.contains("name: pier-myapp_data"));
     }
 }

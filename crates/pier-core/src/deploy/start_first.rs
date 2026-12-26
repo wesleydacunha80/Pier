@@ -241,7 +241,11 @@ pub(crate) async fn redeploy(
 ) -> Option<anyhow::Result<String>> {
     let lock = rollout_lock(service_id);
     let _rollout = lock.lock().await;
-    let yaml = crate::docker::prepare_service_stack(state, service_id, stack_name, yaml).await;
+    let yaml = match crate::docker::with_kept_volumes(state, service_id, yaml) {
+        Ok(yaml) => yaml,
+        Err(e) => return Some(Err(e)),
+    };
+    let yaml = crate::docker::prepare_service_stack(state, service_id, stack_name, &yaml).await;
     let stack_dir = stack_dir(state, stack_name);
     let Some(plan) = plan(state, service_id, stack_name, &yaml).await else {
         if wants_latest_image(state, service_id) {

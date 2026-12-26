@@ -2921,6 +2921,7 @@ errors:
     main_server_only: "Das geht nur bei Services, die auf dem Hauptserver laufen, nicht auf einem anderen"
     rename_unsupported: "Dieser Service kann nicht umbenannt werden: Er hat Replikate, ist ein Cluster oder eine App, die auf einem anderen Server läuft"
     rename_volume_unreadable: "Der Service wurde nicht umbenannt: Das Volume %{volume} steht so in der Compose-Datei, dass Pier es unter einem neuen Namen nicht beibehalten kann. Geben Sie ihm dort zuerst ein `name:`."
+    kept_volume_unreadable: "Nicht gestartet: Dieser Service wurde umbenannt und behält die Volumes seines ersten Namens, aber das Volume %{volume} steht so in der Compose-Datei, dass Pier ihm diesen Namen nicht geben kann. Geben Sie ihm dort ein `name:`."
     agent_stop_failed: "Der Agent konnte den Service nicht stoppen (%{status}): %{error}"
     server_compose_missing: "Die Compose-Datei für diesen Server fehlt. Erstellen Sie den Service neu, um ihn hier auszuführen."
     network_not_found: Netzwerk %{name} nicht gefunden

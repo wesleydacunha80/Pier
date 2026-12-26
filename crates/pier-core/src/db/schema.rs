@@ -1763,6 +1763,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_service_moves_service ON service_moves(service_id);
     "#,
+    // Migration 80: the Compose project a renamed service keeps its volumes
+    // from (see `deploy/rename.rs`). NULL for one that was never renamed.
+    r#"
+    ALTER TABLE services ADD COLUMN volume_project TEXT;
+    "#,
 ];
 
 /// One-time cleanup of `port_allocations` rows that repeat a container port.
