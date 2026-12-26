@@ -7303,7 +7303,9 @@ async fn rename_service(
     }
     // The volumes are those of the first name the service had, whatever it was
     // renamed to since.
-    let kept = with_db(&state, |db| Ok(crate::deploy::rename::kept_project_in(db, &id)))?;
+    let kept = with_db(&state, |db| {
+        Ok(crate::deploy::rename::kept_project_in(db, &id))
+    })?;
     let project = kept.unwrap_or_else(|| crate::docker::stack_copy::project_of(&old_stack));
     let renamed = crate::deploy::rename::compose(&yaml, &project, &old_stack, &new_stack);
     let new_yaml = renamed.map_err(|volume| {
