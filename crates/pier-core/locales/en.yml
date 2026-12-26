@@ -62,8 +62,6 @@ layout:
   docker_outdated: "Docker %{version} on this server is older than 29.10. A future Pier update will require Docker 29.10 or newer, so update Docker before then."
   open_updates: "Open Updates"
   updates_badge: "Updates: %{count}"
-  page_outdated: "Pier was updated. Reload to use the new version of this page."
-  page_reload: "Reload"
 
 # Login + two-factor screen (login.html).
 login:

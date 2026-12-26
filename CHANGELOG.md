@@ -89,8 +89,8 @@ Update a running panel from **Settings → Updates**.
   put in `/opt/pier/bin`.
 
 ### Changed
-- Pages left open notice that Pier was updated and load themselves again. While
-  somebody is typing in one, or using it, it offers a *Reload* button instead.
+- Pages left open notice that Pier was updated and load themselves again. One
+  that is in use, or holds text not sent yet, waits until that is done.
 - A server's page keeps its list of containers and its status up to date.
 - Settings → Updates shows how far an update of Pier or of an agent is, in
   percent, as told by the server. Reloading the page or opening it elsewhere

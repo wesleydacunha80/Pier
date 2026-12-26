@@ -52,29 +52,38 @@
             });
         })();
         /* Every answer names the pages this Pier has. Once they are not the
-           ones this page came from, Pier was updated: the page loads itself
-           again, or offers to when somebody is using it. A page with a reason
-           to wait says so in window.pierHold. */
+           ones this page came from, Pier was updated and the page loads itself
+           again. It waits while somebody is using it, has a dialog open or
+           has typed something not sent yet. A page with a reason of its own to
+           wait says so in window.pierHold. */
         (function () {
-            const mine = '{{ page_v }}', ask = window.fetch;
-            let typed = false, touched = 0;
-            ['input', 'change'].forEach(e => document.addEventListener(e, () => { typed = true; }, true));
+            const mine = '{{ page_v }}', ask = window.fetch, unsent = new Set();
+            let touched = 0, latest = mine, timer = null;
+            const visible = el => el.isConnected && el.getClientRects().length > 0;
+            ['input', 'change'].forEach(e => document.addEventListener(e, ({ target }) => {
+                /* What narrows a list down is no loss. */
+                if (!/search|filter|query/i.test(target.getAttribute('x-model') || '')) unsent.add(target);
+            }, true));
             ['pointerdown', 'keydown'].forEach(e => document.addEventListener(e, () => { touched = Date.now(); }, true));
-            const dialogOpen = () => [...document.querySelectorAll('.fixed.inset-0')].some(el => el.getClientRects().length);
-            function compare(theirs) {
-                if (!theirs || theirs === mine || (window.pierHold && window.pierHold())) return;
-                const idle = document.hidden || Date.now() - touched > 30000;
+            function inUse() {
+                if (window.pierHold && window.pierHold()) return true;
+                if (!document.hidden && Date.now() - touched < 10000) return true;
+                return [...unsent].some(el => visible(el) && el.value !== '')
+                    || [...document.querySelectorAll('.fixed.inset-0')].some(visible);
+            }
+            function renew() {
+                if (latest === mine || inUse()) return;
                 /* Once per build: a proxy may go on handing out the old page. */
-                if (idle && !typed && !dialogOpen() && sessionStorage.getItem('pier-reloaded') !== theirs) {
-                    sessionStorage.setItem('pier-reloaded', theirs);
-                    location.reload();
-                } else {
-                    window.dispatchEvent(new CustomEvent('pier-outdated'));
-                }
+                if (sessionStorage.getItem('pier-reloaded') === latest) return;
+                sessionStorage.setItem('pier-reloaded', latest);
+                location.reload();
             }
             window.fetch = async function (...args) {
                 const res = await ask.apply(window, args);
-                try { compare(res.headers.get('x-pier-page')); } catch { /* no storage */ }
+                const theirs = res.headers.get('x-pier-page');
+                if (theirs) latest = theirs;
+                if (theirs && res.ok && !/^(GET|HEAD)$/i.test((args[1] && args[1].method) || 'GET')) unsent.clear();
+                if (latest !== mine && !timer) timer = setInterval(renew, 2000);
                 return res;
             };
         })();
@@ -386,13 +395,6 @@
 
         <!-- Main Content -->
         <main class="flex-1 overflow-y-auto bg-gray-100 dark:bg-gray-950 relative">
-            <!-- Pier was updated while this page was open and in use. -->
-            <div class="px-6 pt-4" x-data="{ outdated: false }" x-show="outdated" x-cloak @pier-outdated.window="outdated = true">
-                <div class="bg-blue-50 dark:bg-blue-500/5 border border-blue-200 dark:border-blue-500/20 rounded-lg p-4 flex items-center justify-between gap-4">
-                    <p class="text-sm text-blue-900 dark:text-blue-300">{{ t('layout.page_outdated') }}</p>
-                    <button @click="location.reload()" class="shrink-0 px-4 py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors">{{ t('layout.page_reload') }}</button>
-                </div>
-            </div>
             {% if outdated_docker_version() %}
             <!-- Local Docker older than 29.10: a future Pier release will require it.
                  Goes away without a reload once Docker has been updated. -->
