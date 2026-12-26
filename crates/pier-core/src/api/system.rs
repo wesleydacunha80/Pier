@@ -760,7 +760,7 @@ fn refuse_if_deploying(state: &SharedState) -> AppResult<()> {
 }
 
 async fn updates_json(state: &SharedState) -> Json<serde_json::Value> {
-    let snapshot = updates::snapshot();
+    let snapshot = updates::snapshot(state).await;
     // Without the background check the snapshot may be weeks old, so the
     // header must not repeat what it says.
     let badge = if updates::auto_check(state) {

@@ -77,13 +77,33 @@ pub fn badge(s: &Snapshot) -> Badge {
     }
 }
 
-/// The last check's result; empty until the first one finishes.
-pub fn snapshot() -> Snapshot {
-    SNAPSHOT
-        .read()
-        .ok()
-        .and_then(|s| s.clone())
-        .unwrap_or_default()
+/// The last check's result. Until the first one finishes, the versions in use
+/// on this server: those are known without asking anyone.
+pub async fn snapshot(state: &SharedState) -> Snapshot {
+    let stored = SNAPSHOT.read().ok().and_then(|s| s.clone());
+    if let Some(snapshot) = stored {
+        return snapshot;
+    }
+    let docker = crate::docker::version_check::check(&state.docker).await;
+    Snapshot {
+        pier: installed_row(Some(env!("CARGO_PKG_VERSION"))),
+        traefik: installed_row(Some(&traefik_current(state))),
+        docker: installed_row(docker.as_deref()),
+        ..Snapshot::default()
+    }
+}
+
+/// Row of a component nobody has looked for a newer version of yet.
+fn installed_row(current: Option<&str>) -> Row {
+    Row {
+        current: current.map(|v| v.trim_start_matches('v').to_string()),
+        ..Row::default()
+    }
+}
+
+fn traefik_current(state: &SharedState) -> String {
+    crate::api::proxy::read_traefik_version(state)
+        .unwrap_or_else(|_| crate::proxy::DEFAULT_TRAEFIK_VERSION.into())
 }
 
 /// The `update.auto_check` setting, on by default.
@@ -146,8 +166,7 @@ pub async fn refresh(state: &SharedState) {
         ),
         collect_os(),
     );
-    let traefik_current = crate::api::proxy::read_traefik_version(state)
-        .unwrap_or_else(|_| crate::proxy::DEFAULT_TRAEFIK_VERSION.into());
+    let traefik_current = traefik_current(state);
     let (os, os_error) = match os {
         Ok(os) => (os, None),
         Err(e) => (Vec::new(), Some(e)),
@@ -522,6 +541,15 @@ mod tests {
         assert!(!release_row("1.9.0", Ok("v1.9.0".into())).available);
         // A build newer than the last release is not "outdated".
         assert!(!release_row("1.10.0", Ok("v1.9.0".into())).available);
+    }
+
+    #[test]
+    fn installed_row_knows_only_the_current_version() {
+        let r = installed_row(Some("v3.6.1"));
+        assert_eq!(r.current.as_deref(), Some("3.6.1"));
+        assert_eq!(r.latest, None);
+        assert!(!r.available);
+        assert_eq!(installed_row(None).current, None);
     }
 
     #[test]
