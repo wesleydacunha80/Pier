@@ -189,6 +189,12 @@ leftovers() { # an untagged image and a volume nothing uses
     [ -n "$(far docker images -qf dangling=true)" ] || fail "no leftover to clean"
 }
 leftovers keep-auto
+# Past the lowest limit there is, whatever this machine has on its disk.
+far sh -c 'df --output=size,used -B1 /var/lib/docker | tail -1 | {
+    read -r size used
+    fill=$((size * 56 / 100 - used))
+    [ "$fill" -le 0 ] || fallocate -l "$fill" /var/lib/docker/filler
+}'
 
 say "Services there"
 CRASH=$(compose_service heal-crash 'services:
@@ -275,13 +281,9 @@ is "container" "$(state_of pier-heal-idle)" exited
 wait_visit idle.e2e.test site-heal-idle 60
 
 say "A disk past the limit is cleaned and keeps its volumes"
-used=$(far df --output=pcent /var/lib/docker | tr -dc 0-9)
-if [ "$used" -ge 52 ]; then
-    wait_event disk far 660
-    is "leftover images" "$(far docker images -qf dangling=true)" ""
-else
-    echo "Only $used % is used here: cleaned by hand below."
-fi
+wait_event disk far 660
+is "leftover images" "$(far docker images -qf dangling=true)" ""
+far rm -f /var/lib/docker/filler
 leftovers keep-manual
 api POST /system/auto-healing/run '{"target":"disk","server_id":"far"}' | jq -r .result
 is "leftover images" "$(far docker images -qf dangling=true)" ""
