@@ -2839,6 +2839,7 @@ errors:
     service_has_databases: Le service a encore %{count} base(s) de données. Supprimez-les d’abord.
     service_is_deploying: "Le service est en cours de déploiement. Attendez la fin du déploiement, ou annulez-le, puis supprimez le service."
     containers_not_removed: "Le service n’a pas été supprimé : certains de ses conteneurs n’ont pas pu être retirés (%{reason}). Réessayez."
+    folder_left: "Le service a été supprimé, mais son dossier n’a pas pu être entièrement effacé et reste sur le serveur : %{path}. Il peut contenir des données et des mots de passe, et un nouveau service du même nom l’utiliserait. Supprimez-le sur place en tant que root."
     no_compose_content: Aucun contenu Compose trouvé
     not_a_cluster: La ressource n’est pas un cluster
     catalog_no_cluster_support: Catalogue introuvable ou sans prise en charge des clusters

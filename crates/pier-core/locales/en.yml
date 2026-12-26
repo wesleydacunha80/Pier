@@ -2831,6 +2831,7 @@ errors:
     service_has_databases: Service has %{count} database(s). Delete them first.
     service_is_deploying: "The service is being deployed. Wait for the deployment to finish, or cancel it, and delete the service then."
     containers_not_removed: "The service was not deleted: some of its containers could not be removed (%{reason}). Try again."
+    folder_left: "The service was deleted, but its folder could not be fully removed and is still on the server: %{path}. It may hold data and passwords, and a new service with the same name would use it. Remove it there as root."
     no_compose_content: No compose content found
     not_a_cluster: Resource is not a cluster
     catalog_no_cluster_support: Catalog not found or no cluster support

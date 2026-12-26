@@ -185,7 +185,11 @@ pub async fn delete_stack(
     let _guard = crate::healing::guard::lock(&id).await;
     crate::api::resources::remove_service_containers(&state, &id).await?;
     let _ = docker::compose::down_stack(&name, &state.config).await;
-    let _ = docker::compose::remove_stack(&name, &state.config).await;
+    let mut left = None;
+    if let Err(e) = docker::compose::remove_stack(&name, &state.config, false).await {
+        tracing::warn!("Stack {name} dir remove failed: {e:#}");
+        left = docker::compose::left_behind(&name, &state.config);
+    }
 
     let db = state
         .db
@@ -193,7 +197,11 @@ pub async fn delete_stack(
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
     db.execute("DELETE FROM services WHERE id = ?1", [&id])?;
     crate::healing::forget_service(&db, &id);
-    Ok(Json(serde_json::json!({ "ok": true, "action": "deleted" })))
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "action": "deleted",
+        "left_behind": left,
+    })))
 }
 
 /// POST /api/v1/agent/stacks/{id}/deploy

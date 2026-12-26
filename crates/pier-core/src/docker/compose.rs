@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use bollard::auth::DockerCredentials;
@@ -637,23 +637,33 @@ pub async fn read_stack_yaml(name: &str, config: &PierConfig) -> Result<String> 
     Ok(tokio::fs::read_to_string(compose_file).await?)
 }
 
-/// Remove stack directory.
-pub async fn remove_stack(name: &str, config: &PierConfig) -> Result<()> {
+/// Remove stack directory. `root_files`: see [`super::stack_dir::remove`].
+pub async fn remove_stack(name: &str, config: &PierConfig, root_files: bool) -> Result<()> {
+    remove_stack_in(&config.data_dir, name, root_files).await
+}
+
+async fn remove_stack_in(data_dir: &Path, name: &str, root_files: bool) -> Result<()> {
     // The only recursive delete keyed by a stack name: never let a name with
-    // a path separator reach it, whatever row it came from.
-    if !crate::safe_path::is_safe_service_name(name) {
+    // a path separator reach it, whatever row it came from, nor an empty one,
+    // which is the directory of all stacks.
+    if name.is_empty() || !crate::safe_path::is_safe_service_name(name) {
         anyhow::bail!("refusing to remove stack '{name}': unsafe name");
     }
-    let stack_dir = stacks_dir(config).join(name);
-    if stack_dir.exists() {
-        tokio::fs::remove_dir_all(stack_dir).await?;
-    }
-    // Its deploy key, kept beside the directory.
-    let key = crate::deploy::deploy_key_file(&config.data_dir, name);
+    let dir = data_dir.join("stacks").join(name);
+    let removed = super::stack_dir::remove(&dir, root_files).await;
+    // Its deploy key, kept beside the directory. It goes even when something
+    // of the directory stays.
+    let key = crate::deploy::deploy_key_file(data_dir, name);
     if key.exists() {
         tokio::fs::remove_file(key).await?;
     }
-    Ok(())
+    removed
+}
+
+/// Where the directory of a stack still is, after a removal that failed.
+pub fn left_behind(name: &str, config: &PierConfig) -> Option<String> {
+    let dir = stacks_dir(config).join(name);
+    dir.exists().then(|| dir.display().to_string())
 }
 
 /// Snapshot of recent stack logs. Wraps
@@ -801,7 +811,34 @@ pub async fn stream_stack_logs_ws(
 
 #[cfg(test)]
 mod tests {
-    use super::{external_networks, orphan_args};
+    use super::{external_networks, orphan_args, remove_stack_in};
+
+    /// A file where the directory should be is something that cannot be
+    /// removed as one, for root too.
+    #[tokio::test]
+    async fn the_deploy_key_goes_when_the_directory_stays() {
+        let data = tempfile::tempdir().unwrap();
+        let stacks = data.path().join("stacks");
+        std::fs::create_dir_all(&stacks).unwrap();
+        std::fs::write(stacks.join("pier-app"), "x").unwrap();
+        let key = crate::deploy::deploy_key_file(data.path(), "pier-app");
+        std::fs::write(&key, "secret").unwrap();
+        assert!(remove_stack_in(data.path(), "pier-app", true)
+            .await
+            .is_err());
+        assert!(!key.exists());
+    }
+
+    #[tokio::test]
+    async fn a_name_that_is_a_path_removes_nothing() {
+        let data = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(data.path().join("stacks")).unwrap();
+        std::fs::create_dir_all(data.path().join("tls")).unwrap();
+        for name in ["", "../tls", "..", ".", "a/../../tls"] {
+            assert!(remove_stack_in(data.path(), name, true).await.is_err());
+        }
+        assert!(data.path().join("tls").exists());
+    }
 
     /// Nested `name:` keys (a network or volume override) leave the project
     /// named after the stack, so orphans are still removed.

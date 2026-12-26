@@ -136,6 +136,12 @@ Update a running panel from **Settings → Updates**.
   update is seen without clearing the browser cache.
 
 ### Fixed
+- Deleting a service with its volumes also removes what its containers wrote as
+  root in a folder beside the compose file (`./data:/data`). On the server Pier
+  runs on, that folder stayed behind with its data, only a log line said so, and
+  a new service with the same name used it again. When a folder still cannot be
+  removed, the panel says so and where it is; its deploy key is removed in any
+  case. Without *delete volumes* the files of root are left alone, as before.
 - The page of a server connected by an agent lists its containers. The panel
   asked for all of them, the agent only answered for one service, and the page
   said there were none while the log filled with "error decoding response body".
