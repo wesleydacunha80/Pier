@@ -593,6 +593,11 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
         } => {
             // So that stopping the stack ends this too.
             job.for_stack(&stack_name);
+            if matches!(step, stack_copy::Step::Halt { .. }) {
+                // From here on the move decides when it runs.
+                let _guard = stack::lock(state, &stack_name).await;
+                crate::healing::release(state, &stack_name).await;
+            }
             let input = job.input();
             let (output, scratch) = (job.dir.join("output"), job.dir.join("scratch"));
             let desk = stack_copy::Desk {
