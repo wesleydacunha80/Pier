@@ -60,6 +60,28 @@ pub(crate) fn of(state: &SharedState, service_id: &str) -> Option<Placement> {
     placement(&db, service_id)
 }
 
+/// The other servers a service has something on.
+pub(crate) fn remote_servers(state: &SharedState, service_id: &str) -> Vec<String> {
+    let nodes = of(state, service_id).map(|p| p.nodes).unwrap_or_default();
+    nodes
+        .into_iter()
+        .filter(|node| node.remote)
+        .map(|node| node.server_id)
+        .collect()
+}
+
+/// The remote server of a service that is a user's own stack or build, whole
+/// on that one server.
+pub(crate) fn app_server(state: &SharedState, service_id: &str) -> Option<String> {
+    let placement = of(state, service_id)?;
+    match placement.nodes.as_slice() {
+        [node] if node.remote && super::remote::is_app(state, service_id) => {
+            Some(node.server_id.clone())
+        }
+        _ => None,
+    }
+}
+
 /// Refuse what is only done with this server's Docker.
 pub(crate) fn require_here(state: &SharedState, service_id: &str) -> AppResult<()> {
     if of(state, service_id).is_some() {
@@ -343,7 +365,10 @@ impl Node {
         let yaml = self.yaml(state, service_id)?;
         if self.remote {
             let conn = crate::api::servers::get_server_info(state, &self.server_id)?;
-            return agent_up(state, &conn, stack_name, &yaml, fresh).await;
+            return agent_up(
+                state, &conn, service_id, stack_name, &yaml, fresh, None,
+            )
+            .await;
         }
         let auth = state
             .db
@@ -419,8 +444,100 @@ async fn down_on(
     }
 }
 
-/// Run a stack on a remote server through its agent.
+/// Run a service's stack on a remote server through its agent.
+///
+/// A catalog service goes the way it always did, which every agent knows. One
+/// whose image may need a registry login takes a job where the agent has them.
+/// A user's own stack always does: it needs its `.env` and its files.
 pub(crate) async fn agent_up(
+    state: &SharedState,
+    conn: &AgentConn,
+    service_id: &str,
+    stack_name: &str,
+    yaml: &str,
+    fresh: bool,
+    progress: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+) -> AppResult<String> {
+    use super::remote;
+    let mut watch = remote::Kept {
+        text: String::new(),
+        listener: progress,
+    };
+    let failed = |e: anyhow::Error, log: &str| {
+        AppError::OperationFailed(remote::with_tail(e, log).to_string())
+    };
+
+    if remote::is_app(state, service_id) {
+        let up = remote::Up {
+            source: pasted_source(state, service_id, stack_name)
+                .map_err(|e| AppError::OperationFailed(e.to_string()))?,
+            no_cache: fresh,
+            fresh,
+        };
+        let result =
+            remote::app_up(state, conn, service_id, stack_name, yaml, &up, &mut watch).await;
+        if let Some(file) = &up.source {
+            let _ = tokio::fs::remove_file(file).await;
+        }
+        return result.map(|_| String::new()).map_err(|e| failed(e, &watch.text));
+    }
+
+    let logins = remote::logins_for(state, service_id, yaml);
+    let logs_in = !logins.is_empty() && remote::has_jobs(conn).await.unwrap_or(false);
+    if logs_in {
+        return remote::catalog_up(state, conn, stack_name, yaml, &logins, fresh, &mut watch)
+            .await
+            .map(|_| String::new())
+            .map_err(|e| failed(e, &watch.text));
+    }
+    agent_deploy(state, conn, stack_name, yaml, fresh)
+        .await
+        .map_err(|e| match e {
+            // A login exists and did not go along: that may be the reason.
+            AppError::BadRequest(reason) if !logins.is_empty() => AppError::BadRequest(format!(
+                "{reason}\n{}",
+                crate::i18n::te_args("errors.resources.agent_too_old", &[("host", &conn.host)])
+            )),
+            other => other,
+        })
+}
+
+/// A pasted Dockerfile, which the panel keeps in the stack's folder, packed for
+/// the server that builds it.
+fn pasted_source(
+    state: &SharedState,
+    service_id: &str,
+    stack_name: &str,
+) -> anyhow::Result<Option<std::path::PathBuf>> {
+    let pasted = state.db.lock().is_ok_and(|db| {
+        db.query_row(
+            "SELECT catalog_id FROM services WHERE id = ?1",
+            [service_id],
+            |row| row.get::<_, Option<String>>(0),
+        )
+        .is_ok_and(|kind| kind.as_deref() == Some("dockerfile"))
+    });
+    if !pasted {
+        return Ok(None);
+    }
+    let file = state
+        .config
+        .data_dir
+        .join("stacks")
+        .join(stack_name)
+        .join("Dockerfile");
+    let empty = tempfile::tempdir()?;
+    let archive = super::remote::temp_file(state, ".tgz")?;
+    super::remote::pack(
+        empty.path(),
+        &[(file, "Dockerfile".to_string())],
+        &archive,
+    )?;
+    Ok(Some(archive))
+}
+
+/// The agent's own `deploy`: a compose file and nothing else.
+async fn agent_deploy(
     state: &SharedState,
     conn: &AgentConn,
     stack_name: &str,
@@ -518,7 +635,7 @@ async fn agent_post(
 }
 
 /// The reason in an agent's error answer.
-fn agent_error(text: &str) -> String {
+pub(super) fn agent_error(text: &str) -> String {
     serde_json::from_str::<serde_json::Value>(text)
         .ok()
         .and_then(|v| Some(v["error"].as_str()?.trim().to_string()))
@@ -565,7 +682,7 @@ impl Report {
     }
 }
 
-fn server_name(state: &SharedState, server_id: &str) -> String {
+pub(crate) fn server_name(state: &SharedState, server_id: &str) -> String {
     let name = state.db.lock().ok().and_then(|db| {
         db.query_row(
             "SELECT name FROM servers WHERE id = ?1",

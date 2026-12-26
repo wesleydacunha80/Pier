@@ -515,6 +515,45 @@ mod tests {
         }
     }
 
+    /// What is said about services on other servers is in every catalog, with
+    /// the values of the English text. The pages' own go inside JS strings.
+    #[test]
+    fn remote_service_texts_are_in_every_catalog() {
+        const SECTIONS: [(&str, &str); 3] = [
+            (
+                "errors.resources",
+                "agent_too_old agent_restarted remote_compose_build remote_port_taken \
+                 remote_compose_rollback remote_requires_admin server_not_an_agent \
+                 remote_name_taken remote_dockerfile_name",
+            ),
+            ("resources_create", "target_server_app_hint"),
+            (
+                "resources_detail",
+                "runs_on remote_containers remote_no_containers",
+            ),
+        ];
+        let backend = crate::_rust_i18n_backend();
+        for locale in rust_i18n::available_locales!() {
+            let locale = locale.to_string();
+            for (section, names) in SECTIONS {
+                for name in names.split_whitespace() {
+                    let key = format!("{section}.{name}");
+                    let english = backend.translate("en", &key).expect(&key);
+                    let text = backend.translate(&locale, &key);
+                    let text = text.unwrap_or_else(|| panic!("{locale}: {key} is missing"));
+                    assert_eq!(
+                        text.matches("%{").count(),
+                        english.matches("%{").count(),
+                        "{locale}: {key}"
+                    );
+                    if section == "resources_detail" {
+                        assert!(!text.contains(['\'', '"']), "{locale}: {key}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Every non-English catalog resolves to real translations distinct from the
     /// English source for prose keys.
     #[test]

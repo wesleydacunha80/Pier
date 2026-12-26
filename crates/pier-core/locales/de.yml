@@ -583,6 +583,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
+  target_server_app_hint: "Die App wird auf dem gewählten Server gebaut und ausgeführt. Git-Schlüssel bleiben auf dem Hauptserver."
   page_title: Ressource deployen
   deploy_heading: Deployen
   loading_template: Vorlage wird geladen...
@@ -643,7 +644,6 @@ resources_create:
   local_dash_suffix: "— lokal"
   offline_suffix: "[offline]"
   target_server_hint: Server, auf dem die Ressource deployt wird
-  target_server_local_only: "Dieser Diensttyp wird auf dem Hauptserver gebaut und ausgeführt. Das Deployment auf einen anderen Server wird noch nicht unterstützt."
   host_port_label: Host-Port (optional)
   host_port_auto_placeholder: auto
   host_port_hint: "Leer lassen für automatisch: Pier versucht den Standardport (z. B. 5432 für Postgres) und weicht auf seinen Pool aus, wenn er belegt ist."
@@ -672,6 +672,9 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  runs_on: "Läuft auf %{server}"
+  remote_containers: "Container"
+  remote_no_containers: "Keine Container auf diesem Server"
   sleeping_hint: "Wegen Nichtnutzung angehalten. Der nächste Besuch startet ihn."
   auto_sleep: "Bei Inaktivität schlafen"
   auto_sleep_desc: "Hält den Container nach dieser Zeit ohne Datenverkehr an; der nächste Besuch startet ihn und wartet darauf. Bots und Verfügbarkeitsmonitore wecken ihn, und ein Formular, das während des Schlafs gesendet wird, muss erneut gesendet werden. Nicht für Apps, die im Hintergrund arbeiten."
@@ -2680,6 +2683,15 @@ errors:
     setup_already_completed: Einrichtung bereits abgeschlossen
     invalid_credentials: Ungültige Anmeldedaten
   resources:
+    agent_too_old: "Der Agent auf %{host} ist eine ältere Version, die das nicht kann. Aktualisieren Sie den Agent auf diesem Server und versuchen Sie es erneut."
+    agent_restarted: "Der Agent auf %{host} wurde neu gestartet, bevor die Arbeit fertig war. Versuchen Sie es erneut."
+    remote_compose_build: "Der Dienst %{service} hat einen build-Abschnitt, aber eine eingefügte Compose-Datei enthält die Dateien zum Bauen nicht. Verwenden Sie ein Image oder deployen Sie aus einem Git-Repository."
+    remote_port_taken: "Ein anderer Dienst dieses Panels verwendet diese Host-Ports bereits: %{ports}. Wählen Sie andere in der Compose-Datei."
+    remote_compose_rollback: "Ein Compose-Dienst auf einem anderen Server hat keine frühere Version. Deployen Sie stattdessen den älteren Commit."
+    remote_requires_admin: "Nur ein Administrator kann eine App auf einen anderen Server legen"
+    server_not_an_agent: "Dieser Server ist ein anderes Pier-Panel, kein Agent. Erstellen Sie die App in jenem Panel."
+    remote_name_taken: "Auf diesem Server gibt es bereits einen Dienst mit dem Namen %{name}. Wählen Sie einen anderen Namen."
+    remote_dockerfile_name: "Auf einem anderen Server muss die Datei Dockerfile heißen. Sie kann in jedem Ordner des Repositorys liegen."
     name_required: Name ist erforderlich
     name_unsafe_chars: "Der Name darf weder / oder \\ noch Steuerzeichen enthalten und nicht mit einem Punkt beginnen"
     linked_db_invalid: Unbekannte Datenbankauswahl

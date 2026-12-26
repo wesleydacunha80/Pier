@@ -16,8 +16,6 @@
 use anyhow::Result;
 use bollard::query_parameters::ListContainersOptions;
 
-use crate::state::AppState;
-
 /// Settle every service still marked `deploying` by a previous process.
 ///
 /// Best-effort and fire-and-forget: a Docker or DB failure is logged and
@@ -34,7 +32,23 @@ pub fn run_on_boot(state: crate::state::SharedState) {
     });
 }
 
-async fn reconcile(state: &AppState) -> Result<usize> {
+/// Whether the service's stack is up on another server. One that does not
+/// answer leaves it unknown, which counts as no.
+async fn runs_on(state: &crate::state::SharedState, server_id: &str, name: &str) -> bool {
+    let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let Ok(conn) = crate::api::servers::get_server_info(state, server_id) else {
+        return false;
+    };
+    crate::deploy::remote::containers(&conn, &stack_name)
+        .await
+        .is_ok_and(|found| {
+            found["containers"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|c| c["state"] == "running"))
+        })
+}
+
+async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
     // Lock is taken and dropped before any await — the guard is !Send.
     let stuck: Vec<(String, String)> = {
         let db = state
@@ -62,7 +76,9 @@ async fn reconcile(state: &AppState) -> Result<usize> {
 
     let mut settled = 0usize;
     for (service_id, name) in stuck {
-        let is_running = containers.iter().any(|c| {
+        let is_running = match crate::deploy::placement::app_server(state, &service_id) {
+            Some(server_id) => runs_on(state, &server_id, &name).await,
+            None => containers.iter().any(|c| {
             let labelled = c
                 .labels
                 .as_ref()
@@ -74,7 +90,8 @@ async fn reconcile(state: &AppState) -> Result<usize> {
                 .map(|s| format!("{s:?}").to_lowercase())
                 .is_some_and(|s| s == "running");
             labelled && running
-        });
+            }),
+        };
 
         let (service_status, log_status, note) = if is_running {
             (
@@ -97,6 +114,12 @@ async fn reconcile(state: &AppState) -> Result<usize> {
                 "UPDATE services SET status = ?1, updated_at = datetime('now')
                  WHERE id = ?2 AND status = 'deploying'",
                 rusqlite::params![service_status, service_id],
+            );
+            let _ = db.execute(
+                "UPDATE deployments SET status = ?1, finished_at = datetime('now'),
+                        build_log = COALESCE(build_log, '') || ?2
+                  WHERE service_id = ?3 AND status IN ('building', 'pending')",
+                rusqlite::params![log_status, format!("\n{note}\n"), service_id],
             );
             // Close the log row the dead task opened, so the panel does not
             // show a deploy that is still 'running' hours later.

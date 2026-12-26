@@ -215,6 +215,29 @@ pub async fn rollback(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    if deploy::placement::app_server(&state, &id).is_some() {
+        // Its images are built by the compose file, under one name for all
+        // versions: there is no older one to go back to.
+        let from_compose = {
+            let db = state
+                .db
+                .lock()
+                .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+            db.query_row(
+                "SELECT COALESCE(build_strategy, 'docker-compose') = 'docker-compose'
+                 FROM services WHERE id = ?1",
+                [&id],
+                |row| row.get::<_, bool>(0),
+            )?
+        };
+        if from_compose {
+            return Err(AppError::BadRequest(crate::i18n::te(
+                "errors.resources.remote_compose_rollback",
+            )));
+        }
+    } else {
+        deploy::placement::require_here(&state, &id)?;
+    }
     let state_clone = Arc::clone(&state);
     let sid = id.clone();
 
