@@ -28,6 +28,7 @@ finish() {
     if [ "$code" != 0 ]; then
         echo "=== panel"; tail -60 "$WORK/panel.log" || true
         echo "=== agent"; docker logs --tail 60 "$FAR" 2>&1 || true
+        echo "=== docker there"; docker exec "$FAR" tail -15 /var/log/dockerd.log || true
         echo "=== containers there"; docker exec "$FAR" docker ps -a || true
         echo "=== events"
         sqlite3 "$WORK/data/pier.db" \
@@ -153,7 +154,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 DOCKERFILE
 docker run -d --name "$FAR" --privileged -v /var/lib/docker -v "$ROOT/target/debug:/pier:ro" \
     -e PIER_AGENT_TOKEN="$TOKEN" pier-heal-image \
-    sh -c 'rm -f /var/run/docker.pid /run/containerd/containerd.pid
+    sh -c 'rm -rf /var/run/docker.pid /var/run/docker/containerd /run/containerd
         dockerd >/var/log/dockerd.log 2>&1 &
         until docker info >/dev/null 2>&1; do sleep 1; done
         # What systemd does: the agent ends when the panel gives it a new token.

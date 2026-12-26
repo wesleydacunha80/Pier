@@ -199,9 +199,16 @@ fn swap_result(text: &str, job: &str) -> Option<Result<(), Failure>> {
 // ── Updates in progress and how the last ones ended ─────────
 
 /// By server. `None` while one runs. In memory: the audit log keeps outcomes.
-static RUNS: Mutex<Option<HashMap<String, Option<Failure>>>> = Mutex::new(None);
+#[derive(Clone)]
+enum Run {
+    /// How much is done, in percent.
+    Going(u8),
+    Failed(Failure),
+}
 
-fn runs() -> MutexGuard<'static, Option<HashMap<String, Option<Failure>>>> {
+static RUNS: Mutex<Option<HashMap<String, Run>>> = Mutex::new(None);
+
+fn runs() -> MutexGuard<'static, Option<HashMap<String, Run>>> {
     RUNS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -216,18 +223,24 @@ pub(crate) fn is_running(id: &str) -> bool {
 fn begin(id: &str) -> bool {
     let mut runs = runs();
     let runs = runs.get_or_insert_with(HashMap::new);
-    if matches!(runs.get(id), Some(None)) {
+    if matches!(runs.get(id), Some(Run::Going(_))) {
         return false;
     }
-    runs.insert(id.to_string(), None);
+    runs.insert(id.to_string(), Run::Going(5));
     true
+}
+
+fn progress(id: &str, percent: u8) {
+    if let Some(Run::Going(now)) = runs().as_mut().and_then(|runs| runs.get_mut(id)) {
+        *now = percent;
+    }
 }
 
 fn end(id: &str, failure: Option<Failure>) {
     let mut runs = runs();
     let runs = runs.get_or_insert_with(HashMap::new);
     match failure {
-        Some(failure) => runs.insert(id.to_string(), Some(failure)),
+        Some(failure) => runs.insert(id.to_string(), Run::Failed(failure)),
         None => runs.remove(id),
     };
 }
@@ -313,7 +326,7 @@ pub(crate) fn in_use(db: &rusqlite::Connection, id: &str) -> rusqlite::Result<bo
     )
 }
 
-async fn update(conn: &AgentConn) -> Result<(), Failure> {
+async fn update(id: &str, conn: &AgentConn) -> Result<(), Failure> {
     let Some(info) = remote::info(conn).await? else {
         return Err(Failure::new("manual"));
     };
@@ -324,7 +337,9 @@ async fn update(conn: &AgentConn) -> Result<(), Failure> {
         .ok_or_else(|| Failure::new("unavailable"))?;
 
     let job = remote::Job::new(conn);
+    progress(id, 10);
     let sha256 = job.send_file(&file).await?.sha256;
+    progress(id, 45);
     let env = serde_json::json!({
         "PIER_UPDATE_JOB": job.id(),
         "PIER_UPDATE_SHA256": sha256,
@@ -340,6 +355,9 @@ async fn update(conn: &AgentConn) -> Result<(), Failure> {
 
     let started = Instant::now();
     while started.elapsed() < SWAP_TIMEOUT {
+        // The new agent is watched for up to about 45 seconds.
+        let waited = started.elapsed().as_secs().min(45);
+        progress(id, 60 + (waited * 7 / 9) as u8);
         tokio::time::sleep(Duration::from_secs(3)).await;
         // No answer: it is restarting.
         let asked = remote::shell(conn, RESULT, serde_json::json!({}), Duration::from_secs(10));
@@ -370,15 +388,17 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
         let conn = servers::get_server_info(&state, &id).ok()?;
         (!conn.token.is_empty()).then_some(async move {
             let last = runs().as_ref().and_then(|runs| runs.get(&id).cloned());
-            let (now, error) = match last {
-                Some(None) => ("updating", None),
-                last => (state_of(&conn).await, last.flatten()),
+            let (now, percent, error) = match last {
+                Some(Run::Going(percent)) => ("updating", Some(percent), None),
+                Some(Run::Failed(failure)) => (state_of(&conn).await, None, Some(failure)),
+                None => (state_of(&conn).await, None, None),
             };
             let error = error.filter(|_| now != "current").map(|f| f.text());
             let agent = serde_json::json!({
                 "name": name,
                 "host": conn.host,
                 "state": now,
+                "percent": percent,
                 "error": error,
             });
             (id, agent)
@@ -431,7 +451,7 @@ pub async fn start(
         .and_then(|v| v.to_str().ok())
         .map(String::from);
     tokio::spawn(async move {
-        let failure = update(&conn).await.err();
+        let failure = update(&id, &conn).await.err();
         let outcome = failure.as_ref().map_or("updated", |f| f.code);
         tracing::info!(server = %conn.host, outcome, "agent update finished");
         audit::log(
@@ -481,6 +501,11 @@ mod tests {
         assert!(begin("one"));
         assert!(!begin("one"));
         assert!(begin("two"));
+        progress("two", 45);
+        assert!(!begin("two"), "still running with progress");
+        progress("none", 45);
+        assert!(begin("none"), "progress starts nothing");
+        end("none", None);
         end("one", Some(Failure::new("busy")));
         assert!(begin("one"));
         end("one", None);

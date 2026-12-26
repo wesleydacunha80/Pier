@@ -61,6 +61,9 @@ if [[ -e /etc/pier/self-update.disabled ]]; then
     exit 0
 fi
 
+# Before the wait below, for the panel to show that it has started.
+write_status running "Downloading the installer"
+
 # Shared with pier-maintenance (Docker and OS updates): one update at a time.
 exec 9>"${STATE_DIR}/lock"
 if ! flock -w 120 9; then
@@ -69,7 +72,6 @@ if ! flock -w 120 9; then
     exit 1
 fi
 
-write_status running "Downloading the installer"
 echo "[pier-update] ${STARTED} — updating from ${REPO}@${REF}" >>"$LOG"
 
 WORK=$(mktemp -d -t pier-update-XXXXXX)
