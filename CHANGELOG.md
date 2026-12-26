@@ -89,6 +89,15 @@ Update a running panel from **Settings → Updates**.
   put in `/opt/pier/bin`.
 
 ### Changed
+- Pages left open notice that Pier was updated and load themselves again. One
+  that is in use, or holds text not sent yet, waits until that is done.
+- A server's page keeps its list of containers and its status up to date.
+- Settings → Updates shows how far an update of Pier or of an agent is, in
+  percent, as told by the server. Reloading the page or opening it elsewhere
+  shows the update that is running, and *Update* cannot be pressed again.
+- The card of an agent server on the Servers page has the layout of the local
+  one: live CPU, memory and disk bars, hostname and uptime. The last heartbeat
+  reads as time elapsed, with the full local date on hover.
 - Releases carry no new amd64 build of Pier itself for now, arm64 only
   (`pier-agent` and `pier-net-helper` come for both). On an x86_64 server the
   *Update* button reinstalls the last amd64 build; update from source there.

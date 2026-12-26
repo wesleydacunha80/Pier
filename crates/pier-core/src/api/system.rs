@@ -652,7 +652,7 @@ fn refuse_if_disabled() -> AppResult<()> {
 }
 
 pub(crate) async fn refuse_if_busy() -> AppResult<()> {
-    if actions::busy().await {
+    if update_asked() || actions::busy().await {
         return Err(AppError::Conflict(crate::i18n::te(
             "errors.system.update_in_progress",
         )));
@@ -766,27 +766,88 @@ fn tail_lines(text: &str, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-/// GET /api/v1/system/update-status — progress of the root self-updater.
-pub async fn update_status() -> AppResult<impl IntoResponse> {
-    let mut status: serde_json::Value = tokio::fs::read_to_string(UPDATER_STATUS)
+/// A request systemd is about to pick up. It takes a moment; one that stays
+/// has nobody watching for it.
+fn update_asked() -> bool {
+    std::fs::metadata(UPDATE_REQUEST)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().map_or(true, |age| age.as_secs() < 60))
+}
+
+/// What the installer says on its way, and how much is done by then.
+const UPDATE_STEPS: [(&str, u8); 8] = [
+    ("Downloading Pier binary", 15),
+    ("Verifying binary checksum", 40),
+    ("Downloading agent binaries", 45),
+    ("Downloading install.sh", 60),
+    ("Running install.sh", 65),
+    ("Checking prerequisites", 70),
+    ("Installing binary to", 85),
+    ("Pier upgraded and restarted", 95),
+];
+
+fn update_percent(log: &str) -> u8 {
+    UPDATE_STEPS
+        .iter()
+        .rev()
+        .find(|(text, _)| log.contains(text))
+        .map_or(10, |(_, percent)| *percent)
+}
+
+async fn updater_status() -> serde_json::Value {
+    tokio::fs::read_to_string(UPDATER_STATUS)
         .await
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(serde_json::Value::Null);
-    if let Some(message) = status["message"].as_str() {
-        status["message"] = actions::localize(message).into();
+        .unwrap_or_default()
+}
+
+/// The root self-updater: `running`, `percent`, `pending` (asked for, not yet
+/// started), and the `status` it last wrote.
+pub(crate) async fn updater_run() -> serde_json::Value {
+    let mut status = updater_status().await;
+    let mut state = actions::pier_state(&status).await;
+    if state == "failed" {
+        // It may have ended between the look at its file and at its unit.
+        status = updater_status().await;
+        state = actions::pier_state(&status).await;
     }
-    let log_tail = tokio::fs::read_to_string(UPDATER_LOG)
+    if status.is_object() {
+        status["message"] = if state == "failed" && status["state"] == "running" {
+            crate::i18n::te("errors.system.update_interrupted").into()
+        } else {
+            actions::localize(status["message"].as_str().unwrap_or_default()).into()
+        };
+        status["state"] = state.into();
+    }
+    let pending = update_asked();
+    let percent = match state {
+        _ if pending => 5,
+        "running" => {
+            let log = tokio::fs::read(UPDATER_LOG).await.unwrap_or_default();
+            update_percent(&String::from_utf8_lossy(&log))
+        }
+        "success" => 100,
+        _ => 0,
+    };
+    serde_json::json!({
+        "running": pending || state == "running",
+        "percent": percent,
+        "pending": pending,
+        "status": status,
+    })
+}
+
+/// GET /api/v1/system/update-status — progress of the root self-updater.
+pub async fn update_status() -> AppResult<impl IntoResponse> {
+    let mut run = updater_run().await;
+    run["active"] = updater_active().await.into();
+    run["log_tail"] = tokio::fs::read_to_string(UPDATER_LOG)
         .await
         .map(|s| tail_lines(&s, 40))
-        .unwrap_or_default();
-    Ok(Json(serde_json::json!({
-        "active": updater_active().await,
-        // Request not yet picked up by systemd.
-        "pending": std::path::Path::new(UPDATE_REQUEST).exists(),
-        "status": status,
-        "log_tail": log_tail,
-    })))
+        .unwrap_or_default()
+        .into();
+    Ok(Json(run))
 }
 
 /// GET /api/v1/system/update-check
@@ -1206,6 +1267,31 @@ pub async fn set_timezone(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_is_as_far_as_its_last_step() {
+        assert_eq!(update_percent("[pier-update] updating"), 10);
+        let mut log = String::new();
+        let mut before = 0;
+        for (text, percent) in UPDATE_STEPS {
+            log += &format!("\u{1b}[0;36m[STEP]\u{1b}[0m  {text}...\n");
+            assert_eq!(update_percent(&log), percent);
+            assert!(percent > before && percent < 100, "{text}");
+            before = percent;
+        }
+    }
+
+    /// The steps are read from what these scripts print.
+    #[test]
+    fn the_installer_prints_every_step() {
+        let scripts = [
+            include_str!("../../../../scripts/bootstrap.sh"),
+            include_str!("../../../../scripts/install.sh"),
+        ];
+        for (text, _) in UPDATE_STEPS {
+            assert!(scripts.iter().any(|s| s.contains(text)), "{text}");
+        }
+    }
 
     #[test]
     fn only_current_deploys_block_an_update() {

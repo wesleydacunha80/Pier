@@ -771,6 +771,7 @@ async fn main() -> Result<()> {
 
     let app = ui::ui_router(state.clone())
         .merge(api::api_router(state.clone()))
+        .layer(axum::middleware::map_response(ui::templates::stamp))
         // gzip for the panel's pages, scripts, styles and JSON (about a fifth
         // of the bytes). Added before the registry is nested, which has its
         // own layer, and inside the wake layer, so tarballs and traffic passed

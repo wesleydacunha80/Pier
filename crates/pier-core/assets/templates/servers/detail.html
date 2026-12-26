@@ -426,16 +426,17 @@ function serverDetail(serverId) {
             await this.fetchServer();
             await Promise.all([this.fetchMetrics(), this.fetchContainers()]);
             this._interval = setInterval(() => this.fetchMetrics(), 5000);
+            setInterval(() => { this.fetchServer(true); this.fetchContainers(); }, 15000);
         },
 
-        async fetchServer() {
+        async fetchServer(quiet = false) {
             try {
                 this.server = await fetch('/api/v1/servers/' + this.serverId, { credentials: 'include' }).then(r => {
                     if (!r.ok) throw new Error('{{ t('servers_detail.err_load_server') }}');
                     return r.json();
                 });
             } catch (e) {
-                toast(e.message, 'error');
+                if (!quiet) toast(e.message, 'error');
             }
         },
 
@@ -483,9 +484,7 @@ function serverDetail(serverId) {
                 this.containersError = res.ok || this.server.bootstrap_pending ? '' : (raw.error || '{{ t('common.request_failed') }}');
                 // Peer proxy returns the same shape as /api/v1/containers; agent endpoint returns {containers: [...]}
                 this.containers = Array.isArray(raw) ? raw : (raw.containers || []);
-            } catch {
-                this.containers = [];
-            }
+            } catch { /* Pier is restarting: the next look tells */ }
         },
 
         kindBadgeClass(kind) {

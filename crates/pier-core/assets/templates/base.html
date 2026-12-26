@@ -51,6 +51,58 @@
                 late.forEach(fn => fn());
             });
         })();
+        /* Every answer names the pages this Pier has. Once they are not the
+           ones this page came from, Pier was updated and the page loads itself
+           again. It waits while somebody is using it, has a dialog open or
+           has typed something not sent yet. A page with a reason of its own to
+           wait says so in window.pierHold. */
+        (function () {
+            const mine = '{{ page_v }}', ask = window.fetch, unsent = new Set();
+            let touched = 0, latest = mine, timer = null;
+            const visible = el => el.isConnected && el.getClientRects().length > 0;
+            document.addEventListener('input', ({ target }) => {
+                /* Text only, and what narrows a list down is no loss. */
+                if (target.matches('textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=search])')
+                    && !/search|filter|query/i.test(target.getAttribute('x-model') || '')) unsent.add(target);
+            }, true);
+            const textOf = el => (el.value ?? el.textContent).trim();
+            /* Text on a hidden tab counts, in a dialog that was closed not. */
+            function waiting(el) {
+                const dialog = el.closest('.fixed');
+                return el.isConnected && textOf(el) !== '' && (!dialog || visible(dialog));
+            }
+            /* What a request that succeeded carried is no longer unsent. */
+            function sent(body) {
+                if (typeof body !== 'string') return;
+                for (const el of unsent) {
+                    if (body.includes(JSON.stringify(textOf(el)).slice(1, -1))) unsent.delete(el);
+                }
+            }
+            ['pointerdown', 'keydown'].forEach(e => document.addEventListener(e, () => { touched = Date.now(); }, true));
+            function inUse() {
+                if (window.pierHold && window.pierHold()) return true;
+                if (!document.hidden && Date.now() - touched < 10000) return true;
+                return [...unsent].some(waiting)
+                    || [...document.querySelectorAll('.fixed.inset-0')].some(visible);
+            }
+            function renew() {
+                if (latest === mine || inUse()) return;
+                /* Once per build: a proxy may go on handing out the old page. */
+                if (sessionStorage.getItem('pier-reloaded') === latest) return;
+                sessionStorage.setItem('pier-reloaded', latest);
+                location.reload();
+            }
+            window.fetch = async function (...args) {
+                const res = await ask.apply(window, args);
+                const theirs = res.headers.get('x-pier-page');
+                if (theirs) latest = theirs;
+                if (theirs && res.ok && args[1]) sent(args[1].body);
+                if (latest !== mine && !timer) timer = setInterval(renew, 2000);
+                return res;
+            };
+            /* For the pages that ask for nothing by themselves. */
+            setInterval(() => window.fetch('/api/v1/health').catch(() => {}), 60000);
+        })();
         /* A socket the server pushes changes through, so the page need not
            poll: pierSocket(path, onMessage, onState, ssePath). onState(true|false)
            says whether it is up; the caller polls while it is not. A socket
