@@ -224,6 +224,10 @@ async fn metrics(State(state): State<SharedState>, headers: HeaderMap) -> impl I
 struct DeployRequest {
     stack_name: String,
     compose_yaml: String,
+    /// Pull the images again and replace the containers even when nothing in
+    /// the file changed: the panel's "Force deploy".
+    #[serde(default)]
+    fresh: bool,
 }
 
 /// `--remove-orphans` unless the compose file sets its own top-level `name:`.
@@ -268,6 +272,11 @@ async fn deploy(
     let output = tokio::process::Command::new("docker")
         .args(["compose", "-f", &compose_path, "up", "-d"])
         .args(orphan_args(&body.compose_yaml))
+        .args(if body.fresh {
+            &["--force-recreate", "--pull", "always"][..]
+        } else {
+            &[]
+        })
         .current_dir(&stack_dir)
         .output()
         .await;

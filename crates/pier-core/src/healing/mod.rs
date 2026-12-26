@@ -177,7 +177,7 @@ pub(crate) async fn undo_if_stopped(state: &SharedState, id: &str, stack_name: &
         return false;
     }
     tracing::info!("{stack_name} was stopped while it was starting, taking it down");
-    if let Err(e) = crate::docker::compose::down_stack(stack_name, &state.config).await {
+    if let Err(e) = crate::deploy::placement::stop(state, id, stack_name).await {
         tracing::error!("Taking {stack_name} down after a stop: {e}");
     }
     true

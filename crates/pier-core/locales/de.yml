@@ -2734,6 +2734,9 @@ errors:
     invalid_port_protocol: "Das Port-Protokoll muss tcp, udp oder both sein"
     port_protocol_fixed: "Das Protokoll von Port %{port} ist durch die Katalogvorlage festgelegt und kann nicht geändert werden"
     port_protocol_remote: "Das Port-Protokoll kann nur für Services auf diesem Server geändert werden, nicht auf einem entfernten"
+    main_server_only: "Das geht nur bei Services, die auf dem Hauptserver laufen, nicht auf einem anderen"
+    agent_stop_failed: "Der Agent konnte den Service nicht stoppen (%{status}): %{error}"
+    server_compose_missing: "Die Compose-Datei für diesen Server fehlt. Erstellen Sie den Service neu, um ihn hier auszuführen."
     network_not_found: Netzwerk %{name} nicht gefunden
     name_invalid_chars: Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten
     no_compose_content_for_service: Kein Compose-Inhalt für diesen Service gefunden

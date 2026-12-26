@@ -2762,6 +2762,9 @@ errors:
     invalid_port_protocol: "Протокол порта должен быть tcp, udp или both"
     port_protocol_fixed: "Протокол порта %{port} задан шаблоном каталога и не может быть изменён"
     port_protocol_remote: "Протокол порта можно изменить только для сервисов на этом сервере, но не на удалённом"
+    main_server_only: "Это возможно только для сервисов на основном сервере, но не на другом"
+    agent_stop_failed: "Агент не смог остановить сервис (%{status}): %{error}"
+    server_compose_missing: "Нет compose-файла для этого сервера. Создайте сервис заново, чтобы запустить его здесь."
     network_not_found: Сеть %{name} не найдена
     name_invalid_chars: Имя может содержать только строчные буквы, цифры и дефисы
     no_compose_content_for_service: Для этого сервиса не найдено содержимое Compose

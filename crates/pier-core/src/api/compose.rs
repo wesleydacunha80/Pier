@@ -144,11 +144,17 @@ pub async fn update(
     // Inject Pier identity labels (idempotent) so discovery can correlate this
     // stack's containers by pier.service.id. Without this a PUT strips the labels
     // create_compose added, breaking the Logs tab / port-sync / recreate.
-    let yaml = crate::deploy::inject_pier_labels(
-        &body.yaml,
-        &id,
-        catalog_id.as_deref().unwrap_or("docker-compose"),
-    );
+    // Not one that holds a file for each server of a cluster: it is no single
+    // compose file.
+    let yaml = if crate::deploy::placement::is_split(&body.yaml) {
+        body.yaml.clone()
+    } else {
+        crate::deploy::inject_pier_labels(
+            &body.yaml,
+            &id,
+            catalog_id.as_deref().unwrap_or("docker-compose"),
+        )
+    };
 
     // Persist the labeled YAML.
     {
@@ -188,8 +194,14 @@ pub async fn update(
 
     // deploy_service_stack materializes .env + docker-compose.yml on disk and
     // runs `docker compose up`, so DB and disk end up consistent.
-    let result = docker::deploy_service_stack(&state, &id, &stack_name, &yaml, auth).await;
-    if result.is_ok() {
+    let placement = crate::deploy::placement::of(&state, &id);
+    let result = match &placement {
+        Some(p) => p.up(&state, &id, &stack_name, false).await,
+        None => docker::deploy_service_stack(&state, &id, &stack_name, &yaml, auth).await,
+    };
+    if let (Ok(_), Some(p)) = (&result, &placement) {
+        p.settle(&state, &id, &stack_name).await;
+    } else if result.is_ok() {
         // Record the real docker-compose container name and re-sync ports so the
         // Logs tab and API reflect the updated stack.
         crate::deploy::persist_container_name(&state, &id, &stack_name).await;
@@ -249,11 +261,19 @@ pub async fn deploy(
         Some(auth_map)
     };
 
-    let output = docker::deploy_service_stack(&state, &id, &name, &yaml, auth).await?;
-
-    // Populate port_allocations / services.port from the compose `ports:` so
-    // this standalone stack reports its ports like every other deploy path.
-    crate::deploy::update_ports_from_compose(&state, &id, &yaml);
+    let output = if let Some(placement) = crate::deploy::placement::of(&state, &id) {
+        let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+        placement
+            .up(&state, &id, &stack_name, false)
+            .await
+            .map_err(|e| AppError::OperationFailed(e.to_string()))?
+    } else {
+        let output = docker::deploy_service_stack(&state, &id, &name, &yaml, auth).await?;
+        // Populate port_allocations / services.port from the compose `ports:` so
+        // this standalone stack reports its ports like every other deploy path.
+        crate::deploy::update_ports_from_compose(&state, &id, &yaml);
+        output
+    };
 
     // Update status
     let db = state
@@ -291,7 +311,15 @@ pub async fn down(
         })?
     };
 
-    let output = docker::compose::down_stack(&name, &state.config).await?;
+    let output = if let Some(placement) = crate::deploy::placement::of(&state, &id) {
+        let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+        placement
+            .down(&state, &stack_name)
+            .await
+            .map_err(|e| AppError::OperationFailed(e.to_string()))?
+    } else {
+        docker::compose::down_stack(&name, &state.config).await?
+    };
 
     let db = state
         .db

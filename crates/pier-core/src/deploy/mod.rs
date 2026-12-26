@@ -2,6 +2,7 @@ pub mod build;
 pub(crate) mod catalog_scale;
 pub(crate) mod compose_scale;
 pub mod deps;
+pub(crate) mod placement;
 pub mod rollback;
 pub(crate) mod rolling;
 pub(crate) mod start_first;
@@ -3433,6 +3434,14 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
         );
 
         for (id, name, yaml) in candidates {
+            if let Some(placement) = placement::of(&state, &id) {
+                let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+                match placement.up(&state, &id, &stack_name, false).await {
+                    Ok(_) => tracing::info!("redeploy_all_compose: {name} ok"),
+                    Err(e) => tracing::warn!("redeploy_all_compose: {name} failed: {e}"),
+                }
+                continue;
+            }
             // Same auth-map pickup as `api::compose::deploy` — private
             // registry credentials still apply to a redeploy.
             let auth = state

@@ -69,6 +69,23 @@ Update a running panel from **Settings → Updates**.
 - Styles and scripts carry a stamp of their contents in their address, so an
   update is seen without clearing the browser cache.
 
+### Fixed
+- Stop, Start, Restart and Redeploy act on the server where the service runs, and
+  on each of them when its replicas or cluster nodes are on several. So does
+  "Save & Redeploy", except for clusters. They used the Docker of the main server
+  only: Stop left a remote service running, and Restart started a second, empty
+  copy on the main server. Volumes are kept. Restart and Redeploy first check
+  that every server answers: when one does not, the error names it and nothing is
+  stopped. The redeploy of every service after a change to the mesh reaches the
+  other servers too. *Force deploy* pulls the image again only with an updated
+  agent.
+- Renaming a service, changing its network, switching its public port, resizing
+  its cluster and "Save & Redeploy" of a cluster are refused for one on another
+  server, where they changed the main one instead. Saving the variables of such a
+  cluster without redeploying still works.
+- Auto-healing no longer takes a service whose replicas or nodes are all on other
+  servers for a missing one.
+
 ## [1.9.106] - 2026-12-22
 
 ### Added
