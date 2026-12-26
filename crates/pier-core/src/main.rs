@@ -288,7 +288,7 @@ async fn main() -> Result<()> {
     // Persistent CPU sampler. `sysinfo` needs two samples to compute a
     // non-zero CPU delta, so a fresh `System` per request always reads 0.0%.
     // This keeps one `System` alive and caches the value for all metric readers.
-    sysmetrics::spawn_sampler();
+    sysmetrics::spawn_sampler(&state.config.data_dir);
     tracing::info!("CPU sampler started");
 
     // Bytes in and out of this machine and of each agent's, added up per day.

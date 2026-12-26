@@ -12,9 +12,10 @@
 //! it also serves the alert path (`alerts::metrics::fetch_local_host_metric`)
 //! which has no access to `AppState`.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sysinfo::{Disks, System};
 
@@ -40,33 +41,37 @@ const HISTORY_LEN: usize = 288;
 /// One history point: CPU, memory and first-disk usage, in percent.
 pub type Point = [f32; 3];
 
-/// Fixed-size ring buffer (about 3.5 KB, never grows). Lost on restart.
+/// A point and when it was taken, in seconds since the Unix epoch.
+type Stamped = (u64, Point);
+
+/// The history's file in the data directory: a restart of Pier, which every
+/// update of it is, must not empty the charts.
+const HISTORY_FILE: &str = "metrics-history.json";
+
+/// Fixed-size ring buffer (about 6 KB, never grows).
 struct History {
-    points: [Point; HISTORY_LEN],
+    points: [Stamped; HISTORY_LEN],
     len: usize,
     next: usize,
-    last: Option<Instant>,
 }
 
 impl History {
     const fn new() -> Self {
         Self {
-            points: [[0.0; 3]; HISTORY_LEN],
+            points: [(0, [0.0; 3]); HISTORY_LEN],
             len: 0,
             next: 0,
-            last: None,
         }
     }
 
-    fn push(&mut self, point: Point) {
+    fn push(&mut self, point: Stamped) {
         self.points[self.next] = point;
         self.next = (self.next + 1) % HISTORY_LEN;
         self.len = (self.len + 1).min(HISTORY_LEN);
-        self.last = Some(Instant::now());
     }
 
     /// Oldest first.
-    fn ordered(&self) -> Vec<Point> {
+    fn ordered(&self) -> Vec<Stamped> {
         let start = (self.next + HISTORY_LEN - self.len) % HISTORY_LEN;
         (0..self.len)
             .map(|i| self.points[(start + i) % HISTORY_LEN])
@@ -76,11 +81,61 @@ impl History {
 
 static HISTORY: Mutex<History> = Mutex::new(History::new());
 
-/// The stored points, oldest first, and the age in seconds of the newest one.
-pub fn history() -> (Vec<Point>, u64) {
-    let history = HISTORY.lock().unwrap_or_else(PoisonError::into_inner);
-    let age = history.last.map_or(0, |t| t.elapsed().as_secs());
-    (history.ordered(), age)
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// The stored points, oldest first, and the age in seconds of each of them.
+pub fn history() -> (Vec<Point>, Vec<u64>) {
+    let stamped = HISTORY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .ordered();
+    let now = unix_now();
+    stamped
+        .into_iter()
+        .map(|(at, point)| (point, now.saturating_sub(at)))
+        .unzip()
+}
+
+/// The points of a history file that still belong to the last 24 hours.
+/// A file that cannot be read is an empty history.
+fn still_valid(json: &str, now: u64) -> Vec<Stamped> {
+    let oldest = now.saturating_sub(HISTORY_LEN as u64 * HISTORY_INTERVAL_SECS);
+    let mut points: Vec<Stamped> = serde_json::from_str(json).unwrap_or_default();
+    // A clock set back leaves points "from the future" behind.
+    points.retain(|(at, _)| (oldest..=now).contains(at));
+    points.sort_by_key(|(at, _)| *at);
+    points
+}
+
+fn load(file: &Path) {
+    let Ok(json) = std::fs::read_to_string(file) else {
+        return;
+    };
+    let mut history = HISTORY.lock().unwrap_or_else(PoisonError::into_inner);
+    *history = History::new();
+    for point in still_valid(&json, unix_now()) {
+        history.push(point);
+    }
+}
+
+/// Written next to the file and renamed, so a crash leaves the old one.
+fn save(file: &Path) {
+    let points = HISTORY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .ordered();
+    let tmp = file.with_extension("json.tmp");
+    let written = serde_json::to_vec(&points)
+        .map_err(std::io::Error::other)
+        .and_then(|json| std::fs::write(&tmp, json))
+        .and_then(|()| std::fs::rename(&tmp, file));
+    if let Err(e) = written {
+        tracing::warn!("metrics history not saved to {}: {e}", file.display());
+    }
 }
 
 fn percent(used: u64, total: u64) -> f32 {
@@ -102,7 +157,7 @@ fn record(sys: &mut System, cpu: f32) {
     HISTORY
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push([cpu, memory, disk]);
+        .push((unix_now(), [cpu, memory, disk]));
 }
 
 /// Current host CPU usage as a percentage in `0.0..=100.0`.
@@ -116,9 +171,13 @@ pub fn current() -> f32 {
 /// Spawn the background CPU sampler. Call exactly once at startup.
 ///
 /// Keeps a single `System` alive and refreshes CPU usage on a fixed cadence, so
-/// every refresh after the first produces a real delta-based reading.
-pub fn spawn_sampler() {
+/// every refresh after the first produces a real delta-based reading. The
+/// history is read from `data_dir` first and written back with every point.
+pub fn spawn_sampler(data_dir: &Path) {
+    let file: PathBuf = data_dir.join(HISTORY_FILE);
+    load(&file);
     crate::supervise::spawn("cpu_sampler", move || {
+        let file = file.clone();
         async move {
             // First sample. An empty `System`, not `new_all()`: that one would
             // keep the whole process table in memory for as long as Pier runs,
@@ -146,6 +205,7 @@ pub fn spawn_sampler() {
                 };
                 if due {
                     record(&mut sys, sum / samples as f32);
+                    save(&file);
                     (sum, samples) = (0.0, 0);
                     recorded = Some(Instant::now());
                 }
@@ -163,11 +223,37 @@ mod tests {
     fn history_keeps_the_newest_points_in_order() {
         let mut history = History::new();
         for i in 0..HISTORY_LEN + 2 {
-            history.push([i as f32, 0.0, 0.0]);
+            history.push((i as u64, [i as f32, 0.0, 0.0]));
         }
         let points = history.ordered();
         assert_eq!(points.len(), HISTORY_LEN);
-        assert_eq!(points[0][0], 2.0);
-        assert_eq!(points[HISTORY_LEN - 1][0], (HISTORY_LEN + 1) as f32);
+        assert_eq!(points[0], (2, [2.0, 0.0, 0.0]));
+        assert_eq!(points[HISTORY_LEN - 1].0, (HISTORY_LEN + 1) as u64);
+    }
+
+    #[test]
+    fn a_saved_history_comes_back_without_its_old_points() {
+        let now = 1_000_000;
+        let day = HISTORY_LEN as u64 * HISTORY_INTERVAL_SECS;
+        let saved: Vec<Stamped> = vec![
+            (now - 600, [2.0, 20.0, 30.0]),
+            (now - day - 1, [9.0, 9.0, 9.0]),
+            (now + 3600, [8.0, 8.0, 8.0]),
+            (now - 900, [1.0, 20.0, 30.0]),
+        ];
+        let json = serde_json::to_string(&saved).unwrap();
+        assert_eq!(
+            still_valid(&json, now),
+            vec![
+                (now - 900, [1.0, 20.0, 30.0]),
+                (now - 600, [2.0, 20.0, 30.0])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_damaged_history_file_is_an_empty_history() {
+        assert!(still_valid("[[1, [2.0", 1_000_000).is_empty());
+        assert!(still_valid("", 1_000_000).is_empty());
     }
 }

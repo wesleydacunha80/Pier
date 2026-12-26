@@ -1994,6 +1994,38 @@ if [ "${{PIER_SKIP_FIREWALL:-0}}" != "1" ] && command -v ufw >/dev/null 2>&1; th
         || echo "Warning: ufw enable failed; review the host firewall manually."
 fi
 
+# 6c. Hosts that filter with plain iptables (Oracle Cloud images): INPUT ends
+#     in a catch-all REJECT that also stops this server's own containers. The
+#     Traefik here wakes a sleeping service by calling the agent on the Docker
+#     gateway, so without this rule nothing on this server can be put to sleep.
+#     Only traffic from the Docker networks, only to the agent's port.
+if [ "${{PIER_SKIP_FIREWALL:-0}}" != "1" ] && command -v iptables >/dev/null 2>&1; then
+    DOCKER_TO_AGENT="-s 172.16.0.0/12 -p tcp -m tcp --dport $AGENT_PORT -j ACCEPT"
+    # `-S` prints the policy first, so the line number is one past the rule's.
+    CATCH_ALL=$(iptables -S INPUT 2>/dev/null \
+        | grep -n -m1 -E '^-A INPUT -j (REJECT|DROP)' | cut -d: -f1 || true)
+    # shellcheck disable=SC2086
+    if [ -n "$CATCH_ALL" ] && ! iptables -C INPUT $DOCKER_TO_AGENT 2>/dev/null; then
+        if iptables -I INPUT "$((CATCH_ALL - 1))" $DOCKER_TO_AGENT 2>/dev/null; then
+            echo "Firewall: containers of this server may reach the agent ($AGENT_PORT)"
+            # The saved copy, or the rule is gone after a reboot.
+            SAVED=/etc/iptables/rules.v4
+            if [ -f "$SAVED" ] && ! grep -q -- "$DOCKER_TO_AGENT" "$SAVED"; then
+                cp -p "$SAVED" "$SAVED.pier-bak"
+                # `|` around the replacement: the rule has a slash in it.
+                if ! sed -i -E "0,/^-A INPUT -j (REJECT|DROP)/s||-A INPUT $DOCKER_TO_AGENT\n&|" "$SAVED" \
+                    || ! grep -q -- "$DOCKER_TO_AGENT" "$SAVED" \
+                    || ! iptables-restore --test < "$SAVED" 2>/dev/null; then
+                    cp -p "$SAVED.pier-bak" "$SAVED"
+                    echo "Warning: could not save the rule in $SAVED; it lasts until a reboot."
+                fi
+            fi
+        else
+            echo "Warning: could not let this server's containers reach the agent."
+        fi
+    fi
+fi
+
 echo ""
 echo "=== Pier Agent installed ==="
 echo "Agent port: $AGENT_PORT"

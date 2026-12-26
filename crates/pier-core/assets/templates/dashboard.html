@@ -328,7 +328,7 @@
 function dashboardData() {
     return {
         metrics: {},
-        history: { points: [], interval_secs: 300, last_age_secs: 0 },
+        history: { points: [], interval_secs: 300, ages_secs: [] },
         historyAt: 0,
         ticks: 0,
         charts: [
@@ -421,10 +421,21 @@ function dashboardData() {
         // Seconds since each point of series(k) was taken. The stored ones
         // have aged since the history was fetched.
         ages(k) {
-            const stored = this.history.points.length;
-            const newest = this.history.last_age_secs + Math.max(0, Date.now() - this.historyAt) / 1000;
-            return this.series(k).map((_, i) => i >= stored ? 0
-                : newest + (stored - 1 - i) * this.history.interval_secs);
+            const stored = this.history.ages_secs;
+            const since = Math.max(0, Date.now() - this.historyAt) / 1000;
+            return this.series(k).map((_, i) => i < stored.length ? stored[i] + since : 0);
+        },
+        // The points in runs with no hole between them: while Pier is down
+        // nothing is recorded, and a line across that time would invent it.
+        runs(k) {
+            const points = this.points(k), ages = this.ages(k);
+            const hole = this.history.interval_secs * 2.5;
+            const runs = [];
+            points.forEach((p, i) => {
+                if (!i || ages[i - 1] - ages[i] > hole) runs.push([]);
+                runs[runs.length - 1].push(p);
+            });
+            return runs;
         },
         // The time the plot covers, in seconds: the shortest of these that
         // holds every point, so an hour of data is not drawn as if it were a day.
@@ -478,15 +489,18 @@ function dashboardData() {
                 .toLocaleTimeString(document.documentElement.lang || undefined, { hour: '2-digit', minute: '2-digit' });
         },
         // A curve through the points that never goes above or below them.
-        linePath(k) {
-            const points = this.points(k);
-            if (points.length < 2) return '';
+        curve(points) {
             const f = n => n.toFixed(2);
+            // A point alone is drawn as a dot by the line's round ends.
+            if (points.length === 1) return 'M' + f(points[0][0]) + ' ' + f(points[0][1]) + 'h0';
             return points.map(([x, y], i) => {
                 if (!i) return 'M' + f(x) + ' ' + f(y);
                 const [px, py] = points[i - 1], mid = f((px + x) / 2);
                 return 'C' + mid + ' ' + f(py) + ' ' + mid + ' ' + f(y) + ' ' + f(x) + ' ' + f(y);
             }).join('');
+        },
+        linePath(k) {
+            return this.series(k).length < 2 ? '' : this.runs(k).map(run => this.curve(run)).join('');
         },
         avgPath(k) {
             const values = this.series(k);
@@ -495,10 +509,9 @@ function dashboardData() {
             return 'M' + this.position(k, 0).toFixed(2) + ' ' + this.yOf(avg, this.range(values)).toFixed(2) + 'H100';
         },
         areaPath(k) {
-            const line = this.linePath(k);
-            if (!line) return '';
-            const points = this.points(k);
-            return line + 'L' + points[points.length - 1][0].toFixed(2) + ' 100L' + points[0][0].toFixed(2) + ' 100Z';
+            if (this.series(k).length < 2) return '';
+            return this.runs(k).filter(run => run.length > 1).map(run => this.curve(run)
+                + 'L' + run[run.length - 1][0].toFixed(2) + ' 100L' + run[0][0].toFixed(2) + ' 100Z').join('');
         },
         // The point nearest to the cursor.
         indexAt(event, k) {
