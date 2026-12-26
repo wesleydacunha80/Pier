@@ -78,6 +78,21 @@ login:
     request_failed: Falha na requisição
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "Tráfego de rede"
+  period: "30 dias"
+  server: "Servidor"
+  this_server: "Este servidor"
+  in: "Entrada"
+  out: "Saída"
+  total: "Total"
+  since: "desde %{date}"
+  note: "Placa de rede principal do servidor. O provedor pode contar de outra forma."
+  outdated: "O Pier deste servidor é antigo demais para contar o tráfego: atualize-o (o pier-agent, se ele estiver conectado por um agente)."
+  unsupported: "Não disponível neste servidor: o Pier não enxerga a placa de rede dele, por exemplo porque roda em um contêiner."
+  unreachable: "O servidor não respondeu na última leitura. O que ele trafegar enquanto isso é somado quando voltar."
+
 dashboard:
   kernel: "Kernel"
   processor: "Processador"

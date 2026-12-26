@@ -18,6 +18,11 @@ mod helper_client;
 mod shell;
 mod tls;
 
+// One source for both binaries: what the agent sends here is what the core
+// reads there.
+#[path = "../../pier-core/src/traffic/counter.rs"]
+mod traffic_counter;
+
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
@@ -202,6 +207,9 @@ async fn metrics(State(state): State<SharedState>, headers: HeaderMap) -> impl I
         "os": format!("{} {}", sysinfo::System::name().unwrap_or_default(), sysinfo::System::os_version().unwrap_or_default()),
         "uptime": sysinfo::System::uptime().unwrap_or_default(),
         "disks": disks,
+        // The raw byte counter; the core adds the readings up per day. `null`
+        // where the interface cannot be seen.
+        "network": traffic_counter::read(),
         "docker": docker_info,
         "containers": containers,
     }))

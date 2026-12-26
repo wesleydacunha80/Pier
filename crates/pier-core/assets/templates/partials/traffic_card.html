@@ -1,0 +1,157 @@
+{# Network traffic of one server over the last 30 days, a bar per day. Goes
+   inside an element with x-data="trafficCard()", which decides whose with
+   show(server) (nothing or the local one: this machine). A page that also has
+   `remoteServers` in scope gets the picker. #}
+<style>
+    .traffic-chart { display: grid; grid-template-columns: 3.25rem minmax(0, 1fr); }
+    .traffic-y { display: flex; flex-direction: column; justify-content: space-between; margin: -5px 0; padding-right: .375rem; text-align: right; font-size: 10px; line-height: 10px; font-variant-numeric: tabular-nums; }
+    .traffic-plot { position: relative; height: 8rem; border-bottom-width: 1px; border-left-width: 1px; }
+    .traffic-x { position: relative; height: 1.125rem; margin-left: 3.25rem; font-size: 10px; font-variant-numeric: tabular-nums; }
+    .traffic-x span { position: absolute; top: .25rem; transform: translateX(-50%); white-space: nowrap; }
+    .traffic-x span:first-of-type { transform: none; }
+    .traffic-x span:last-child { left: auto !important; right: 0; transform: none; }
+    .traffic-bars { display: flex; height: 100%; gap: 2px; }
+    .traffic-bar { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 1px; }
+    .traffic-bar > i { display: block; width: 100%; max-width: 24px; flex: none; }
+    .traffic-bar > i:first-of-type { border-radius: 3px 3px 0 0; }
+    .traffic-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: .375rem; }
+    .traffic-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+    .traffic-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+</style>
+<div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
+    <div class="flex flex-wrap items-center justify-between gap-4 mb-3">
+        <div class="flex flex-wrap items-center gap-3">
+            <span class="traffic-title text-gray-500 dark:text-gray-400">{{ t('traffic.title') }} · {{ t('traffic.period') }}</span>
+            {% if traffic_picker %}
+            <select x-show="remoteServers.length" x-cloak aria-label="{{ t('traffic.server') }}"
+                    @change="show(remoteServers.find(s => s.id === $event.target.value))"
+                    class="px-3 py-1.5 text-xs bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-900 dark:text-gray-100">
+                <option value="">{{ t('traffic.this_server') }}</option>
+                <template x-for="s in remoteServers" :key="s.id"><option :value="s.id" x-text="s.name"></option></template>
+            </select>
+            {% endif %}
+        </div>
+        <span class="text-sm tabular-nums text-gray-900 dark:text-white" x-text="dayLabel(at)"></span>
+    </div>
+    <p x-show="notice()" x-cloak class="text-sm text-gray-500 mb-3" x-text="notice()"></p>
+    <div x-show="traffic.days.length || !notice()">
+        <div class="flex flex-wrap items-end gap-6 mb-3 tabular-nums">
+            <div>
+                <span class="text-xs text-gray-500">{{ t('traffic.total') }}</span>
+                <p class="text-xl font-semibold text-gray-900 dark:text-white" x-text="bytes(traffic.rx_bytes + traffic.tx_bytes)">--</p>
+            </div>
+            <div>
+                <span class="text-xs text-gray-500"><i class="traffic-swatch" style="background: #3b82f6"></i>{{ t('traffic.in') }}</span>
+                <p class="text-xl font-semibold text-gray-900 dark:text-white" x-text="bytes(traffic.rx_bytes)">--</p>
+            </div>
+            <div>
+                <span class="text-xs text-gray-500"><i class="traffic-swatch" style="background: #d97706"></i>{{ t('traffic.out') }}</span>
+                <p class="text-xl font-semibold text-gray-900 dark:text-white" x-text="bytes(traffic.tx_bytes)">--</p>
+            </div>
+        </div>
+        <div class="traffic-chart" aria-hidden="true">
+            <div class="traffic-y text-gray-500">
+                <template x-for="part in [1, .5, 0]" :key="part"><span x-text="shortBytes(top() * part)"></span></template>
+            </div>
+            <div class="traffic-plot border-gray-200 dark:border-gray-800" @mouseleave="at = null">
+                <div class="traffic-bars">
+                    <template x-for="(d, i) in traffic.days" :key="d.day">
+                        <div class="traffic-bar" @mouseenter="at = i" :style="{ opacity: at === null || at === i ? 1 : .45 }">
+                            <i :style="{ height: d.tx / top() * 100 + '%', background: '#d97706' }"></i>
+                            <i :style="{ height: d.rx / top() * 100 + '%', background: '#3b82f6' }"></i>
+                        </div>
+                    </template>
+                </div>
+                <p x-show="!traffic.days.length" class="traffic-empty text-xs text-gray-500">{{ t('dashboard.collecting') }}</p>
+            </div>
+        </div>
+        <div class="traffic-x text-gray-500" aria-hidden="true">
+            <template x-for="i in (traffic.days.length ? [0, 7, 15, 22, 29] : [])" :key="i"><span :style="{ left: (i + .5) / 30 * 100 + '%' }" x-text="shortDay(traffic.days[i].day)"></span></template>
+        </div>
+        <p class="text-xs text-gray-500 mt-3"><span x-show="traffic.since" x-text="sinceLabel() + ' · '"></span>{{ t('traffic.note') }}</p>
+        <!-- The same numbers for screen readers. -->
+        <div class="sr-only"><table>
+            <caption>{{ t('traffic.title') }}</caption>
+            <thead><tr><th></th><th>{{ t('traffic.in') }}</th><th>{{ t('traffic.out') }}</th></tr></thead>
+            <tbody>
+                <template x-for="d in traffic.days" :key="d.day">
+                    <tr><th x-text="shortDay(d.day)"></th><td x-text="bytes(d.rx)"></td><td x-text="bytes(d.tx)"></td></tr>
+                </template>
+            </tbody>
+        </table></div>
+    </div>
+</div>
+<script>
+function trafficCard() {
+    const nothing = () => ({ status: 'pending', since: null, rx_bytes: 0, tx_bytes: 0, days: [] });
+    let url = null;
+    return {
+        traffic: nothing(),
+        at: null,
+        init() {
+            // The totals grow every 5 minutes.
+            setInterval(() => this.load(), 300000);
+        },
+        show(server) {
+            const next = !server || server.kind === 'local' ? '/api/v1/system/traffic'
+                : '/api/v1/servers/' + server.id + (server.kind === 'peer' ? '/proxy/system/traffic' : '/traffic');
+            if (next === url) return;
+            url = next;
+            this.at = null;
+            this.traffic = nothing();
+            this.load();
+        },
+        async load() {
+            const asked = url;
+            if (!asked) return;
+            let answer = null;
+            try {
+                const res = await fetch(asked);
+                // A peer from before this answers 404.
+                if (res.ok) answer = await res.json();
+                else if (res.status === 404) answer = { ...nothing(), status: 'outdated' };
+            } catch { /* below */ }
+            // Another server was picked meanwhile.
+            if (asked !== url) return;
+            this.traffic = answer || { ...this.traffic, status: 'unreachable' };
+        },
+        notice() {
+            return {
+                outdated: {{ t('traffic.outdated') | tojson }},
+                unsupported: {{ t('traffic.unsupported') | tojson }},
+                unreachable: {{ t('traffic.unreachable') | tojson }},
+            }[this.traffic.status] || '';
+        },
+        bytes(b) {
+            const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+            let i = 0;
+            while (b >= 1024 && i < units.length - 1) { b /= 1024; i++; }
+            return (i ? b.toFixed(1) : b) + ' ' + units[i];
+        },
+        // For the axis: no decimals that say nothing ("50 GB", not "50.0 GB").
+        shortBytes(b) {
+            return this.bytes(b).replace('.0 ', ' ');
+        },
+        // Top of the scale: the busiest day, rounded up to 1, 2 or 5 times a
+        // power of ten of its unit.
+        top() {
+            const max = Math.max(...this.traffic.days.map(d => d.rx + d.tx), 1024);
+            const unit = 1024 ** Math.floor(Math.log2(max) / 10);
+            return [1, 2, 5, 10, 20, 50, 100, 200, 500, 1024].find(n => n * unit >= max) * unit;
+        },
+        shortDay(day) {
+            const [y, m, d] = day.split('-').map(Number);
+            return new Date(y, m - 1, d)
+                .toLocaleDateString(document.documentElement.lang || undefined, { day: '2-digit', month: '2-digit' });
+        },
+        sinceLabel() {
+            return this.traffic.since
+                ? {{ t('traffic.since') | tojson }}.replace('%{date}', this.shortDay(this.traffic.since)) : '';
+        },
+        dayLabel(i) {
+            const d = this.traffic.days[i];
+            return d ? this.shortDay(d.day) + ' · ↓ ' + this.bytes(d.rx) + ' · ↑ ' + this.bytes(d.tx) + ' · ' + this.bytes(d.rx + d.tx) : '';
+        },
+    };
+}
+</script>

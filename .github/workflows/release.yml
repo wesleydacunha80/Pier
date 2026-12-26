@@ -57,8 +57,12 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - arch: amd64
-            runner: ubuntu-latest
+          # amd64 is off for now. To bring it back, uncomment these two lines
+          # and the amd64 files of both releases below. Until then `latest`
+          # keeps the last amd64 files it was given, and a new versioned
+          # release has none.
+          # - arch: amd64
+          #   runner: ubuntu-latest
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -136,13 +140,14 @@ jobs:
             Commit: ${{ github.sha }}
             Built: ${{ github.event.head_commit.timestamp }}
           prerelease: true
+          # amd64, off for now; these go back into the list below:
+          #   pier-linux-amd64
+          #   pier-linux-amd64.sha256
+          #   pier-agent-linux-amd64
+          #   pier-agent-linux-amd64.sha256
+          #   pier-net-helper-linux-amd64
+          #   pier-net-helper-linux-amd64.sha256
           files: |
-            pier-linux-amd64
-            pier-linux-amd64.sha256
-            pier-agent-linux-amd64
-            pier-agent-linux-amd64.sha256
-            pier-net-helper-linux-amd64
-            pier-net-helper-linux-amd64.sha256
             pier-linux-arm64
             pier-linux-arm64.sha256
             pier-agent-linux-arm64
@@ -215,13 +220,14 @@ jobs:
           # in the repo header — `latest` deliberately stays a prerelease and
           # never claims that badge.
           prerelease: false
+          # amd64, off for now; these go back into the list below:
+          #   pier-linux-amd64
+          #   pier-linux-amd64.sha256
+          #   pier-agent-linux-amd64
+          #   pier-agent-linux-amd64.sha256
+          #   pier-net-helper-linux-amd64
+          #   pier-net-helper-linux-amd64.sha256
           files: |
-            pier-linux-amd64
-            pier-linux-amd64.sha256
-            pier-agent-linux-amd64
-            pier-agent-linux-amd64.sha256
-            pier-net-helper-linux-amd64
-            pier-net-helper-linux-amd64.sha256
             pier-linux-arm64
             pier-linux-arm64.sha256
             pier-agent-linux-arm64

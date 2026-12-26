@@ -1002,6 +1002,22 @@ pub async fn metrics(
     Ok(Json(data))
 }
 
+/// GET /api/v1/servers/{id}/traffic: bytes in and out, last 30 days.
+///
+/// From this panel's own database, so it also answers for a server that is
+/// offline. A peer counts for itself: ask it through
+/// `/servers/{id}/proxy/system/traffic`.
+pub async fn traffic(
+    State(state): State<SharedState>,
+    Path(id): Path<String>,
+) -> AppResult<impl IntoResponse> {
+    let server = match get_server_kind(&state, &id)?.as_str() {
+        KIND_LOCAL => crate::traffic::LOCAL,
+        _ => id.as_str(),
+    };
+    Ok(Json(crate::traffic::summary(&state, server)?))
+}
+
 /// POST /api/v1/servers/heartbeat (public — uses token auth)
 ///
 /// Identifies the server in two orderings, in this order:

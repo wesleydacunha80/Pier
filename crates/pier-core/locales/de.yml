@@ -77,6 +77,21 @@ login:
     request_failed: Anfrage fehlgeschlagen
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "Netzwerkverkehr"
+  period: "30 Tage"
+  server: "Server"
+  this_server: "Dieser Server"
+  in: "Eingehend"
+  out: "Ausgehend"
+  total: "Gesamt"
+  since: "seit %{date}"
+  note: "Hauptnetzwerkschnittstelle des Servers. Der Anbieter kann anders zählen."
+  outdated: "Pier auf diesem Server ist zu alt, um den Datenverkehr zu zählen: Aktualisieren Sie es (pier-agent, falls er über einen Agenten verbunden ist)."
+  unsupported: "Auf diesem Server nicht verfügbar: Pier sieht dessen Netzwerkschnittstelle nicht, etwa weil es in einem Container läuft."
+  unreachable: "Der Server hat zuletzt nicht geantwortet. Was er inzwischen überträgt, wird nachgetragen, sobald er wieder da ist."
+
 dashboard:
   kernel: "Kernel"
   processor: "Prozessor"

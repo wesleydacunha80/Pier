@@ -77,6 +77,21 @@ login:
     request_failed: リクエストに失敗しました
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "ネットワーク転送量"
+  period: "30日間"
+  server: "サーバー"
+  this_server: "このサーバー"
+  in: "受信"
+  out: "送信"
+  total: "合計"
+  since: "%{date}から"
+  note: "サーバーのメインネットワークインターフェースの値です。プロバイダーの計測とは異なる場合があります。"
+  outdated: "このサーバーのPierは古いため、転送量を計測できません。更新してください（エージェントで接続している場合はpier-agent）。"
+  unsupported: "このサーバーでは利用できません。コンテナ内で動作しているなどの理由で、Pierがネットワークインターフェースを参照できません。"
+  unreachable: "前回の読み取りでサーバーが応答しませんでした。その間の転送量は、復帰後に加算されます。"
+
 dashboard:
   kernel: "カーネル"
   processor: "プロセッサ"

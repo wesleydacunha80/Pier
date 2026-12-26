@@ -78,6 +78,21 @@ login:
     request_failed: Échec de la requête
 
 # Dashboard (dashboard.html).
+# Network traffic card (dashboard and server page).
+traffic:
+  title: "Trafic réseau"
+  period: "30 jours"
+  server: "Serveur"
+  this_server: "Ce serveur"
+  in: "Entrant"
+  out: "Sortant"
+  total: "Total"
+  since: "depuis le %{date}"
+  note: "Interface réseau principale du serveur. L’hébergeur peut compter autrement."
+  outdated: "Le Pier de ce serveur est trop ancien pour compter son trafic : mettez-le à jour (pier-agent, s’il est connecté par un agent)."
+  unsupported: "Indisponible sur ce serveur : Pier ne voit pas son interface réseau, par exemple parce qu’il s’exécute dans un conteneur."
+  unreachable: "Le serveur n’a pas répondu à la dernière lecture. Ce qu’il transfère entre-temps est ajouté à son retour."
+
 dashboard:
   kernel: "Noyau"
   processor: "Processeur"

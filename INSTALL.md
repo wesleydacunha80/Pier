@@ -232,6 +232,8 @@ The two Traefik ports can be changed in *Settings → Proxy*. Port 80 has to be 
 
 **Installed with the one-liner (1.4.3+):** update from the panel — *Settings → Updates*, the *Update* button in the Pier row. A root service (`pier-updater`) re-runs the official installer, which refreshes the binaries (`pier`, `pier-net-helper`, `pier-agent`), their systemd units, BuildKit and railpack, then restarts Pier. `.env` and `/opt/pier/data` are preserved.
 
+> Releases carry no new amd64 binaries for now. On an x86_64 server the *Update* button reinstalls the last amd64 build, even when a newer version is shown: update from source there (below).
+
 Servers installed before 1.4.3 need one manual run of the installer to get the updater (until then the panel shows a banner):
 
 ```bash
@@ -253,6 +255,25 @@ sudo bash scripts/build-from-source.sh
 ```
 
 > A panel update installs the pre-built release binary over a source build. If you run a modified build, update from source only and turn panel updates off (below).
+
+### Updating the agents
+
+The *Update* button refreshes the server Pier runs on. On each remote server
+with an agent, replace the binary as root; its token, certificate and
+containers stay as they are:
+
+```bash
+ARCH=$(uname -m | sed 's/aarch64/arm64/; s/x86_64/amd64/')
+BASE=https://github.com/wesleydacunha80/Pier/releases/download/latest
+cd "$(mktemp -d)"
+curl -fsSLO "$BASE/pier-agent-linux-$ARCH" -O "$BASE/pier-agent-linux-$ARCH.sha256"
+sha256sum -c "pier-agent-linux-$ARCH.sha256" \
+  && install -m 755 "pier-agent-linux-$ARCH" /opt/pier/bin/pier-agent \
+  && systemctl restart pier-agent
+```
+
+Releases carry no new amd64 binaries for now: on an x86_64 server build the agent
+from source instead (`cargo build --release -p pier-agent`).
 
 **Turning panel updates off** — for a source build or a fork you manage by hand. *Check for Updates* keeps working; installing from that page is turned off, and the panel says so.
 

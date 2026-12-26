@@ -1710,6 +1710,27 @@ const MIGRATIONS: &[&str] = &[
     WHERE catalog_id = 'amneziawg'
       AND compose_content LIKE '%:51820"%';
     "#,
+    // Migration 77: network traffic (see `traffic/mod.rs`), one row per server
+    // and day, and the last reading of each server's counter, from which the
+    // next one is measured. `server_id` is 'local' for this machine; no foreign
+    // key, because its row in `servers` may not exist yet, or have another id.
+    r#"
+    CREATE TABLE IF NOT EXISTS network_traffic_daily (
+        server_id TEXT NOT NULL,
+        day       TEXT NOT NULL,
+        rx_bytes  INTEGER NOT NULL DEFAULT 0,
+        tx_bytes  INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (server_id, day)
+    );
+    CREATE TABLE IF NOT EXISTS network_traffic_counter (
+        server_id TEXT PRIMARY KEY NOT NULL,
+        iface     TEXT NOT NULL,
+        boot_id   TEXT NOT NULL,
+        read_at   INTEGER NOT NULL,
+        rx_bytes  INTEGER NOT NULL,
+        tx_bytes  INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// One-time cleanup of `port_allocations` rows that repeat a container port.
