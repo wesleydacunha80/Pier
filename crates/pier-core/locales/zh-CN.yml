@@ -1312,6 +1312,7 @@ resources_detail:
   toast_name_required: 名称为必填项
   confirm_rename: 重命名将重启容器。是否继续？
   toast_service_renamed: 服务已重命名
+  random_domain_no_ip: "该服务器是用一个无法解析为 IPv4 地址的名称添加的，而生成的域名需要 IPv4 地址。请手动输入域名。"
   enabled: 已启用
   disabled: 已禁用
   confirm_cancel_deploy: 取消此部署？构建任务可能仍会在后台完成，但该部署将被标记为已取消。
@@ -2812,6 +2813,9 @@ errors:
     port_protocol_fixed: "端口 %{port} 的协议由目录模板设定，不能更改"
     port_protocol_remote: "只能更改本服务器上服务的端口协议，远程服务器上的不行"
     main_server_only: "只能对在主服务器上运行的服务执行此操作，其他服务器上的不行"
+    rename_unsupported: "此服务无法重命名：它有副本、是集群，或是在其他服务器上运行的应用"
+    rename_volume_unreadable: "服务未重命名：卷 %{volume} 在 compose 文件中的写法使 Pier 无法在新名称下保留它。请先在那里为它指定 `name:`。"
+    kept_volume_unreadable: "未启动：此服务已重命名并保留最初名称的卷，但卷 %{volume} 在 compose 文件中的写法使 Pier 无法为它指定该名称。请在那里为它指定 `name:`。"
     agent_stop_failed: "agent 无法停止服务（%{status}）：%{error}"
     server_compose_missing: "缺少此服务器的 compose 文件。请重新创建服务以在此运行。"
     network_not_found: 未找到网络 %{name}

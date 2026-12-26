@@ -21,7 +21,9 @@ pub mod version_check;
 pub use compose_service::{
     deploy_service_stack, deploy_service_stack_no_cache, deploy_service_stack_with_progress,
 };
-pub(crate) use compose_service::{prepare_arriving_stack, prepare_service_stack};
+pub(crate) use compose_service::{
+    prepare_arriving_stack, prepare_service_stack, with_kept_volumes,
+};
 
 /// Wait until the Docker daemon answers, asking it every `every`.
 pub async fn wait_ready(docker: &bollard::Docker, every: std::time::Duration) {

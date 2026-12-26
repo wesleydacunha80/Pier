@@ -1330,6 +1330,7 @@ resources_detail:
   toast_name_required: Informe o nome
   confirm_rename: Renomear vai reiniciar o contêiner. Continuar?
   toast_service_renamed: Serviço renomeado
+  random_domain_no_ip: "Esse servidor foi cadastrado com um nome que não resolve para um endereço IPv4, e o domínio gerado precisa de um. Digite o domínio."
   enabled: ativado
   disabled: desativado
   confirm_cancel_deploy: Cancelar este deploy? A tarefa de build ainda pode terminar em segundo plano, mas o deploy será marcado como cancelado.
@@ -2874,6 +2875,9 @@ errors:
     port_protocol_fixed: "O protocolo da porta %{port} é definido pelo template do catálogo e não pode ser alterado"
     port_protocol_remote: "O protocolo da porta só pode ser alterado em serviços deste servidor, não em um remoto"
     main_server_only: "Isso só pode ser feito em serviços que rodam no servidor principal, não em outro"
+    rename_unsupported: "Este serviço não pode ser renomeado: ele tem réplicas, é um cluster ou é um app que roda em outro servidor"
+    rename_volume_unreadable: "O serviço não foi renomeado: o volume %{volume} está escrito no arquivo compose de um jeito que o Pier não consegue manter com o novo nome. Dê a ele um `name:` lá primeiro."
+    kept_volume_unreadable: "Não iniciado: este serviço foi renomeado e mantém os volumes do primeiro nome, mas o volume %{volume} está escrito no arquivo compose de um jeito que o Pier não consegue nomear. Dê a ele um `name:` lá."
     agent_stop_failed: "O agente não conseguiu parar o serviço (%{status}): %{error}"
     server_compose_missing: "Falta o arquivo compose deste servidor. Crie o serviço de novo para rodá-lo aqui."
     network_not_found: Rede %{name} não encontrada

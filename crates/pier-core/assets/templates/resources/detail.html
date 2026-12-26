@@ -13,8 +13,15 @@
             </a>
             <div>
                 <div class="flex items-center gap-2">
-                    <h2 x-show="!editingName" @dblclick="if (!resource.remote) { editingName = true; editName = resource.name; }"
-                        class="text-xl font-semibold text-gray-900 dark:text-white" :class="resource.remote ? '' : 'cursor-pointer hover:underline hover:decoration-dotted'" x-text="resource.name || '{{ t('common.loading') }}'" :title="resource.remote ? '' : '{{ t('resources_detail.rename_hint') }}'"></h2>
+                    <h2 x-show="!editingName" @dblclick="editingName = true; editName = resource.name"
+                        class="text-xl font-semibold text-gray-900 dark:text-white cursor-pointer hover:underline hover:decoration-dotted" x-text="resource.name || '{{ t('common.loading') }}'" title="{{ t('resources_detail.rename_hint') }}"></h2>
+                    <!-- The double click above is not something one finds by looking. -->
+                    <button x-show="!editingName && resource.name" x-cloak type="button"
+                            @click="editingName = true; editName = resource.name; $nextTick(() => $refs.renameInput.select())"
+                            class="p-1 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                            title="{{ t('servers_list.rename') }}" aria-label="{{ t('servers_list.rename') }}">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 112.828 2.828L11.828 15.828a2 2 0 01-.914.515L7 17l.657-3.914A2 2 0 018.172 12.17z"/></svg>
+                    </button>
                     <div x-show="editingName" x-cloak class="flex items-center gap-2">
                         <input x-model="editName" type="text" x-ref="renameInput"
                                @keydown.enter="renameResource()" @keydown.escape="editingName = false"
@@ -4197,8 +4204,10 @@ function resourceDetail(id) {
         generateRandomDomain() {
             const name = (this.resource.name || 'svc').toLowerCase().replace(/[^a-z0-9]/g, '-').substring(0, 20);
             const rand = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('');
-            const ip = this.resource.public_ip || '127.0.0.1';
-            this.newDomainName = name + '-' + rand + '.' + ip + '.sslip.io';
+            // Of the server the service runs on, which is not always this one.
+            const ip = this.resource.sslip_ip;
+            if (!ip && this.resource.public_ip) { toast({{ t('resources_detail.random_domain_no_ip') | tojson }}, 'error'); return; }
+            this.newDomainName = name + '-' + rand + '.' + (ip || '127.0.0.1') + '.sslip.io';
         },
         async addDomain() {
             if(!this.newDomainName.trim()){toast('{{ t('resources_detail.toast_domain_required') }}','error');return;}

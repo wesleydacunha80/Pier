@@ -3264,6 +3264,18 @@ pub async fn get(
     // Before the lock: the guard must not be held across an await.
     let live_problem = live_container_problems(&state).await.remove(&id);
 
+    // A service on another server is reached at that server's address, not at
+    // this one's. Looked up before the lock as well: a name is resolved.
+    let remote_host = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| domains::remote_host_in(&db, &id));
+    let remote_ipv4 = match &remote_host {
+        Some(host) => domains::ipv4_of(host).await,
+        None => None,
+    };
+
     let db = state
         .db
         .lock()
@@ -3356,14 +3368,21 @@ pub async fn get(
         template_item.is_some_and(|i| !i.ports.is_empty()),
     );
 
-    // Get public IP for connection URLs
-    let public_ip = db
-        .query_row(
-            "SELECT value FROM settings WHERE key = 'server.public_ip'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_default();
+    // The address for connection URLs, and the IPv4 one a generated domain is
+    // made of: empty when the other server's name resolves to none.
+    let (public_ip, sslip_ip) = match remote_host {
+        Some(host) => (host, remote_ipv4.unwrap_or_default()),
+        None => {
+            let here = db
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'server.public_ip'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap_or_default();
+            (here.clone(), here)
+        }
+    };
 
     // Get container name: stored DB value → parse from compose YAML → fallback pier-{name}
     let svc_name = resource["name"].as_str().unwrap_or_default();
@@ -3430,6 +3449,7 @@ pub async fn get(
     result["route_port"] = serde_json::json!(route_port);
     result["pgvector"] = serde_json::json!(pgvector_state);
     result["public_ip"] = serde_json::json!(public_ip);
+    result["sslip_ip"] = serde_json::json!(sslip_ip);
     result["container_name"] = serde_json::json!(container_name);
     // `null` when the containers match the stored status; otherwise
     // "restarting" / "exited" — see `live_container_problems`.
@@ -7189,7 +7209,8 @@ pub struct RenameRequest {
     pub name: String,
 }
 
-/// PUT /api/v1/resources/{id}/rename — rename a service (restarts container).
+/// PUT /api/v1/resources/{id}/rename — rename a service. Its containers are
+/// replaced by ones with the new name; its volumes stay the ones it has.
 pub async fn rename(
     State(state): State<SharedState>,
     axum::Extension(user): axum::Extension<AuthUser>,
@@ -7197,8 +7218,17 @@ pub async fn rename(
     Json(body): Json<RenameRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    // Down, then up: a closed tab must not leave the service between the two.
+    crate::i18n::to_the_end(rename_service(state, id, body.name)).await?
+}
+
+async fn rename_service(
+    state: SharedState,
+    id: String,
+    name: String,
+) -> AppResult<Json<serde_json::Value>> {
     let _guard = crate::healing::guard::lock(&id).await;
-    let new_name = body.name.trim().to_lowercase().replace(' ', "-");
+    let new_name = name.trim().to_lowercase().replace(' ', "-");
 
     if new_name.is_empty()
         || !new_name
@@ -7210,103 +7240,179 @@ pub async fn rename(
         )));
     }
 
-    let old_name = {
-        let db = state
-            .db
-            .lock()
-            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        db.query_row("SELECT name FROM services WHERE id = ?1", [&id], |row| {
-            row.get::<_, String>(0)
-        })
-        .map_err(|_| {
-            AppError::NotFound(crate::i18n::te_args(
-                "errors.resources.resource_not_found",
-                &[("id", &id)],
-            ))
-        })?
-    };
+    // Replicas and clusters are made from the name again on every start, so
+    // there is no file to write the volumes' names into.
+    let (old_name, stored, made_from_name): (String, Option<String>, bool) =
+        with_db(&state, |db| {
+            db.query_row(
+                "SELECT name, compose_content,
+                        COALESCE(cluster_mode, '') = 'cluster'
+                        OR EXISTS (SELECT 1 FROM service_replicas
+                                   WHERE service_id = services.id)
+                 FROM services WHERE id = ?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(|_| {
+                AppError::NotFound(crate::i18n::te_args(
+                    "errors.resources.resource_not_found",
+                    &[("id", &id)],
+                ))
+            })
+        })?;
 
     if old_name == new_name {
         return Ok(Json(serde_json::json!({"ok": true, "name": new_name})));
     }
-    crate::deploy::placement::require_here(&state, &id)?;
+    let unsupported =
+        || AppError::BadRequest(crate::i18n::te("errors.resources.rename_unsupported"));
+    if made_from_name {
+        return Err(unsupported());
+    }
+    // An app on another server has its build and its files there under the
+    // old name; a catalog service has only its compose file.
+    let placement = crate::deploy::placement::of(&state, &id);
+    let remote = crate::deploy::placement::remote_servers(&state, &id);
+    if let Some(placement) = &placement {
+        let app_elsewhere = !remote.is_empty() && crate::deploy::remote::is_app(&state, &id);
+        if !placement.one_file_each() || app_elsewhere {
+            return Err(unsupported());
+        }
+    }
 
     let old_stack = format!("pier-{}", old_name.to_lowercase().replace(' ', "-"));
     let new_stack = format!("pier-{new_name}");
-    check_stack_name(&state, &id, &new_stack, &[], false)?;
+    let servers: Vec<&str> = remote.iter().map(String::as_str).collect();
+    check_stack_name(&state, &id, &new_stack, &servers, false)?;
+    if placement.is_none() {
+        // The stack's folder on this server goes by the name.
+        let taken = with_db(&state, |db| {
+            let mut stmt = db.prepare("SELECT id, name FROM services WHERE id <> ?1")?;
+            let others = stmt
+                .query_map([&id], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(others.into_iter().any(|(other, name)| {
+                format!("pier-{}", name.to_lowercase().replace(' ', "-")) == new_stack
+                    && crate::deploy::placement::remote_servers_in(db, &other).is_empty()
+            }))
+        })?;
+        if taken {
+            return Err(AppError::Conflict(crate::i18n::te_args(
+                "errors.resources.remote_name_taken",
+                &[("name", &new_stack)],
+            )));
+        }
+    }
 
-    tracing::info!(
-        "Renaming resource '{old_name}' → '{new_name}' (stack: {old_stack} → {new_stack})"
-    );
-
-    // 1. Stop old stack
-    let _ = docker::compose::down_stack(&old_stack, &state.config).await;
-
-    // 2. Read compose YAML and update container_name
     let stack_dir = state.config.data_dir.join("stacks").join(&old_stack);
-    let compose_file = stack_dir.join("docker-compose.yml");
-    let mut yaml = if compose_file.exists() {
-        std::fs::read_to_string(&compose_file).unwrap_or_default()
-    } else {
-        let db = state
-            .db
-            .lock()
-            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        db.query_row(
-            "SELECT compose_content FROM services WHERE id = ?1",
-            [&id],
-            |row| row.get::<_, Option<String>>(0),
-        )
-        .unwrap_or(None)
-        .unwrap_or_default()
-    };
-
-    if yaml.is_empty() {
+    let yaml = stored
+        .filter(|yaml| !yaml.trim().is_empty())
+        .or_else(|| std::fs::read_to_string(stack_dir.join("docker-compose.yml")).ok())
+        .unwrap_or_default();
+    if yaml.trim().is_empty() {
         return Err(AppError::BadRequest(crate::i18n::te(
             "errors.resources.no_compose_content_for_service",
         )));
     }
+    if crate::deploy::placement::is_split(&yaml) {
+        return Err(unsupported());
+    }
+    // The volumes are those of the first name the service had, whatever it was
+    // renamed to since.
+    let kept = with_db(&state, |db| {
+        Ok(crate::deploy::rename::kept_project_in(db, &id))
+    })?;
+    let project = kept.unwrap_or_else(|| crate::docker::stack_copy::project_of(&old_stack));
+    let renamed = crate::deploy::rename::compose(&yaml, &project, &old_stack, &new_stack);
+    let new_yaml = renamed.map_err(|volume| {
+        AppError::BadRequest(crate::i18n::te_args(
+            "errors.resources.rename_volume_unreadable",
+            &[("volume", &volume)],
+        ))
+    })?;
 
-    // Replace container_name
-    yaml = yaml.replace(
-        &format!("container_name: {old_stack}"),
-        &format!("container_name: {new_stack}"),
+    // Nothing is stopped while a server it runs on does not answer.
+    crate::deploy::placement::require_ready(&state, &id).await?;
+    crate::healing::sleep::thaw(&state, &id).await;
+    tracing::info!(
+        "Renaming resource '{old_name}' → '{new_name}' (stack: {old_stack} → {new_stack})"
     );
 
-    // 3. Move stack directory
+    // 1. Stop the old stack wherever it runs. Never its volumes.
+    if let Err(e) = crate::deploy::placement::stop(&state, &id, &old_stack).await {
+        if placement.is_some() {
+            return Err(AppError::OperationFailed(action_failure_summary(&e)));
+        }
+        // On this server that only means there was nothing to stop.
+        tracing::info!("Nothing of {old_stack} to stop: {e}");
+    }
+
+    // 2. Move the stack's folder: what it mounts by a relative path, its
+    //    Dockerfile and its deploy key are in there.
     let new_stack_dir = state.config.data_dir.join("stacks").join(&new_stack);
     if stack_dir.exists() {
         if let Err(e) = std::fs::rename(&stack_dir, &new_stack_dir) {
             tracing::warn!("Could not rename stack dir: {e}, will create new");
             let _ = std::fs::create_dir_all(&new_stack_dir);
         }
-    } else {
+    } else if placement.is_none() {
         let _ = std::fs::create_dir_all(&new_stack_dir);
     }
 
-    // 4. Update DB
-    {
-        let db = state
-            .db
-            .lock()
-            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    // 3. The name, the file, and the container the routes and the logs go by.
+    with_db(&state, |db| {
         db.execute(
-            "UPDATE services SET name = ?1, compose_content = ?2, updated_at = datetime('now') WHERE id = ?3",
-            rusqlite::params![new_name, yaml, id],
+            "UPDATE services SET name = ?1, compose_content = ?2, volume_project = ?6,
+                    container_id = CASE
+                        WHEN substr(container_id, 1, length(?4)) = ?4
+                        THEN ?5 || substr(container_id, length(?4) + 1)
+                        ELSE container_id END,
+                    updated_at = datetime('now')
+             WHERE id = ?3",
+            rusqlite::params![new_name, new_yaml, id, old_stack, new_stack, project],
         )?;
-    }
+        Ok(())
+    })?;
 
-    // 5. Deploy with new name
-    match docker::deploy_service_stack(&state, &id, &new_stack, &yaml, None).await {
-        Ok(out) => tracing::info!("Stack {new_stack} deployed: {out}"),
-        Err(e) => {
-            tracing::error!("Failed to deploy renamed stack {new_stack}: {e}");
-            return Err(AppError::Internal(anyhow::anyhow!(
-                "Deploy after rename failed: {e}"
-            )));
+    // 4. Up under the new name, then what a redeploy does once it is up.
+    let result = start_stack(&state, &id, &new_name, &new_yaml).await;
+    if result.is_ok() {
+        match crate::deploy::placement::of(&state, &id) {
+            Some(placement) => placement.settle(&state, &id, &new_stack).await,
+            None => {
+                crate::deploy::persist_container_name(&state, &id, &new_stack).await;
+                crate::proxy::reconcile_service_networks(&state, &id).await;
+                crate::healing::sleep::mark_awake(&state, &id);
+                if let Err(e) = domains::regenerate_for_service_routed(&state, &id).await {
+                    tracing::warn!("Rename of {id}: regenerating Traefik routes failed: {e:?}");
+                }
+            }
         }
     }
 
+    let status = if result.is_ok() { "running" } else { "failed" };
+    with_db(&state, |db| {
+        let log_output = match &result {
+            Ok(out) => out.clone(),
+            Err(e) => format!("{e}"),
+        };
+        let outcome = if result.is_ok() { "success" } else { "failed" };
+        record_deployment_log(db, &id, "restart", outcome, &log_output);
+        db.execute(
+            "UPDATE services SET status = ?1, updated_at = datetime('now') WHERE id = ?2",
+            rusqlite::params![status, id],
+        )?;
+        Ok(())
+    })?;
+
+    // The service has its new name either way, and its volumes: Redeploy
+    // brings it up once what stopped it is out of the way.
+    if let Err(e) = result {
+        tracing::error!("Failed to deploy renamed stack {new_stack}: {e}");
+        return Err(AppError::OperationFailed(action_failure_summary(&e)));
+    }
     Ok(Json(serde_json::json!({"ok": true, "name": new_name})))
 }
 

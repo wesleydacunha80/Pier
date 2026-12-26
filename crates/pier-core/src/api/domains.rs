@@ -1072,6 +1072,35 @@ fn service_server(state: &AppState, service_id: &str) -> (String, bool, String) 
     (sid, is_local, host)
 }
 
+/// The address of the other server a service runs on, as it was given when
+/// that server was added: an IP or a name. `None` for a service on this one.
+pub(crate) fn remote_host_in(db: &rusqlite::Connection, service_id: &str) -> Option<String> {
+    db.query_row(
+        "SELECT s.host FROM services v JOIN servers s ON s.id = v.server_id
+         WHERE v.id = ?1 AND s.is_local = 0 AND s.host <> ''",
+        [service_id],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
+/// An IPv4 address of `host`, which a `<name>.<ip>.sslip.io` domain needs: the
+/// host itself, or what its name resolves to.
+pub(crate) async fn ipv4_of(host: &str) -> Option<String> {
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return Some(ip.to_string());
+    }
+    let limit = std::time::Duration::from_secs(2);
+    let mut found = tokio::time::timeout(limit, tokio::net::lookup_host((host, 0)))
+        .await
+        .ok()?
+        .ok()?;
+    found.find_map(|address| match address {
+        std::net::SocketAddr::V4(v4) => Some(v4.ip().to_string()),
+        std::net::SocketAddr::V6(_) => None,
+    })
+}
+
 /// Server-aware Traefik regenerate. Local services write the core's Traefik
 /// dynamic config; services on a remote agent push their config to THAT
 /// agent's own Traefik (provisioning it on first use).
@@ -1266,7 +1295,8 @@ pub async fn create_service_domain(
     // IP (its own Traefik serves it), not the core's.
     let (_, is_local, public_host) = service_server(state, service_id);
     let server_ip = if !is_local && !public_host.is_empty() {
-        public_host
+        // The server may have been added by a name.
+        ipv4_of(&public_host).await.unwrap_or(public_host)
     } else {
         get_server_ip(state).await?
     };
@@ -1415,5 +1445,36 @@ mod route_port_tests {
         let only = ports(&[("metrics", 9100)]);
         assert_eq!(route_port(&only, false), Some(("metrics".into(), 9100)));
         assert_eq!(route_port(&[], false), None);
+    }
+
+    #[test]
+    fn a_service_elsewhere_is_reached_at_that_servers_address() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE servers (id TEXT, host TEXT, is_local INTEGER);
+             CREATE TABLE services (id TEXT, server_id TEXT);
+             INSERT INTO servers VALUES ('here', '10.0.0.1', 1), ('far', '10.0.0.2', 0),
+                                        ('nameless', '', 0);
+             INSERT INTO services VALUES ('local', 'here'), ('none', NULL), ('old', 'local'),
+                                         ('remote', 'far'), ('gone', 'removed'),
+                                         ('unknown', 'nameless');",
+        )
+        .unwrap();
+        assert_eq!(
+            super::remote_host_in(&db, "remote").as_deref(),
+            Some("10.0.0.2")
+        );
+        // This server's address is the one that was detected, not this column.
+        for here in ["local", "none", "old", "gone", "unknown", "missing"] {
+            assert_eq!(super::remote_host_in(&db, here), None, "{here}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ipv4_address_needs_no_lookup() {
+        assert_eq!(
+            super::ipv4_of("203.0.113.7").await.as_deref(),
+            Some("203.0.113.7")
+        );
     }
 }

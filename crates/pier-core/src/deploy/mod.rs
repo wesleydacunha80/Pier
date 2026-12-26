@@ -6,6 +6,7 @@ pub(crate) mod placement;
 pub(crate) mod relocate;
 pub(crate) mod remote;
 mod remote_build;
+pub(crate) mod rename;
 pub mod rollback;
 pub(crate) mod rolling;
 pub(crate) mod start_first;

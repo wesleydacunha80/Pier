@@ -1317,6 +1317,7 @@ resources_detail:
   toast_name_required: 名前を入力してください
   confirm_rename: 名前を変更するとコンテナが再起動します。続行しますか？
   toast_service_renamed: サービス名を変更しました
+  random_domain_no_ip: "このサーバーは IPv4 アドレスに解決されない名前で追加されています。自動生成ドメインには IPv4 アドレスが必要です。ドメインを入力してください。"
   enabled: を有効にしました
   disabled: を無効にしました
   confirm_cancel_deploy: このデプロイをキャンセルしますか？ビルドタスクはバックグラウンドで完了する場合がありますが、デプロイはキャンセル済みとして記録されます。
@@ -2837,6 +2838,9 @@ errors:
     port_protocol_fixed: "ポート%{port}のプロトコルはカタログテンプレートで固定されているため、変更できません"
     port_protocol_remote: "ポートのプロトコルを変更できるのは、リモートサーバーではなくこのサーバー上のサービスのみです"
     main_server_only: "この操作はメインサーバーで動作するサービスでのみ行えます。他のサーバーでは行えません"
+    rename_unsupported: "このサービスは名前を変更できません。レプリカがあるか、クラスターであるか、別のサーバーで動作するアプリです"
+    rename_volume_unreadable: "サービス名は変更されませんでした。ボリューム %{volume} は、Pier が新しい名前で引き継げない形で compose ファイルに書かれています。先にそこで `name:` を指定してください。"
+    kept_volume_unreadable: "起動していません。このサービスは名前が変更されており、最初の名前のボリュームを引き継ぎますが、ボリューム %{volume} は Pier がその名前を付けられない形で compose ファイルに書かれています。そこで `name:` を指定してください。"
     agent_stop_failed: "エージェントがサービスを停止できませんでした（%{status}）：%{error}"
     server_compose_missing: "このサーバー用のcomposeファイルがありません。ここで実行するには、サービスを作成し直してください。"
     network_not_found: ネットワーク%{name}が見つかりません

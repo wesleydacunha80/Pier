@@ -1335,6 +1335,7 @@ resources_detail:
   toast_name_required: Name is required
   confirm_rename: Rename will restart the container. Continue?
   toast_service_renamed: Service renamed
+  random_domain_no_ip: "That server was added by a name that resolves to no IPv4 address, which a generated domain needs. Type the domain instead."
   enabled: enabled
   disabled: disabled
   confirm_cancel_deploy: Cancel this deployment? The build task may still finish in the background, but the deployment will be marked cancelled.
@@ -2866,6 +2867,9 @@ errors:
     port_protocol_fixed: "The protocol of port %{port} is set by the catalog template and cannot be changed"
     port_protocol_remote: "The port protocol can be changed only for services on this server, not on a remote one"
     main_server_only: "This can only be done for services that run on the main server, not on another one"
+    rename_unsupported: "This service cannot be renamed: it has replicas, is a cluster, or is an app that runs on another server"
+    rename_volume_unreadable: "The service was not renamed: the volume %{volume} is written in the compose file in a way Pier cannot keep under a new name. Give it a `name:` there first."
+    kept_volume_unreadable: "Not started: this service was renamed and keeps the volumes of its first name, but the volume %{volume} is written in the compose file in a way Pier cannot give that name to. Give it a `name:` there."
     agent_stop_failed: "The agent could not stop the service (%{status}): %{error}"
     server_compose_missing: "The compose file for this server is missing. Create the service again to run it here."
     network_not_found: Network %{name} not found

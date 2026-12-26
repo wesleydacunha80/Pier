@@ -1330,6 +1330,7 @@ resources_detail:
   toast_name_required: Le nom est obligatoire
   confirm_rename: Le renommage redémarrera le conteneur. Continuer ?
   toast_service_renamed: Service renommé
+  random_domain_no_ip: "Ce serveur a été ajouté avec un nom qui ne correspond à aucune adresse IPv4, alors que le domaine généré en a besoin. Saisissez le domaine."
   enabled: activé
   disabled: désactivé
   confirm_cancel_deploy: Annuler ce déploiement ? Le build peut encore se terminer en arrière-plan, mais le déploiement sera marqué comme annulé.
@@ -2874,6 +2875,9 @@ errors:
     port_protocol_fixed: "Le protocole du port %{port} est défini par le modèle de catalogue et ne peut pas être modifié"
     port_protocol_remote: "Le protocole du port ne peut être modifié que pour les services de ce serveur, pas d’un serveur distant"
     main_server_only: "Cette action n’est possible que pour les services du serveur principal, pas d’un autre serveur"
+    rename_unsupported: "Ce service ne peut pas être renommé : il a des réplicas, c’est un cluster ou une application qui tourne sur un autre serveur"
+    rename_volume_unreadable: "Le service n’a pas été renommé : le volume %{volume} est écrit dans le fichier compose d’une façon que Pier ne peut pas conserver sous un nouveau nom. Donnez-lui d’abord un `name:`."
+    kept_volume_unreadable: "Non démarré : ce service a été renommé et garde les volumes de son premier nom, mais le volume %{volume} est écrit dans le fichier compose d’une façon que Pier ne peut pas nommer. Donnez-lui un `name:`."
     agent_stop_failed: "L’agent n’a pas pu arrêter le service (%{status}) : %{error}"
     server_compose_missing: "Le fichier compose de ce serveur est absent. Recréez le service pour l’exécuter ici."
     network_not_found: Réseau %{name} introuvable

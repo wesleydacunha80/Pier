@@ -311,6 +311,15 @@ fn replica_nodes(db: &Connection, service_id: &str) -> Vec<Node> {
 }
 
 impl Placement {
+    /// Whether every server runs a compose file that is stored as it is. One
+    /// made again from the service's name on each start cannot be told which
+    /// volumes it had under another name.
+    pub(crate) fn one_file_each(&self) -> bool {
+        self.nodes
+            .iter()
+            .all(|node| matches!(node.compose, Compose::Stored(_)))
+    }
+
     /// Bring the service up on each of its servers. `fresh` pulls the images
     /// again and replaces the containers even when nothing changed.
     ///
@@ -550,6 +559,14 @@ pub(crate) async fn agent_up(
     progress: Option<tokio::sync::mpsc::UnboundedSender<String>>,
 ) -> AppResult<String> {
     use super::remote;
+    // The volumes a renamed service kept, as on this server.
+    let kept = super::rename::kept(state, service_id, yaml).map_err(|volume| {
+        AppError::BadRequest(crate::i18n::te_args(
+            "errors.resources.kept_volume_unreadable",
+            &[("volume", &volume)],
+        ))
+    })?;
+    let yaml = kept.as_str();
     let mut watch = remote::Kept {
         text: String::new(),
         listener: progress,
