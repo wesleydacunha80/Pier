@@ -882,6 +882,8 @@ mod tests {
             }
         }
         assert_eq!(seen, 2);
-        assert!(dockerfiles_in(&archive, &[]).unwrap().contains("ghcr.io/a/b"));
+        assert!(dockerfiles_in(&archive, &[])
+            .unwrap()
+            .contains("ghcr.io/a/b"));
     }
 }

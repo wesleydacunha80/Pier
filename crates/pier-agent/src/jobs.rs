@@ -477,7 +477,9 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
             } else {
                 None
             };
-            let repository = image.rsplit_once(':').map_or(image.as_str(), |(name, _)| name);
+            let repository = image
+                .rsplit_once(':')
+                .map_or(image.as_str(), |(name, _)| name);
             let mut cmd = docker_with_auth(&job.dir, &registry_auth).await?;
             if own_builder {
                 own_builder_ready(job, &state.data_dir).await?;

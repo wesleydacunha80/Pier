@@ -189,7 +189,8 @@ impl Run<'_> {
         let source = Temp(remote::temp_file(self.state, ".tgz")?);
         pack(context, Vec::new(), &source.0).await?;
         let archive = source.0.clone();
-        let named = tokio::task::spawn_blocking(move || remote::dockerfiles_in(&archive, &[])).await??;
+        let named =
+            tokio::task::spawn_blocking(move || remote::dockerfiles_in(&archive, &[])).await??;
         let spec = json!({
             "kind": "build",
             "image": self.image_tag,

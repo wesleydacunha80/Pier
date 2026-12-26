@@ -754,10 +754,7 @@ async fn app_target(
 }
 
 /// Whether the user's own stack may go to this server.
-async fn check_app_target(
-    user: &AuthUser,
-    conn: &crate::api::servers::AgentConn,
-) -> AppResult<()> {
+async fn check_app_target(user: &AuthUser, conn: &crate::api::servers::AgentConn) -> AppResult<()> {
     // The agent runs what it is told as root.
     if !user.global_role.at_least(GlobalRole::Admin) {
         return Err(AppError::Forbidden(crate::i18n::te(
@@ -898,7 +895,12 @@ async fn create_resource_inner(
     } else {
         None
     };
-    let mut servers: Vec<&str> = body.server_id.as_deref().map(str::trim).into_iter().collect();
+    let mut servers: Vec<&str> = body
+        .server_id
+        .as_deref()
+        .map(str::trim)
+        .into_iter()
+        .collect();
     servers.extend(body.node_distribution.iter().map(|n| n.server_id.as_str()));
     check_stack_name(&state, "", &stack_name, &servers, target.is_some())?;
 

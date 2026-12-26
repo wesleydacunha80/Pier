@@ -483,7 +483,10 @@ mod tests {
 
     #[test]
     fn the_project_is_the_one_of_the_folder() {
-        assert_eq!(project_args("pier-App.v2", "services:\n"), ["-p", "pier-appv2"]);
+        assert_eq!(
+            project_args("pier-App.v2", "services:\n"),
+            ["-p", "pier-appv2"]
+        );
         assert!(project_args("pier-web", "name: other\nservices:\n").is_empty());
         assert!(project_args("Ç", "services:\n").is_empty());
     }

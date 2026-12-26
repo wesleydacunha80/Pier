@@ -105,11 +105,7 @@ impl Container {
     }
 
     /// The database container of a service called `service_name`.
-    pub(crate) fn of(
-        state: &SharedState,
-        service_id: &str,
-        service_name: &str,
-    ) -> AppResult<Self> {
+    pub(crate) fn of(state: &SharedState, service_id: &str, service_name: &str) -> AppResult<Self> {
         let agent = agent_of(state, service_id)?;
         let name = match agent {
             Some(_) => format!("pier-{}", service_name.to_lowercase().replace(' ', "-")),
