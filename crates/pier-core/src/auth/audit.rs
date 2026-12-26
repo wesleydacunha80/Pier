@@ -47,6 +47,8 @@ pub enum AuthEvent {
     SecretsExported,
     // Agent installed on a server over SSH (start and outcome)
     ServerQuickInstall,
+    // The agent of a server brought to the panel's version (outcome)
+    ServerAgentUpdate,
 }
 
 impl AuthEvent {
@@ -76,6 +78,7 @@ impl AuthEvent {
             Self::ServiceDeployed => "service.deployed",
             Self::SecretsExported => "secrets.exported",
             Self::ServerQuickInstall => "server.quick_install",
+            Self::ServerAgentUpdate => "server.agent_update",
         }
     }
 }

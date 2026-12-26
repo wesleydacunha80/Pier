@@ -130,11 +130,28 @@ async fn tls_fingerprint(
 // reads as "nothing on this list".
 // ---------------------------------------------------------------------------
 
+/// SHA-256 of the file this agent runs from: how the panel tells whether it has
+/// another one. Through /proc, which leads there even once it was replaced.
+static OWN_SHA256: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
+    use sha2::Digest;
+    let mut file = std::fs::File::open("/proc/self/exe").ok()?;
+    let mut hasher = sha2::Sha256::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        match std::io::Read::read(&mut file, &mut buf).ok()? {
+            0 => break,
+            n => hasher.update(&buf[..n]),
+        }
+    }
+    Some(hex::encode(hasher.finalize()))
+});
+
 async fn info(State(state): State<SharedState>, headers: HeaderMap) -> impl IntoResponse {
     require_auth!(headers, state);
     Json(serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
         "arch": std::env::consts::ARCH,
+        "sha256": *OWN_SHA256,
         "capabilities": ["jobs", "moves"],
     }))
     .into_response()
@@ -1163,6 +1180,7 @@ async fn main() -> Result<()> {
     // otherwise always report 0.0%. This keeps one `System` alive and caches
     // the latest reading for the `/metrics` handler.
     spawn_cpu_sampler();
+    std::thread::spawn(|| std::sync::LazyLock::force(&OWN_SHA256));
 
     let app = Router::new()
         // Public health endpoint

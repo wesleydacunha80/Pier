@@ -482,7 +482,13 @@ fn bin_dir() -> std::path::PathBuf {
 
 /// Whether this panel has a `pier-agent` to hand to a server of `arch`.
 pub(crate) fn agent_staged(arch: &str) -> bool {
-    staged_binary("pier-agent", arch).is_some_and(|name| bin_dir().join(name).is_file())
+    staged_agent(arch).is_some()
+}
+
+/// The file with it.
+pub(crate) fn staged_agent(arch: &str) -> Option<std::path::PathBuf> {
+    let file = bin_dir().join(staged_binary("pier-agent", arch)?);
+    file.is_file().then_some(file)
 }
 
 /// GET /api/v1/servers/download/{name}?arch=amd64|arm64 (public — bootstrap-token auth)

@@ -389,6 +389,32 @@ quick_install:
     not_found: "This install is no longer known. Pier may have been restarted; the audit log has its start."
 
 # Servers list (servers/list.html).
+agent_update:
+  label: "Agent"
+  current: "Up to date"
+  outdated: "Out of date"
+  updating: "Updating…"
+  offline: "No answer"
+  manual: "Update by hand"
+  unavailable: "No file on this panel"
+  update: "Update"
+  update_all: "Update all agents"
+  confirm: "Update the agent on this server? It restarts in a few seconds. Containers keep running."
+  confirm_all: "Update the agent on every server that is out of date? Each restarts in a few seconds. Containers keep running."
+  panel_hint: "This page updates only the server Pier runs on. Agents on other servers are updated on the Servers page."
+  errors:
+    busy: "Something is running on this server: a deploy, a move or a task. Try again when it ends."
+    not_a_service: "The agent on this server was not installed the usual way, so it has to be updated by hand. See \"Updating the agents\" in the install guide."
+    not_written: "The new agent could not be saved on the server. Check its free disk space. Nothing was changed."
+    put_back: "The new agent did not start, so the old one was put back. See the log on the server: journalctl -u pier-agent"
+    no_answer: "The agent did not answer after the update. See the log on the server: journalctl -u pier-agent"
+    manual: "This agent is too old to be updated from the panel. Update it by hand once: see \"Updating the agents\" in the install guide."
+    unavailable: "This panel has no agent file for this server. Update Pier first."
+    other: "The agent was not updated: %{detail}"
+    already_running: "The agent on this server is already being updated."
+    not_an_agent: "This server has no agent."
+    person_only: "Only the admins of this panel can update its agents, not another panel."
+
 servers_list:
   title: Servers
   heading: Servers

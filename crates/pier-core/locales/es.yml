@@ -381,6 +381,32 @@ quick_install:
     not_found: "Esta instalación ya no se conoce. Puede que Pier se haya reiniciado; el registro de auditoría tiene su inicio."
 
 # Servers list (servers/list.html).
+agent_update:
+  label: "Agente"
+  current: "Al día"
+  outdated: "Desactualizado"
+  updating: "Actualizando…"
+  offline: "Sin respuesta"
+  manual: "Actualizar a mano"
+  unavailable: "Sin archivo en este panel"
+  update: "Actualizar"
+  update_all: "Actualizar todos los agentes"
+  confirm: "¿Actualizar el agente de este servidor? Se reinicia en unos segundos. Los contenedores siguen funcionando."
+  confirm_all: "¿Actualizar el agente de todos los servidores desactualizados? Cada uno se reinicia en unos segundos. Los contenedores siguen funcionando."
+  panel_hint: "Esta página solo actualiza el servidor donde funciona Pier. Los agentes de los otros servidores se actualizan en la página Servidores."
+  errors:
+    busy: "Hay algo en curso en este servidor: un despliegue, un traslado o una tarea. Inténtelo de nuevo cuando termine."
+    not_a_service: "El agente de este servidor no se instaló de la forma habitual y debe actualizarse a mano. Vea \"Updating the agents\" en la guía de instalación."
+    not_written: "No se pudo guardar el agente nuevo en el servidor. Compruebe el espacio libre en disco. No se cambió nada."
+    put_back: "El agente nuevo no arrancó, así que se restauró el anterior. Vea el registro en el servidor: journalctl -u pier-agent"
+    no_answer: "El agente no respondió después de la actualización. Vea el registro en el servidor: journalctl -u pier-agent"
+    manual: "Este agente es demasiado antiguo para actualizarlo desde el panel. Actualícelo a mano una vez: vea \"Updating the agents\" en la guía de instalación."
+    unavailable: "Este panel no tiene el archivo del agente para este servidor. Actualice Pier primero."
+    other: "El agente no se actualizó: %{detail}"
+    already_running: "El agente de este servidor ya se está actualizando."
+    not_an_agent: "Este servidor no tiene agente."
+    person_only: "Solo los administradores de este panel pueden actualizar sus agentes, no otro panel."
+
 servers_list:
   title: Servidores
   heading: Servidores

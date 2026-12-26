@@ -384,6 +384,32 @@ quick_install:
     not_found: "Esta instalação não é mais conhecida. O Pier pode ter reiniciado; o log de auditoria tem o início dela."
 
 # Servers list (servers/list.html).
+agent_update:
+  label: "Agente"
+  current: "Em dia"
+  outdated: "Desatualizado"
+  updating: "Atualizando…"
+  offline: "Sem resposta"
+  manual: "Atualize à mão"
+  unavailable: "Sem arquivo neste painel"
+  update: "Atualizar"
+  update_all: "Atualizar todos os agentes"
+  confirm: "Atualizar o agente deste servidor? Ele reinicia em alguns segundos. Os contêineres continuam rodando."
+  confirm_all: "Atualizar o agente de todos os servidores desatualizados? Cada um reinicia em alguns segundos. Os contêineres continuam rodando."
+  panel_hint: "Esta página atualiza só o servidor onde o Pier roda. Os agentes dos outros servidores são atualizados na página Servidores."
+  errors:
+    busy: "Há algo em andamento neste servidor: um deploy, uma mudança ou uma tarefa. Tente de novo quando terminar."
+    not_a_service: "O agente deste servidor não foi instalado do jeito padrão e precisa ser atualizado à mão. Veja \"Updating the agents\" no guia de instalação."
+    not_written: "Não foi possível salvar o agente novo no servidor. Confira o espaço livre em disco. Nada foi alterado."
+    put_back: "O agente novo não ligou, então o antigo foi colocado de volta. Veja o log no servidor: journalctl -u pier-agent"
+    no_answer: "O agente não respondeu depois da atualização. Veja o log no servidor: journalctl -u pier-agent"
+    manual: "Este agente é antigo demais para ser atualizado pelo painel. Atualize à mão uma vez: veja \"Updating the agents\" no guia de instalação."
+    unavailable: "Este painel não tem o arquivo do agente para este servidor. Atualize o Pier primeiro."
+    other: "O agente não foi atualizado: %{detail}"
+    already_running: "O agente deste servidor já está sendo atualizado."
+    not_an_agent: "Este servidor não tem agente."
+    person_only: "Só os administradores deste painel podem atualizar os agentes dele, não outro painel."
+
 servers_list:
   title: Servidores
   heading: Servidores

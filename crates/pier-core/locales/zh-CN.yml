@@ -376,6 +376,32 @@ quick_install:
     not_found: "已没有该安装的信息。Pier 可能重启过；审计日志中有其开始记录。"
 
 # Servers list (servers/list.html).
+agent_update:
+  label: "Agent"
+  current: "已是最新"
+  outdated: "需要更新"
+  updating: "正在更新…"
+  offline: "无响应"
+  manual: "请手动更新"
+  unavailable: "本面板没有该文件"
+  update: "更新"
+  update_all: "更新所有 agent"
+  confirm: "更新此服务器上的 agent？它会在几秒内重启，容器会继续运行。"
+  confirm_all: "更新所有需要更新的服务器上的 agent？每个都会在几秒内重启，容器会继续运行。"
+  panel_hint: "此页面只更新运行 Pier 的服务器。其他服务器上的 agent 在“服务器”页面更新。"
+  errors:
+    busy: "此服务器上有正在进行的操作：部署、迁移或任务。请在结束后重试。"
+    not_a_service: "此服务器上的 agent 不是按常规方式安装的，需要手动更新。请参阅安装指南中的“Updating the agents”。"
+    not_written: "无法在服务器上保存新的 agent。请检查可用磁盘空间。未做任何更改。"
+    put_back: "新的 agent 未能启动，已恢复旧版本。请查看服务器上的日志：journalctl -u pier-agent"
+    no_answer: "更新后 agent 没有响应。请查看服务器上的日志：journalctl -u pier-agent"
+    manual: "此 agent 版本过旧，无法从面板更新。请先手动更新一次：参阅安装指南中的“Updating the agents”。"
+    unavailable: "本面板没有适用于此服务器的 agent 文件。请先更新 Pier。"
+    other: "agent 未更新：%{detail}"
+    already_running: "此服务器上的 agent 正在更新中。"
+    not_an_agent: "此服务器没有 agent。"
+    person_only: "只有本面板的管理员可以更新其 agent，其他面板不可以。"
+
 servers_list:
   title: 服务器
   heading: 服务器

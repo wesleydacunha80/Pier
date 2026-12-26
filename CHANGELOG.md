@@ -62,10 +62,16 @@ Update a running panel from **Settings → Updates**.
 - Not yet on another server: scaling your own apps, public ports, sleep when
   idle, the data browser, rolling back a docker-compose app, renaming, and
   choosing the network.
-- **Agents have to be updated for these**, by hand on each server, as the panel's
-  *Update* button covers only the server it runs on: see
+- **Agents have to be updated for these**, as the panel's *Update* button covers
+  only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as
   before, without the traffic and what is listed above for other servers.
+- **Agents are updated from the panel.** The Servers page tells whether the agent
+  of each server is the one this panel has, and updates one or all of them. The
+  file goes there from the panel, over the connection it already has. The agent
+  restarts in a few seconds and containers keep running; when the new one does
+  not come up, the old one is put back. While a deploy, a move or a task runs
+  there, the update is refused.
 - **Quick Install** (optional) puts the agent on a server from the Servers page.
   A global admin enters the address, SSH port, user and private key, compares the
   server's fingerprint, and Pier connects over SSH and runs the same script as

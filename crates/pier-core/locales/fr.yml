@@ -384,6 +384,32 @@ quick_install:
     not_found: "Cette installation n'est plus connue. Pier a peut-être redémarré ; le journal d'audit contient son début."
 
 # Servers list (servers/list.html).
+agent_update:
+  label: "Agent"
+  current: "À jour"
+  outdated: "Obsolète"
+  updating: "Mise à jour…"
+  offline: "Pas de réponse"
+  manual: "À mettre à jour à la main"
+  unavailable: "Aucun fichier sur ce panneau"
+  update: "Mettre à jour"
+  update_all: "Mettre à jour tous les agents"
+  confirm: "Mettre à jour l’agent de ce serveur ? Il redémarre en quelques secondes. Les conteneurs continuent de tourner."
+  confirm_all: "Mettre à jour l’agent de tous les serveurs obsolètes ? Chacun redémarre en quelques secondes. Les conteneurs continuent de tourner."
+  panel_hint: "Cette page ne met à jour que le serveur où tourne Pier. Les agents des autres serveurs se mettent à jour sur la page Serveurs."
+  errors:
+    busy: "Une opération est en cours sur ce serveur : un déploiement, un déplacement ou une tâche. Réessayez quand elle sera terminée."
+    not_a_service: "L’agent de ce serveur n’a pas été installé de la façon habituelle et doit être mis à jour à la main. Voir « Updating the agents » dans le guide d’installation."
+    not_written: "Le nouvel agent n’a pas pu être enregistré sur le serveur. Vérifiez l’espace disque libre. Rien n’a été modifié."
+    put_back: "Le nouvel agent n’a pas démarré, l’ancien a donc été remis en place. Voir le journal sur le serveur : journalctl -u pier-agent"
+    no_answer: "L’agent n’a pas répondu après la mise à jour. Voir le journal sur le serveur : journalctl -u pier-agent"
+    manual: "Cet agent est trop ancien pour être mis à jour depuis le panneau. Mettez-le à jour une fois à la main : voir « Updating the agents » dans le guide d’installation."
+    unavailable: "Ce panneau n’a pas le fichier de l’agent pour ce serveur. Mettez d’abord Pier à jour."
+    other: "L’agent n’a pas été mis à jour : %{detail}"
+    already_running: "L’agent de ce serveur est déjà en cours de mise à jour."
+    not_an_agent: "Ce serveur n’a pas d’agent."
+    person_only: "Seuls les administrateurs de ce panneau peuvent mettre à jour ses agents, pas un autre panneau."
+
 servers_list:
   title: Serveurs
   heading: Serveurs
