@@ -377,7 +377,6 @@ quick_install:
 
 # Servers list (servers/list.html).
 agent_update:
-  label: "Agent"
   current: "已是最新"
   outdated: "需要更新"
   updating: "正在更新…"
@@ -388,7 +387,8 @@ agent_update:
   update_all: "更新所有 agent"
   confirm: "更新此服务器上的 agent？它会在几秒内重启，容器会继续运行。"
   confirm_all: "更新所有需要更新的服务器上的 agent？每个都会在几秒内重启，容器会继续运行。"
-  panel_hint: "此页面只更新运行 Pier 的服务器。其他服务器上的 agent 在“服务器”页面更新。"
+  title: "其他服务器上的 agent"
+  note: "更新期间容器会继续运行"
   errors:
     busy: "此服务器上有正在进行的操作：部署、迁移或任务。请在结束后重试。"
     not_a_service: "此服务器上的 agent 不是按常规方式安装的，需要手动更新。请参阅安装指南中的“Updating the agents”。"

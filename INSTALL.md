@@ -303,8 +303,8 @@ sudo bash scripts/build-from-source.sh
 ### Updating the agents
 
 The *Update* button refreshes the server Pier runs on, and the agent files it
-keeps for other servers. Then open *Servers*: a server whose agent is another
-one shows *Out of date* and an *Update* button. The agent restarts in a few
+keeps for other servers. The same page then lists those servers: one whose agent
+is not the panel's shows *Out of date* and an *Update* button. The agent restarts in a few
 seconds, its containers keep running, and the old agent is put back when the new
 one does not come up.
 

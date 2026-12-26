@@ -11,10 +11,6 @@
         </div>
         <div class="flex items-center gap-2">
         {% if can_quick_install %}
-        <button x-show="outdatedAgents().length > 1" x-cloak @click="updateAllAgents()"
-                class="px-4 py-2 text-sm font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg transition-colors">
-            {{ t('agent_update.update_all') }} (<span x-text="outdatedAgents().length"></span>)
-        </button>
         <button @click="$dispatch('quick-install')"
                 class="px-4 py-2 text-sm font-medium bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg transition-colors">
             {{ t('quick_install.button') }}
@@ -527,27 +523,6 @@
                         <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.os') }}</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.os_info || '--'"></span></div>
                         <div class="flex justify-between"><span class="text-gray-500">Docker</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.docker_version || '--'"></span></div>
                         <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.last_heartbeat') }}</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.last_heartbeat || '{{ t('servers_list.never') }}'"></span></div>
-                        {% if can_quick_install %}
-                        <!-- The agent's version against the panel's -->
-                        <template x-if="agents[srv.id]">
-                            <div class="space-y-2">
-                                <div class="flex items-center justify-between gap-3">
-                                    <span class="text-gray-500">{{ t('agent_update.label') }}</span>
-                                    <span class="flex items-center gap-2 text-right">
-                                        <span x-show="agents[srv.id].state === 'current'" class="text-green-600 dark:text-green-400">{{ t('agent_update.current') }}</span>
-                                        <span x-show="agents[srv.id].state === 'outdated'" class="text-amber-600 dark:text-amber-400">{{ t('agent_update.outdated') }}</span>
-                                        <span x-show="agents[srv.id].state === 'updating'" class="text-blue-600 dark:text-blue-400">{{ t('agent_update.updating') }}</span>
-                                        <span x-show="agents[srv.id].state === 'offline'" class="text-gray-500">{{ t('agent_update.offline') }}</span>
-                                        <span x-show="agents[srv.id].state === 'manual'" class="text-amber-600 dark:text-amber-400">{{ t('agent_update.manual') }}</span>
-                                        <span x-show="agents[srv.id].state === 'unavailable'" class="text-gray-500">{{ t('agent_update.unavailable') }}</span>
-                                        <button x-show="agents[srv.id].state === 'outdated'" @click="updateAgent(srv.id)"
-                                                class="shrink-0 px-2.5 py-1 font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors">{{ t('agent_update.update') }}</button>
-                                    </span>
-                                </div>
-                                <div x-show="agents[srv.id].error" class="bg-red-50 dark:bg-red-500/10 rounded px-2 py-1 text-red-700 dark:text-red-400 break-words" x-text="agents[srv.id].error"></div>
-                            </div>
-                        </template>
-                        {% endif %}
                     </div>
                 </template>
 
@@ -691,8 +666,6 @@
 function serversData() {
     return {
         metrics: {}, docker: {}, servers: [],
-        // By server: { state, error } of its agent, from /servers/agents.
-        agents: {},
         showAdd: false, addKind: 'agent',
         // Set by addServer() when an agent is created; cleared on dialog close.
         // { id, token, expires_at } — the plaintext bootstrap exists only in
@@ -753,9 +726,6 @@ function serversData() {
                     };
                 }
             } catch { /* silent — warning just won't appear */ }
-            {% if can_quick_install %}
-            this.followAgents();
-            {% endif %}
             await this.refreshMesh();
             await this.refreshFedTokens();
             await this.refreshServiceDns();
@@ -797,40 +767,6 @@ function serversData() {
         },
         async refreshServers() {
             try { this.servers = await fetch('/api/v1/servers').then(r => r.json()); } catch {}
-        },
-        async refreshAgents() {
-            try {
-                const res = await fetch('/api/v1/servers/agents');
-                if (res.ok) this.agents = await res.json();
-            } catch {}
-        },
-        // Often while one updates; each look asks every server.
-        async followAgents() {
-            await this.refreshAgents();
-            const updating = Object.values(this.agents).some(a => a.state === 'updating');
-            clearTimeout(this.agentsTimer);
-            this.agentsTimer = setTimeout(() => this.followAgents(), updating ? 3000 : 60000);
-        },
-        outdatedAgents() {
-            return Object.keys(this.agents).filter(id => this.agents[id].state === 'outdated');
-        },
-        async startAgentUpdates(ids) {
-            for (const id of ids) {
-                try {
-                    await api('/api/v1/servers/' + id + '/agent-update', { method: 'POST' });
-                    this.agents[id] = { state: 'updating', error: null };
-                } catch (e) {
-                    toast(e.message, 'error');
-                }
-            }
-            clearTimeout(this.agentsTimer);
-            this.agentsTimer = setTimeout(() => this.followAgents(), 3000);
-        },
-        updateAgent(id) {
-            if (confirm('{{ t('agent_update.confirm') }}')) this.startAgentUpdates([id]);
-        },
-        updateAllAgents() {
-            if (confirm('{{ t('agent_update.confirm_all') }}')) this.startAgentUpdates(this.outdatedAgents());
         },
         async addServer() {
             if (!this.form.name) { toast('{{ t('servers_list.toast_name_required') }}', 'error'); return; }

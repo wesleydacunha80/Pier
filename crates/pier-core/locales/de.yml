@@ -384,7 +384,6 @@ quick_install:
 
 # Servers list (servers/list.html).
 agent_update:
-  label: "Agent"
   current: "Aktuell"
   outdated: "Veraltet"
   updating: "Wird aktualisiert…"
@@ -395,7 +394,8 @@ agent_update:
   update_all: "Alle Agents aktualisieren"
   confirm: "Den Agent auf diesem Server aktualisieren? Er startet in wenigen Sekunden neu. Container laufen weiter."
   confirm_all: "Den Agent auf allen veralteten Servern aktualisieren? Jeder startet in wenigen Sekunden neu. Container laufen weiter."
-  panel_hint: "Diese Seite aktualisiert nur den Server, auf dem Pier läuft. Agents auf anderen Servern werden auf der Seite Server aktualisiert."
+  title: "Agents auf anderen Servern"
+  note: "Container laufen während der Aktualisierung weiter"
   errors:
     busy: "Auf diesem Server läuft gerade etwas: ein Deployment, ein Umzug oder eine Aufgabe. Versuchen Sie es danach erneut."
     not_a_service: "Der Agent auf diesem Server wurde nicht auf dem üblichen Weg installiert und muss von Hand aktualisiert werden. Siehe „Updating the agents“ in der Installationsanleitung."

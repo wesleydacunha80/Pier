@@ -385,7 +385,6 @@ quick_install:
 
 # Servers list (servers/list.html).
 agent_update:
-  label: "Agente"
   current: "Em dia"
   outdated: "Desatualizado"
   updating: "Atualizando…"
@@ -396,7 +395,8 @@ agent_update:
   update_all: "Atualizar todos os agentes"
   confirm: "Atualizar o agente deste servidor? Ele reinicia em alguns segundos. Os contêineres continuam rodando."
   confirm_all: "Atualizar o agente de todos os servidores desatualizados? Cada um reinicia em alguns segundos. Os contêineres continuam rodando."
-  panel_hint: "Esta página atualiza só o servidor onde o Pier roda. Os agentes dos outros servidores são atualizados na página Servidores."
+  title: "Agentes nos outros servidores"
+  note: "Os contêineres continuam rodando durante a atualização"
   errors:
     busy: "Há algo em andamento neste servidor: um deploy, uma mudança ou uma tarefa. Tente de novo quando terminar."
     not_a_service: "O agente deste servidor não foi instalado do jeito padrão e precisa ser atualizado à mão. Veja \"Updating the agents\" no guia de instalação."

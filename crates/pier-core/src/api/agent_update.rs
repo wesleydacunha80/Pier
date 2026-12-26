@@ -349,16 +349,16 @@ async fn update(conn: &AgentConn) -> Result<(), Failure> {
 
 /// GET /api/v1/servers/agents: every connected agent, by server.
 pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
-    let ids: Vec<String> = {
+    let servers: Vec<(String, String)> = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        let mut query = db.prepare("SELECT id FROM servers WHERE kind = 'agent'")?;
-        let ids = query.query_map([], |row| row.get(0))?;
-        ids.collect::<Result<_, _>>()?
+        let mut query = db.prepare("SELECT id, name FROM servers WHERE kind = 'agent'")?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
     };
-    let asked = ids.into_iter().filter_map(|id| {
+    let asked = servers.into_iter().filter_map(|(id, name)| {
         // Not one that left for its own panel, or is yet to connect.
         let conn = servers::get_server_info(&state, &id).ok()?;
         (!conn.token.is_empty()).then_some(async move {
@@ -368,7 +368,13 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
                 last => (state_of(&conn).await, last.flatten()),
             };
             let error = error.filter(|_| now != "current").map(|f| f.text());
-            (id, serde_json::json!({ "state": now, "error": error }))
+            let agent = serde_json::json!({
+                "name": name,
+                "host": conn.host,
+                "state": now,
+                "error": error,
+            });
+            (id, agent)
         })
     });
     let agents: serde_json::Map<_, _> = futures_util::future::join_all(asked)
@@ -491,8 +497,8 @@ mod tests {
 
     #[test]
     fn every_text_is_in_every_catalog() {
-        const KEYS: &str = "label current outdated updating offline manual unavailable update \
-                            update_all confirm confirm_all panel_hint errors.busy \
+        const KEYS: &str = "title note current outdated updating offline manual unavailable update \
+                            update_all confirm confirm_all errors.busy \
                             errors.not_a_service errors.not_written errors.put_back \
                             errors.no_answer errors.manual errors.unavailable errors.other \
                             errors.already_running errors.not_an_agent errors.person_only";

@@ -11,7 +11,6 @@
         <div>
             <h2 class="text-xl font-semibold text-gray-900 dark:text-white">{{ t('settings_updates.heading') }}</h2>
             <p class="text-sm text-gray-500 mt-0.5">{{ t('settings_updates.subheading') }}</p>
-            <p class="text-xs text-gray-500 mt-0.5"><a href="/servers" class="hover:underline">{{ t('agent_update.panel_hint') }}</a></p>
         </div>
     </div>
 
@@ -21,7 +20,7 @@
             <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('settings_updates.components') }}</h3>
             <div class="flex items-center gap-3">
                 <span class="text-xs text-gray-500" x-text="checkedText()"></span>
-                <button @click="checkForUpdates()" :disabled="checking || updating"
+                <button @click="checkForUpdates(); $dispatch('check-agents')" :disabled="checking || updating"
                         class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors"
                         :class="checking || updating ? 'bg-gray-200 dark:bg-gray-800 text-gray-400 cursor-wait' : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'">
                     <span x-show="checking" class="flex items-center gap-1.5">
@@ -182,6 +181,42 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- Agents on other servers. Shown once there is one. -->
+    <div x-data="agentUpdates()" x-show="agents.length" x-cloak @check-agents.window="follow()"
+         class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
+        <div class="flex items-center justify-between gap-4 mb-2">
+            <div>
+                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('agent_update.title') }}</h3>
+                <p class="text-xs text-gray-500 mt-0.5">{{ t('agent_update.note') }}</p>
+            </div>
+            <button x-show="outdated().length > 1" x-cloak @click="updateAll()"
+                    class="shrink-0 px-4 py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors">
+                {{ t('agent_update.update_all') }} (<span x-text="outdated().length"></span>)
+            </button>
+        </div>
+        <template x-for="agent in agents" :key="agent.id">
+            <div class="flex items-center justify-between gap-4 py-3 border-b border-gray-100 dark:border-gray-800 last:border-b-0">
+                <div class="min-w-0">
+                    <a :href="'/servers/' + agent.id" class="text-sm text-gray-900 dark:text-white hover:text-blue-500 transition-colors break-words" x-text="agent.name"></a>
+                    <p class="text-xs text-gray-500 font-mono mt-0.5 break-words" x-text="agent.host"></p>
+                    <p x-show="agent.error" class="text-xs text-red-600 dark:text-red-400 mt-0.5 break-words" x-text="agent.error"></p>
+                </div>
+                <div class="flex items-center gap-3 shrink-0">
+                    <span x-show="agent.state === 'current'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-green-100 dark:bg-green-500/10 text-green-600 dark:text-green-400">{{ t('agent_update.current') }}</span>
+                    <span x-show="agent.state === 'outdated'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">{{ t('agent_update.outdated') }}</span>
+                    <span x-show="agent.state === 'updating'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 animate-pulse">{{ t('agent_update.updating') }}</span>
+                    <span x-show="agent.state === 'offline'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">{{ t('agent_update.offline') }}</span>
+                    <span x-show="agent.state === 'manual'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400">{{ t('agent_update.manual') }}</span>
+                    <span x-show="agent.state === 'unavailable'" class="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">{{ t('agent_update.unavailable') }}</span>
+                    <button x-show="agent.state === 'outdated'" @click="updateOne(agent.id)"
+                            class="px-4 py-1.5 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors">
+                        {{ t('agent_update.update') }}
+                    </button>
+                </div>
+            </div>
+        </template>
     </div>
 
     <!-- Current Version -->
@@ -347,6 +382,54 @@ const UPDATES_TEXT = {
     failed: {{ t('settings_updates.update_failed_fallback') | tojson }},
     system: {{ t('settings_updates.system') | tojson }},
 };
+
+// The agents of other servers: GET /servers/agents.
+function agentUpdates() {
+    return {
+        agents: [],
+        timer: null,
+        init() { this.follow(); },
+        async load() {
+            try {
+                const res = await fetch('/api/v1/servers/agents');
+                if (!res.ok) return;
+                this.agents = Object.entries(await res.json())
+                    .map(([id, agent]) => ({ id, ...agent }))
+                    .sort((a, b) => a.name.localeCompare(b.name));
+            } catch {}
+        },
+        // Often while one updates; each look asks every server.
+        async follow() {
+            await this.load();
+            this.later(this.agents.some(a => a.state === 'updating') ? 3000 : 60000);
+        },
+        later(ms) {
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.follow(), ms);
+        },
+        outdated() {
+            return this.agents.filter(a => a.state === 'outdated').map(a => a.id);
+        },
+        async start(ids) {
+            for (const id of ids) {
+                const agent = this.agents.find(a => a.id === id);
+                try {
+                    await api('/api/v1/servers/' + id + '/agent-update', { method: 'POST' });
+                    if (agent) { agent.state = 'updating'; agent.error = null; }
+                } catch (e) {
+                    toast((agent ? agent.name + ': ' : '') + e.message, 'error');
+                }
+            }
+            this.later(3000);
+        },
+        updateOne(id) {
+            if (confirm('{{ t('agent_update.confirm') }}')) this.start([id]);
+        },
+        updateAll() {
+            if (confirm('{{ t('agent_update.confirm_all') }}')) this.start(this.outdated());
+        },
+    };
+}
 
 function updatesPage() {
     return {
