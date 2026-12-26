@@ -216,7 +216,7 @@ fn runs() -> MutexGuard<'static, Option<HashMap<String, Run>>> {
 pub(crate) fn is_running(id: &str) -> bool {
     let runs = runs();
     runs.as_ref()
-        .is_some_and(|runs| matches!(runs.get(id), Some(None)))
+        .is_some_and(|runs| matches!(runs.get(id), Some(Run::Going(_))))
 }
 
 /// False when an update of that server is running.
