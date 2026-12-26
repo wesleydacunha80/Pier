@@ -56,7 +56,11 @@ pub async fn update_env(
     Json(body): Json<UpdateEnvRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
-    apply_env_update(&state, &id, body.env, body.redeploy, false).await?;
+    crate::api::resources::require_admin_for_compose(&state, &user, &id)?;
+    crate::i18n::to_the_end(async move {
+        apply_env_update(&state, &id, body.env, body.redeploy, false).await
+    })
+    .await??;
     Ok(Json(serde_json::json!({"ok": true})))
 }
 

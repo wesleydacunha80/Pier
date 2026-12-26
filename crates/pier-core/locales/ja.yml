@@ -580,6 +580,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
+  target_server_app_hint: "アプリは選択したサーバーでビルド・実行されます。Git の鍵はメインサーバーに残ります。 別のサーバーを選べるのは管理者だけです。"
   page_title: リソースをデプロイ
   deploy_heading: デプロイ
   loading_template: テンプレートを読み込み中…
@@ -640,7 +641,6 @@ resources_create:
   local_dash_suffix: "— ローカル"
   offline_suffix: "[オフライン]"
   target_server_hint: リソースをデプロイするサーバー
-  target_server_local_only: "この種類のサービスはメインサーバーでビルド・実行されます。他のサーバーへのデプロイはまだサポートされていません。"
   host_port_label: ホストポート（任意）
   host_port_auto_placeholder: 自動
   host_port_hint: "空欄の場合は自動：Pierは標準ポート（例：Postgresなら5432）を試し、使用中の場合はプールから割り当てます。"
@@ -667,6 +667,10 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  delete_only_here: "他のサーバーが応答しなくても Pier から削除します。コンテナとボリュームはそのサーバーに残ります。"
+  runs_on: "%{server} で実行中"
+  remote_containers: "コンテナ"
+  remote_no_containers: "このサーバーにコンテナはありません"
   sleeping_hint: "使われていないため停止しています。次のアクセスで起動します。"
   auto_sleep: "アイドル時にスリープ"
   auto_sleep_desc: "この時間トラフィックがないとコンテナを停止します。次のアクセスで起動し、起動が終わるまで待たせます。ボットや死活監視のアクセスでも起動し、スリープ中に送信されたフォームは再送信が必要です。バックグラウンドで処理を行うアプリには使わないでください。"
@@ -2605,6 +2609,16 @@ errors:
     setup_already_completed: セットアップはすでに完了しています
     invalid_credentials: 認証情報が正しくありません
   resources:
+    not_removed_there: "他のサーバーがサービスを削除しなかったため、Pier に残ります: %{error}"
+    agent_too_old: "%{host} のエージェントは古いバージョンのため、この操作に対応していません。そのサーバーのエージェントを更新してから再試行してください。"
+    agent_restarted: "%{host} のエージェントが作業の完了前に再起動しました。もう一度お試しください。"
+    remote_compose_build: "サービス %{service} に build セクションがありますが、貼り付けた compose にはビルドするファイルが含まれません。イメージを使うか、Git リポジトリからデプロイしてください。"
+    remote_port_taken: "このパネルの別のサービスが次のホストポートをすでに使用しています：%{ports}。compose ファイルで別のポートを指定してください。"
+    remote_compose_rollback: "他のサーバー上の compose サービスには戻せる以前のバージョンがありません。古いコミットをデプロイしてください。"
+    remote_requires_admin: "他のサーバーにアプリを配置したり、そこで実行する内容を変更したりできるのは管理者だけです"
+    server_not_an_agent: "このサーバーはエージェントではなく別の Pier パネルです。そのパネルでアプリを作成してください。"
+    remote_name_taken: "そのサーバーには名前 %{name} を使うサービスがすでにあります。別の名前を選んでください。"
+    remote_dockerfile_name: "他のサーバーでは、ファイル名は Dockerfile である必要があります。リポジトリ内のどのフォルダーでもかまいません。"
     name_required: 名前を入力してください
     name_unsafe_chars: "名前に / や \\、制御文字は使えません。また、ドットで始めることはできません"
     linked_db_invalid: 不明なデータベースが選択されています
@@ -2676,6 +2690,7 @@ errors:
     port_range_narrow_conflict: "ポート範囲を%{start}-%{end}に狭めることはできません。新しい範囲外のポートを使用しているサービスがあります：[%{services}]"
     has_services: このプロジェクトには%{count}個のサービスがあります。先に削除してください。
   servers:
+    server_in_use: "このサーバーにはまだサービスがあります: %{names}。先に削除してください。"
     name_required: 名前を入力してください
     host_required_for_agent: エージェントにはhostが必要です
     url_required_for_peer: ピアにはurlが必要です

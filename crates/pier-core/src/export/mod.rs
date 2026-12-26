@@ -344,7 +344,7 @@ async fn dump_service(
     dir: &str,
 ) -> Result<(Archive, Vec<String>, Vec<String>)> {
     let catalog = svc.catalog_id.as_deref().unwrap_or("");
-    let container = format!("pier-{}", svc.name);
+    let container = crate::docker::container_on::Container::here(format!("pier-{}", svc.name));
     let env: HashMap<String, String> = svc.env.clone().into_iter().collect();
     let mut files = Vec::new();
     let mut errors = Vec::new();

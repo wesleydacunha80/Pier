@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use crate::auth::middleware::AuthUser;
 use crate::auth::rbac::{enforce_resource_role, ProjectRole};
+use crate::docker::container_on::{agent_of, exec_there, On};
 use crate::error::{AppError, AppResult};
 use crate::state::SharedState;
 
@@ -70,12 +71,14 @@ pub async fn list_databases(
     };
 
     let container = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let agent = agent_of(&state, &id)?;
+    let on = On::new(&state.docker, agent.as_ref());
     let catalog = catalog_id.unwrap_or_default();
 
     let output = match catalog.as_str() {
         "postgresql" | "postgis" | "timescaledb" => {
             exec_in_container(
-                &state.docker,
+                on,
                 &container,
                 &[
                     "psql",
@@ -93,7 +96,7 @@ pub async fn list_databases(
         }
         "mysql" | "mariadb" => {
             exec_in_container(
-                &state.docker,
+                on,
                 &container,
                 &[
                     "mysql",
@@ -235,6 +238,8 @@ pub async fn create_database(
     };
 
     let container = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let agent = agent_of(&state, &id)?;
+    let on = On::new(&state.docker, agent.as_ref());
     let catalog = catalog_id.unwrap_or_default();
 
     match catalog.as_str() {
@@ -260,7 +265,7 @@ pub async fn create_database(
                 pg_literal(&username.to_lowercase())
             );
             let role_exists = exec_checked(
-                &state.docker,
+                on,
                 &container,
                 &["psql", "-U", "postgres", "-t", "-A", "-c", &exists_sql],
             )
@@ -276,43 +281,28 @@ pub async fn create_database(
             );
 
             // Each command must run separately — CREATE DATABASE cannot run inside a transaction
-            exec_checked(
-                &state.docker,
-                &container,
-                &["psql", "-U", "postgres", "-c", &role_sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &role_sql]).await?;
 
             let create_db = format!("CREATE DATABASE {db_name} OWNER {username}");
             exec_checked(
-                &state.docker,
+                on,
                 &container,
                 &["psql", "-U", "postgres", "-c", &create_db],
             )
             .await?;
 
             let grant = format!("GRANT ALL PRIVILEGES ON DATABASE {db_name} TO {username}");
-            exec_checked(
-                &state.docker,
-                &container,
-                &["psql", "-U", "postgres", "-c", &grant],
-            )
-            .await?;
+            exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &grant]).await?;
 
             if !extensions.is_empty() {
-                install_postgis_extensions(&state.docker, &container, db_name, &extensions).await?;
+                install_postgis_extensions(on, &container, db_name, &extensions).await?;
             }
         }
         "mysql" | "mariadb" => {
             let sql = format!(
                 "CREATE DATABASE IF NOT EXISTS {db_name}; CREATE USER IF NOT EXISTS '{username}'@'%' IDENTIFIED BY '{password}'; GRANT ALL PRIVILEGES ON {db_name}.* TO '{username}'@'%'; FLUSH PRIVILEGES;"
             );
-            exec_checked(
-                &state.docker,
-                &container,
-                &["mysql", "-u", "root", "-e", &sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["mysql", "-u", "root", "-e", &sql]).await?;
         }
         "mongodb" => {
             let env = fetch_env_vars(&state, &id)?;
@@ -334,7 +324,7 @@ pub async fn create_database(
                  db.pier_init.drop();"
             );
             exec_checked(
-                &state.docker,
+                on,
                 &container,
                 &[
                     "mongosh",
@@ -574,18 +564,16 @@ pub async fn delete_database(
         (Vec::new(), Vec::new())
     };
 
-    if delete_backups && !backup_blobs.is_empty() {
-        purge_backup_blobs(&state, &backup_blobs).await;
-    }
-
     let container = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let agent = agent_of(&state, &id)?;
+    let on = On::new(&state.docker, agent.as_ref());
     let catalog = catalog_id.unwrap_or_default();
 
     match catalog.as_str() {
         "postgresql" | "postgis" | "timescaledb" => {
             // Get owner before dropping
             let owner_output = exec_in_container(
-                &state.docker,
+                on,
                 &container,
                 &[
                     "psql",
@@ -603,8 +591,8 @@ pub async fn delete_database(
             let owner = owner_output.trim().to_string();
 
             // Drop database
-            exec_in_container(
-                &state.docker,
+            exec_checked(
+                on,
                 &container,
                 &[
                     "psql",
@@ -619,7 +607,7 @@ pub async fn delete_database(
             // Drop owner user if not postgres
             if !owner.is_empty() && owner != "postgres" {
                 let _ = exec_in_container(
-                    &state.docker,
+                    on,
                     &container,
                     &[
                         "psql",
@@ -633,18 +621,21 @@ pub async fn delete_database(
             }
         }
         "mysql" | "mariadb" => {
-            exec_in_container(
-                &state.docker,
-                &container,
-                &[
-                    "mysql",
-                    "-u",
-                    "root",
-                    "-e",
-                    &format!("DROP DATABASE IF EXISTS {dbname}"),
-                ],
-            )
-            .await?;
+            let env = fetch_env_vars(&state, &id)?;
+            let (client, password) = if catalog == "mariadb" {
+                ("mariadb", "MARIADB_ROOT_PASSWORD")
+            } else {
+                ("mysql", "MYSQL_ROOT_PASSWORD")
+            };
+            let password = env
+                .get(password)
+                .filter(|p| !p.is_empty())
+                .map(|p| format!("-p{p}"));
+            let sql = format!("DROP DATABASE IF EXISTS {dbname}");
+            let mut cmd = vec![client, "-u", "root"];
+            cmd.extend(password.as_deref());
+            cmd.extend(["-e", sql.as_str()]);
+            exec_checked(on, &container, &cmd).await?;
         }
         "mongodb" => {
             let env = fetch_env_vars(&state, &id)?;
@@ -661,8 +652,8 @@ pub async fn delete_database(
                  db.getUsers().forEach(u => db.dropUser(u.user)); \
                  db.dropDatabase();"
             );
-            exec_in_container(
-                &state.docker,
+            exec_checked(
+                on,
                 &container,
                 &[
                     "mongosh",
@@ -684,6 +675,11 @@ pub async fn delete_database(
                 "errors.databases.unsupported_type",
             )));
         }
+    }
+
+    // Only now: a database that could not be dropped keeps its backups.
+    if delete_backups && !backup_blobs.is_empty() {
+        purge_backup_blobs(&state, &backup_blobs).await;
     }
 
     // Remove stored credentials, DB-scoped backup rows, and DB-scoped
@@ -759,6 +755,8 @@ pub async fn change_password(
     };
 
     let container = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let agent = agent_of(&state, &id)?;
+    let on = On::new(&state.docker, agent.as_ref());
     let catalog = catalog_id.unwrap_or_default();
 
     // Get username: from stored credentials, or query PostgreSQL for DB owner
@@ -783,7 +781,7 @@ pub async fn change_password(
     let username = if username.is_empty() {
         match catalog.as_str() {
             "postgresql" | "postgis" | "timescaledb" => {
-                let output = exec_in_container(&state.docker, &container, &[
+                let output = exec_in_container(on, &container, &[
                     "psql", "-U", "postgres", "-t", "-A", "-c",
                     &format!("SELECT r.rolname FROM pg_database d JOIN pg_roles r ON d.datdba = r.oid WHERE d.datname = '{dbname}'"),
                 ]).await?;
@@ -808,23 +806,13 @@ pub async fn change_password(
                 "ALTER USER {username} WITH PASSWORD {}",
                 pg_literal(password)
             );
-            exec_checked(
-                &state.docker,
-                &container,
-                &["psql", "-U", "postgres", "-c", &sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &sql]).await?;
         }
         "mysql" | "mariadb" => {
             let sql = format!(
                 "ALTER USER '{username}'@'%' IDENTIFIED BY '{password}'; FLUSH PRIVILEGES;"
             );
-            exec_checked(
-                &state.docker,
-                &container,
-                &["mysql", "-u", "root", "-e", &sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["mysql", "-u", "root", "-e", &sql]).await?;
         }
         "mongodb" => {
             let env = fetch_env_vars(&state, &id)?;
@@ -842,7 +830,7 @@ pub async fn change_password(
                  db.changeUserPassword('{username}', {pwd_js});"
             );
             exec_checked(
-                &state.docker,
+                on,
                 &container,
                 &[
                     "mongosh",
@@ -932,13 +920,15 @@ pub async fn set_privileges(
         )));
     }
     let container = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let agent = agent_of(&state, &id)?;
+    let on = On::new(&state.docker, agent.as_ref());
 
     let owner_sql = format!(
         "SELECT r.rolname, r.rolsuper FROM pg_database d JOIN pg_roles r ON d.datdba = r.oid WHERE d.datname = {}",
         pg_literal(&dbname)
     );
     let out = exec_checked(
-        &state.docker,
+        on,
         &container,
         &[
             "psql", "-U", "postgres", "-t", "-A", "-F", "|", "-c", &owner_sql,
@@ -966,12 +956,7 @@ pub async fn set_privileges(
         pg_ident(&owner),
         pg_role_flags(body.createrole, body.createdb)
     );
-    exec_checked(
-        &state.docker,
-        &container,
-        &["psql", "-U", "postgres", "-c", &sql],
-    )
-    .await?;
+    exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &sql]).await?;
 
     tracing::info!(
         "Set privileges for role {owner} (db: {dbname}) in {container}: createrole={} createdb={}",
@@ -1324,11 +1309,11 @@ fn store_credentials(
 /// (mongosh browsing) rely on that. Anything that changes state should use
 /// [`exec_checked`] instead.
 pub(crate) async fn exec_in_container(
-    docker: &bollard::Docker,
+    on: impl Into<On<'_>>,
     container: &str,
     cmd: &[&str],
 ) -> Result<String, AppError> {
-    exec_with_exit_code(docker, container, cmd)
+    exec_with_exit_code(on.into(), container, cmd)
         .await
         .map(|(out, _)| out)
 }
@@ -1338,11 +1323,11 @@ pub(crate) async fn exec_in_container(
 /// there) was reported as success and the panel stored a password the
 /// database never got.
 pub(crate) async fn exec_checked(
-    docker: &bollard::Docker,
+    on: impl Into<On<'_>>,
     container: &str,
     cmd: &[&str],
 ) -> Result<String, AppError> {
-    let (out, code) = exec_with_exit_code(docker, container, cmd).await?;
+    let (out, code) = exec_with_exit_code(on.into(), container, cmd).await?;
     match code {
         Some(0) | None => Ok(out),
         Some(_) => Err(AppError::BadRequest(crate::i18n::te_args(
@@ -1353,12 +1338,28 @@ pub(crate) async fn exec_checked(
 }
 
 async fn exec_with_exit_code(
-    docker: &bollard::Docker,
+    on: On<'_>,
     container: &str,
     cmd: &[&str],
 ) -> Result<(String, Option<i64>), AppError> {
     use bollard::exec::{CreateExecOptions, StartExecResults};
     use futures_util::StreamExt;
+
+    let docker = match on {
+        On::Here(docker) => docker,
+        On::There(agent) => {
+            let argv: Vec<String> = cmd.iter().map(|s| s.to_string()).collect();
+            let out = exec_there(agent, container, &argv, None, &std::env::temp_dir())
+                .await
+                .map_err(|e| {
+                    AppError::BadRequest(crate::i18n::te_args(
+                        "errors.databases.command_failed",
+                        &[("error", &e.to_string())],
+                    ))
+                })?;
+            return Ok((String::from_utf8_lossy(&out).into_owned(), Some(0)));
+        }
+    };
 
     let exec = docker
         .create_exec(
@@ -1411,7 +1412,7 @@ async fn exec_with_exit_code(
 /// that isn't on the allowlist; ordering follows `POSTGIS_EXTENSIONS` so deps
 /// land first. `CASCADE` lets PostgreSQL pull in transitive deps if needed.
 async fn install_postgis_extensions(
-    docker: &bollard::Docker,
+    on: On<'_>,
     container: &str,
     db_name: &str,
     requested: &[String],
@@ -1422,7 +1423,7 @@ async fn install_postgis_extensions(
         }
         let sql = format!("CREATE EXTENSION IF NOT EXISTS {ext} CASCADE");
         exec_in_container(
-            docker,
+            on,
             container,
             &["psql", "-U", "postgres", "-d", db_name, "-c", &sql],
         )

@@ -618,6 +618,18 @@ pub async fn remove(
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
     let tx = db.unchecked_transaction()?;
     let services = super::detached::delete_services(&tx, &id)?;
+    // Without their server they would count as services of this one, where a
+    // stack of the same name may be another service's.
+    let names: Vec<String> = super::detached::services_using(&tx, &id)?
+        .into_iter()
+        .map(|service| service.name)
+        .collect();
+    if !names.is_empty() {
+        return Err(AppError::Conflict(crate::i18n::te_args(
+            "errors.servers.server_in_use",
+            &[("names", &names.join(", "))],
+        )));
+    }
     let rows = tx.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
     if rows == 0 {
         return Err(AppError::BadRequest(crate::i18n::te(

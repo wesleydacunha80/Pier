@@ -45,6 +45,7 @@ pub mod proxy;
 pub mod registries;
 pub mod registry_admin;
 pub mod registry_settings;
+pub mod remote_stack;
 pub mod resources;
 pub mod s3;
 pub mod schedules;
@@ -273,6 +274,8 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             "/resources/{id}",
             get(resources::get).delete(resources::remove),
         )
+        .route("/resources/{id}/containers", get(remote_stack::containers))
+        .route("/resources/{id}/containers/logs", get(remote_stack::logs))
         .route("/resources/{id}/start", post(resources::start))
         .route("/resources/{id}/stop", post(resources::stop))
         .route("/resources/{id}/restart", post(resources::restart))
@@ -916,18 +919,17 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         )
         .route_layer(axum::middleware::from_fn(require_global_owner));
 
-    let protected =
-        protected
-            .merge(admin_only)
-            .merge(owner_only)
-            .route_layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                detached::guard,
-            ))
-            .layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                require_auth,
-            ));
+    let protected = protected
+        .merge(admin_only)
+        .merge(owner_only)
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            detached::guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_auth,
+        ));
 
     // Write-federation surface — completely separate auth path
     // (X-Pier-Federation, not sessions/Bearer). Mounted at

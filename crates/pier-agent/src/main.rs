@@ -2,7 +2,7 @@ use anyhow::Result;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use bollard::Docker;
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,9 @@ use tracing_subscriber::EnvFilter;
 #[cfg(unix)]
 mod helper_client;
 
+mod jobs;
 mod shell;
+mod stack;
 mod tls;
 
 // One source for both binaries: what the agent sends here is what the core
@@ -40,6 +42,9 @@ struct AgentState {
     /// Tasks UI. Entries are GC'd a few minutes after `finished_at` (see
     /// `shell::start_gc_loop`).
     shell_runs: Arc<RwLock<HashMap<String, Arc<shell::RunHandle>>>>,
+    /// Builds, stacks with source, copies: see `jobs`.
+    jobs: jobs::Jobs,
+    stack_locks: stack::Locks,
 }
 
 type SharedState = Arc<AgentState>;
@@ -114,6 +119,23 @@ async fn tls_fingerprint(
 ) -> impl IntoResponse {
     require_auth!(headers, state);
     Json(serde_json::json!({ "fingerprint": state.tls_fingerprint })).into_response()
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/v1/agent/info
+//
+// What this agent can do. An agent from before it answers 404, which the panel
+// reads as "nothing on this list".
+// ---------------------------------------------------------------------------
+
+async fn info(State(state): State<SharedState>, headers: HeaderMap) -> impl IntoResponse {
+    require_auth!(headers, state);
+    Json(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "arch": std::env::consts::ARCH,
+        "capabilities": ["jobs"],
+    }))
+    .into_response()
 }
 
 // ---------------------------------------------------------------------------
@@ -251,6 +273,7 @@ async fn deploy(
 ) -> impl IntoResponse {
     require_auth!(headers, state);
 
+    let _guard = stack::lock(&state, &body.stack_name).await;
     let stack_dir = format!("{}/stacks/{}", state.data_dir, body.stack_name);
     if let Err(e) = tokio::fs::create_dir_all(&stack_dir).await {
         return (
@@ -270,7 +293,9 @@ async fn deploy(
     }
 
     let output = tokio::process::Command::new("docker")
-        .args(["compose", "-f", &compose_path, "up", "-d"])
+        .arg("compose")
+        .args(stack::project_args(&body.stack_name, &body.compose_yaml))
+        .args(["-f", &compose_path, "up", "-d"])
         .args(orphan_args(&body.compose_yaml))
         .args(if body.fresh {
             &["--force-recreate", "--pull", "always"][..]
@@ -394,12 +419,24 @@ async fn stop(
 ) -> impl IntoResponse {
     require_auth!(headers, state);
 
+    jobs::end_for_stack(&state, &body.stack_name).await;
+    let _guard = stack::lock(&state, &body.stack_name).await;
     let stack_dir = format!("{}/stacks/{}", state.data_dir, body.stack_name);
     let compose_path = format!("{stack_dir}/docker-compose.yml");
 
-    let mut args = vec!["compose", "-f", &compose_path, "down"];
+    let yaml = tokio::fs::read_to_string(&compose_path)
+        .await
+        .unwrap_or_default();
+    let project = stack::project_args(&body.stack_name, &yaml);
+    let mut args = vec!["compose"];
+    args.extend(project.iter().map(String::as_str));
+    args.extend(["-f", compose_path.as_str(), "down"]);
     if body.delete_volumes {
         args.push("-v");
+    }
+    if body.remove_dir {
+        // Those compose built, which nobody else has.
+        args.extend(["--rmi", "local"]);
     }
     let output = tokio::process::Command::new("docker")
         .args(&args)
@@ -411,6 +448,8 @@ async fn stop(
             if body.remove_dir {
                 // Best-effort: the stack is gone; drop its compose dir too.
                 let _ = tokio::fs::remove_dir_all(&stack_dir).await;
+                let list = stack::source_list(&state.data_dir, &body.stack_name);
+                let _ = tokio::fs::remove_file(list).await;
             }
             Json(serde_json::json!({"ok": true})).into_response()
         }
@@ -654,6 +693,16 @@ async fn auth_rotate(
 ) -> impl IntoResponse {
     require_auth!(headers, state);
 
+    // The new token takes a restart, which would end what is running. The panel
+    // tries again later.
+    if jobs::busy(&state) {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"ok": false, "error": "a job is running"})),
+        )
+            .into_response();
+    }
+
     let new_token = body.new_token.trim();
     if new_token.is_empty() || !new_token.starts_with("pier_srv_") {
         return (
@@ -743,8 +792,13 @@ async fn stack_status(
         state.data_dir, q.stack_name
     );
 
+    let yaml = tokio::fs::read_to_string(&compose_path)
+        .await
+        .unwrap_or_default();
     let output = tokio::process::Command::new("docker")
-        .args(["compose", "-f", &compose_path, "ps", "--format", "json"])
+        .arg("compose")
+        .args(stack::project_args(&q.stack_name, &yaml))
+        .args(["-f", &compose_path, "ps", "--format", "json"])
         .output()
         .await;
 
@@ -1051,7 +1105,13 @@ async fn main() -> Result<()> {
         data_dir,
         tls_fingerprint: agent_tls.fingerprint.clone(),
         shell_runs: Arc::new(RwLock::new(HashMap::new())),
+        jobs: Default::default(),
+        stack_locks: Default::default(),
     });
+
+    // What an earlier run left: its jobs are gone, their files are not.
+    let _ = tokio::fs::remove_dir_all(format!("{}/jobs", state.data_dir)).await;
+    jobs::start_gc_loop(state.clone());
 
     // Periodically drop finished shell runs from the in-memory registry.
     // Core has already persisted them by then; keeping a 5-minute grace
@@ -1071,6 +1131,22 @@ async fn main() -> Result<()> {
         // Authenticated endpoints
         .route("/metrics", get(metrics))
         .route("/api/v1/agent/tls/fingerprint", get(tls_fingerprint))
+        .route("/api/v1/agent/info", get(info))
+        .route("/api/v1/agent/containers", get(stack::containers))
+        .route("/api/v1/agent/containers/logs", get(stack::logs))
+        .route(
+            "/api/v1/agent/jobs/{id}",
+            get(jobs::get).delete(jobs::delete),
+        )
+        .route("/api/v1/agent/jobs/{id}/input", put(jobs::put_input))
+        // A stack comes with its environment and compose file: more than the
+        // default 2 MB is unusual, not wrong.
+        .route(
+            "/api/v1/agent/jobs/{id}/start",
+            post(jobs::start).layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route("/api/v1/agent/jobs/{id}/output", get(jobs::output))
+        .route("/api/v1/agent/jobs/{id}/cancel", post(jobs::cancel))
         .route("/api/v1/agent/deploy", post(deploy))
         .route("/api/v1/agent/files", post(write_file))
         .route("/api/v1/agent/stop", post(stop))

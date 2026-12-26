@@ -486,7 +486,7 @@ async fn report_failure(state: &SharedState, id: &str, name: &str, mut entry: As
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

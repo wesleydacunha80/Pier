@@ -596,6 +596,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
+  target_server_app_hint: "The app is built and runs on the chosen server. Git keys stay on the main one. Only administrators can choose another server."
   page_title: Deploy Resource
   deploy_heading: Deploy
   loading_template: Loading template...
@@ -656,7 +657,6 @@ resources_create:
   local_dash_suffix: "— local"
   offline_suffix: "[offline]"
   target_server_hint: Server where the resource will be deployed
-  target_server_local_only: "This type of service is built and run on the main server. Deploying it to another server is not supported yet."
   host_port_label: Host Port (optional)
   host_port_auto_placeholder: auto
   host_port_hint: "Leave empty for auto: Pier tries the standard port (e.g. 5432 for Postgres), falls back to its pool if taken."
@@ -685,6 +685,10 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  delete_only_here: "Delete it from Pier even if the other server does not answer. Its containers and volumes stay there."
+  runs_on: "Runs on %{server}"
+  remote_containers: "Containers"
+  remote_no_containers: "No containers on this server"
   sleeping_hint: "Stopped for lack of use. The next visit starts it."
   auto_sleep: "Sleep when idle"
   auto_sleep_desc: "Stops the container after this long without traffic; the next visit starts it and waits for it. Bots and uptime monitors wake it, and a form sent while it sleeps has to be sent again. Not for apps that work in the background."
@@ -2634,6 +2638,16 @@ errors:
     setup_already_completed: Setup already completed
     invalid_credentials: Invalid credentials
   resources:
+    not_removed_there: "The other server did not remove the service, so it stays in Pier: %{error}"
+    agent_too_old: "The agent on %{host} is an older version that cannot do this. Update the agent on that server and try again."
+    agent_restarted: "The agent on %{host} restarted before the work was done. Try again."
+    remote_compose_build: "The service %{service} has a build section, and a pasted compose file comes without the files to build from. Use an image, or deploy it from a Git repository."
+    remote_port_taken: "Another service of this panel already uses these host ports: %{ports}. Choose others in the compose file."
+    remote_compose_rollback: "A compose service on another server has no earlier version to go back to. Deploy the older commit instead."
+    remote_requires_admin: "Only an administrator can put an app on another server or change what it runs there"
+    server_not_an_agent: "This server is another Pier panel, not an agent. Create the app in that panel."
+    remote_name_taken: "That server already has a service that uses the name %{name}. Choose another name."
+    remote_dockerfile_name: "On another server the file has to be called Dockerfile. It can be in any folder of the repository."
     name_required: Name is required
     name_unsafe_chars: "The name cannot contain / or \\, control characters, or start with a dot"
     linked_db_invalid: Unknown database choice
@@ -2705,6 +2719,7 @@ errors:
     port_range_narrow_conflict: "Cannot narrow port range to %{start}-%{end}: services using ports outside new range [%{services}]"
     has_services: Project has %{count} service(s). Delete them first.
   servers:
+    server_in_use: "This server still has services: %{names}. Delete them first."
     name_required: Name is required
     host_required_for_agent: host is required for agent
     url_required_for_peer: url is required for peer

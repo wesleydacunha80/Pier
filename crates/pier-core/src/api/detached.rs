@@ -69,20 +69,45 @@ pub(super) fn require_whole_services(db: &Connection, server_id: &str) -> AppRes
 }
 
 fn shared_services(db: &Connection, server_id: &str) -> rusqlite::Result<Vec<String>> {
-    let services = db
-        .prepare("SELECT id, name, COALESCE(server_id, '') FROM services ORDER BY name")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<rusqlite::Result<Vec<(String, String, String)>>>()?;
-    Ok(services
+    Ok(services_using(db, server_id)?
         .into_iter()
-        .filter(|(id, _, own)| {
-            let servers = crate::deploy::placement::servers_of(db, id);
-            let here = own == server_id || servers.contains(server_id);
-            let elsewhere = own != server_id || servers.iter().any(|s| s != server_id);
-            here && elsewhere
+        .filter(|service| {
+            let servers = crate::deploy::placement::servers_of(db, &service.id);
+            service.server_id != server_id || servers.iter().any(|s| s != server_id)
         })
-        .map(|(_, name, _)| name)
+        .map(|service| service.name)
         .collect())
+}
+
+pub(super) struct ServiceRef {
+    id: String,
+    pub(super) name: String,
+    /// Empty for this server.
+    server_id: String,
+}
+
+/// The services with anything recorded on a server: themselves, a replica or a
+/// cluster node.
+pub(super) fn services_using(
+    db: &Connection,
+    server_id: &str,
+) -> rusqlite::Result<Vec<ServiceRef>> {
+    db.prepare(
+        "SELECT s.id, s.name, COALESCE(s.server_id, '') FROM services s
+         WHERE s.server_id = ?1
+            OR EXISTS (SELECT 1 FROM service_replicas r
+                       WHERE r.service_id = s.id AND r.server_id = ?1)
+            OR instr(COALESCE(s.cluster_config_json, ''), '\"' || ?1 || '\"') > 0
+         ORDER BY s.name",
+    )?
+    .query_map([server_id], |row| {
+        Ok(ServiceRef {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            server_id: row.get(2)?,
+        })
+    })?
+    .collect()
 }
 
 pub(super) fn mark(db: &Connection, server_id: &str) -> rusqlite::Result<()> {
@@ -327,7 +352,7 @@ mod tests {
     #[tokio::test]
     async fn a_shared_service_stops_the_promotion_before_the_agent_is_asked() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::healing::wake::tests::state(dir.path());
+        let state = crate::healing::wake::layer_tests::state(dir.path());
         let db = db();
         make_cluster(&db, "on-a", &["a", "b"]);
         *state.db.lock().unwrap() = db;
@@ -356,7 +381,7 @@ mod tests {
     async fn the_router_refuses_changes_to_a_detached_service() {
         use tower::ServiceExt;
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::healing::wake::tests::state(dir.path());
+        let state = crate::healing::wake::layer_tests::state(dir.path());
         let db = db();
         mark(&db, "a").unwrap();
         *state.db.lock().unwrap() = db;
@@ -397,7 +422,8 @@ mod tests {
         assert!(delete_services(&db, "a").unwrap().is_empty());
         mark(&db, "a").unwrap();
         assert_eq!(delete_services(&db, "a").unwrap(), ["on-a"]);
-        db.execute("DELETE FROM servers WHERE id = 'a'", []).unwrap();
+        db.execute("DELETE FROM servers WHERE id = 'a'", [])
+            .unwrap();
 
         assert_eq!(count(&db, "SELECT COUNT(*) FROM services"), 2);
         assert_eq!(
@@ -407,7 +433,10 @@ mod tests {
         );
         assert_eq!(count(&db, "SELECT COUNT(*) FROM backup_schedules"), 1);
         assert_eq!(
-            count(&db, "SELECT COUNT(*) FROM schedules WHERE id LIKE 'sched-bk-bk-%'"),
+            count(
+                &db,
+                "SELECT COUNT(*) FROM schedules WHERE id LIKE 'sched-bk-bk-%'"
+            ),
             1
         );
     }

@@ -3,6 +3,8 @@ pub(crate) mod catalog_scale;
 pub(crate) mod compose_scale;
 pub mod deps;
 pub(crate) mod placement;
+pub(crate) mod remote;
+mod remote_build;
 pub mod rollback;
 pub(crate) mod rolling;
 pub(crate) mod start_first;
@@ -113,10 +115,18 @@ pub async fn run_pipeline_with_id(
         }
     };
 
-    let sha_short = if commit.sha.len() >= 12 {
-        &commit.sha[..12]
+    // On another server the version before is kept to go back to. A redeploy has
+    // no commit of its own, and one name for all of them would replace it.
+    let tag_from =
+        if !is_real_git_sha(&commit.sha) && placement::app_server(&state, &service_id).is_some() {
+            &deploy_id
+        } else {
+            &commit.sha
+        };
+    let sha_short = if tag_from.len() >= 12 {
+        &tag_from[..12]
     } else {
-        &commit.sha
+        tag_from
     };
     let image_tag = format!(
         "pier-{}:{}",
@@ -212,6 +222,46 @@ pub async fn run_pipeline_with_id(
             let _ = tokio::fs::remove_dir_all(&repo_dir).await;
             return;
         }
+    }
+
+    // On another server the same clone is built and run there.
+    if let Some(server_id) = placement::app_server(&state, &service_id) {
+        let mut log = remote_build::Log::new(&state, &deploy_id, log);
+        let result = match crate::api::servers::get_server_info(&state, &server_id) {
+            Ok(conn) => {
+                let run = remote_build::Run {
+                    state: &state,
+                    conn: &conn,
+                    service_id: &service_id,
+                    svc: &svc,
+                    stack_name: &stack_name,
+                    image_tag: &image_tag,
+                    repo_dir: &repo_dir,
+                    no_cache,
+                };
+                run.deploy(&mut log).await
+            }
+            Err(e) => Err(anyhow::anyhow!("{e}")),
+        };
+        let mut log = log.into_text();
+        let status = match result {
+            Ok(()) => "success",
+            Err(e) => {
+                log.push_str(&format!("Deploy failed: {e}\n"));
+                "failed"
+            }
+        };
+        if status == "success" && is_real_git_sha(&commit.sha) {
+            if let Ok(db) = state.db.lock() {
+                let _ = db.execute(
+                    "UPDATE services SET last_deployed_sha = ?1 WHERE id = ?2",
+                    rusqlite::params![commit.sha, service_id],
+                );
+            }
+        }
+        finish_deployment(&state, &deploy_id, &service_id, status, &log, start);
+        let _ = tokio::fs::remove_dir_all(&repo_dir).await;
+        return;
     }
 
     // Per-service build context: monorepo services declare a `root_path`
@@ -1314,6 +1364,8 @@ pub(crate) fn project_network_for(state: &AppState, service_id: &str) -> String 
                 |row| row.get::<_, String>(0),
             )
             .ok()
+            // The project networks are this server's; an agent has `pier-net`.
+            .filter(|_| !placement::only_elsewhere(&db, service_id))
         })
         .unwrap_or_else(|| PIER_NET.to_string())
 }
@@ -1673,6 +1725,17 @@ fn tcp_ports_from_exposed(entries: &[String]) -> Vec<u16> {
     out
 }
 
+fn has_port_rows(state: &AppState, service_id: &str) -> bool {
+    state.db.lock().is_ok_and(|db| {
+        db.query_row(
+            "SELECT COUNT(*) FROM port_allocations WHERE service_id = ?1",
+            [service_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .is_ok_and(|n| n > 0)
+    })
+}
+
 /// Give a stack that publishes nothing a host port anyway.
 ///
 /// A compose file often declares no `ports:` — the image's `EXPOSE` is the only
@@ -1694,25 +1757,25 @@ pub(crate) async fn allocate_ports_from_image(
     service_id: &str,
     host_port_override: Option<u16>,
 ) -> bool {
-    let already_allocated = state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| {
-            db.query_row(
-                "SELECT COUNT(*) FROM port_allocations WHERE service_id = ?1",
-                [service_id],
-                |row| row.get::<_, i64>(0),
-            )
-            .ok()
-        })
-        .unwrap_or(0);
-    if already_allocated > 0 {
+    if has_port_rows(state, service_id) {
         return false;
     }
 
     let exposed = discover_exposed_ports(state, service_id).await;
-    if exposed.is_empty() {
+    allocate_exposed_ports(state, service_id, exposed, host_port_override, true)
+}
+
+/// The second half of [`allocate_ports_from_image`], once the exposed ports are
+/// known. `here` is whether they are published on this server, where they can
+/// be tried out.
+fn allocate_exposed_ports(
+    state: &AppState,
+    service_id: &str,
+    exposed: Vec<u16>,
+    host_port_override: Option<u16>,
+    here: bool,
+) -> bool {
+    if exposed.is_empty() || has_port_rows(state, service_id) {
         return false;
     }
 
@@ -1782,7 +1845,7 @@ pub(crate) async fn allocate_ports_from_image(
             end,
             &overrides,
             pool_only,
-            Some(crate::db::ports::HostProbe { exempt: &[] }),
+            here.then_some(crate::db::ports::HostProbe { exempt: &[] }),
         ) {
             Ok(rows) => rows,
             Err(e) => {

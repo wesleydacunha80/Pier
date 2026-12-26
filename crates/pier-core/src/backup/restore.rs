@@ -1,13 +1,11 @@
 use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::process::Stdio;
 
 use anyhow::Result;
 use flate2::read::GzDecoder;
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 use super::executor::{supports_per_db_backup, DbCredential};
+use crate::docker::container_on::{Container, Input};
 
 /// Whether the blob at this S3 key was stored with a Rust-side gzip wrapper.
 /// Read here to decide if restore needs an explicit decompression step first.
@@ -80,7 +78,7 @@ pub fn is_cluster_archive(s3_key: &str) -> bool {
 /// ("Drop + recreate целевой БД").
 ///
 /// Parameters:
-/// - `container_name`: docker container of the DB service
+/// - `container`: docker container of the DB service
 /// - `catalog_id`: postgresql | mysql | mariadb (MongoDB is PR 4)
 /// - `env_vars`: decrypted env for the service (for root creds)
 /// - `target_db`: name of the DB to restore into (must already exist in
@@ -93,7 +91,7 @@ pub fn is_cluster_archive(s3_key: &str) -> bool {
 ///   `psql`/`mysql` stdin pipe. Ignored for MySQL/MariaDB (always plain SQL).
 /// - `dump_bytes`: the dump payload (plain SQL or pg-custom binary)
 pub async fn execute_restore(
-    container_name: &str,
+    container: &Container,
     catalog_id: &str,
     env_vars: &HashMap<String, String>,
     target_db: &str,
@@ -108,20 +106,14 @@ pub async fn execute_restore(
     match catalog_id {
         "postgresql" | "postgis" | "timescaledb" => {
             if is_pg_custom {
-                restore_postgres_custom(container_name, env_vars, target_db, owner, dump_bytes)
-                    .await
+                restore_postgres_custom(container, env_vars, target_db, owner, dump_bytes).await
             } else {
-                restore_postgres(container_name, env_vars, target_db, owner, dump_bytes).await
+                restore_postgres(container, env_vars, target_db, owner, dump_bytes).await
             }
         }
         "mysql" | "mariadb" => {
             restore_mysql(
-                container_name,
-                catalog_id,
-                env_vars,
-                target_db,
-                owner,
-                dump_bytes,
+                container, catalog_id, env_vars, target_db, owner, dump_bytes,
             )
             .await
         }
@@ -139,7 +131,7 @@ pub async fn execute_restore(
 /// If `gzipped` is true the archive was produced with `mongodump --gzip`
 /// and we pass `--gzip` to mongorestore so it decompresses on the fly.
 pub async fn execute_mongo_restore(
-    container_name: &str,
+    container: &Container,
     env_vars: &HashMap<String, String>,
     target_db: &str,
     gzipped: bool,
@@ -154,9 +146,6 @@ pub async fn execute_mongo_restore(
         .cloned()
         .unwrap_or_default();
     let mut args = vec![
-        "exec".to_string(),
-        "-i".to_string(),
-        container_name.to_string(),
         "mongorestore".to_string(),
         "--archive".to_string(),
         format!("--username={user}"),
@@ -168,7 +157,7 @@ pub async fn execute_mongo_restore(
     if gzipped {
         args.push("--gzip".to_string());
     }
-    pipe_to_docker(&args, archive_bytes).await
+    container.feed(&args, archive_bytes).await
 }
 
 /// Terminate active sessions on the target DB, ensure the owner role exists
@@ -184,7 +173,7 @@ pub async fn execute_mongo_restore(
 /// is currently in Pier's UI (preventing drift from manual `\password` edits
 /// inside the cluster).
 async fn drop_and_recreate_pg_db(
-    container_name: &str,
+    container: &Container,
     env_vars: &HashMap<String, String>,
     target_db: &str,
     owner: &DbCredential,
@@ -204,7 +193,7 @@ async fn drop_and_recreate_pg_db(
         owner = escape_pg_ident(&owner.username),
     );
     run_psql(
-        container_name,
+        container,
         &root_user,
         &root_pass,
         None,
@@ -388,26 +377,20 @@ fn build_owner_reassignment_sql(owner: &str) -> Result<String> {
 /// Restore from a plain-SQL dump (legacy `.sql.gz` PostgreSQL backups). Drops
 /// and recreates the target DB, then streams the SQL into `psql` as the owner.
 async fn restore_postgres(
-    container_name: &str,
+    container: &Container,
     env_vars: &HashMap<String, String>,
     target_db: &str,
     owner: &DbCredential,
     sql_bytes: Vec<u8>,
 ) -> Result<()> {
-    drop_and_recreate_pg_db(container_name, env_vars, target_db, owner).await?;
+    let sql = container.bring(sql_bytes).await?;
+    drop_and_recreate_pg_db(container, env_vars, target_db, owner).await?;
     // Stream the SQL as the cluster superuser — symmetric with how it was
     // dumped (always under POSTGRES_USER) and bypasses any per-schema ACL
     // surprises (PostGIS `tiger`/`topology` objects owned by `postgres`).
     let (root_user, root_pass) = pg_root_creds(env_vars);
-    run_psql(
-        container_name,
-        &root_user,
-        &root_pass,
-        Some(target_db),
-        sql_bytes,
-    )
-    .await?;
-    fix_object_ownership(container_name, &root_user, &root_pass, target_db, owner).await?;
+    run_psql(container, &root_user, &root_pass, Some(target_db), sql).await?;
+    fix_object_ownership(container, &root_user, &root_pass, target_db, owner).await?;
     Ok(())
 }
 
@@ -427,19 +410,17 @@ async fn restore_postgres(
 /// SQL: data loads via binary COPY, indexes and FK are built only after data
 /// is in, and selective restore / better error reporting come for free.
 async fn restore_postgres_custom(
-    container_name: &str,
+    container: &Container,
     env_vars: &HashMap<String, String>,
     target_db: &str,
     owner: &DbCredential,
     dump_bytes: Vec<u8>,
 ) -> Result<()> {
-    drop_and_recreate_pg_db(container_name, env_vars, target_db, owner).await?;
+    let dump = container.bring(dump_bytes).await?;
+    drop_and_recreate_pg_db(container, env_vars, target_db, owner).await?;
 
     let (root_user, root_pass) = pg_root_creds(env_vars);
     let args = vec![
-        "exec".to_string(),
-        "-i".to_string(),
-        container_name.to_string(),
         "env".to_string(),
         format!("PGPASSWORD={root_pass}"),
         "pg_restore".to_string(),
@@ -451,8 +432,8 @@ async fn restore_postgres_custom(
         "--no-privileges".to_string(),
         "--exit-on-error".to_string(),
     ];
-    pipe_to_docker(&args, dump_bytes).await?;
-    fix_object_ownership(container_name, &root_user, &root_pass, target_db, owner).await
+    container.feed(&args, dump).await?;
+    fix_object_ownership(container, &root_user, &root_pass, target_db, owner).await
 }
 
 /// Connect to the freshly-restored target DB as the cluster superuser and run
@@ -461,7 +442,7 @@ async fn restore_postgres_custom(
 /// are owned by the superuser, and this step transfers them to the per-DB
 /// owner role that owns the database itself.
 async fn fix_object_ownership(
-    container_name: &str,
+    container: &Container,
     root_user: &str,
     root_pass: &str,
     target_db: &str,
@@ -469,7 +450,7 @@ async fn fix_object_ownership(
 ) -> Result<()> {
     let fix_sql = build_owner_reassignment_sql(&owner.username)?;
     run_psql(
-        container_name,
+        container,
         root_user,
         root_pass,
         Some(target_db),
@@ -493,16 +474,13 @@ fn pg_root_creds(env_vars: &HashMap<String, String>) -> (String, String) {
 }
 
 async fn run_psql(
-    container_name: &str,
+    container: &Container,
     user: &str,
     password: &str,
     db: Option<&str>,
-    stdin_bytes: Vec<u8>,
+    stdin: impl Into<Input>,
 ) -> Result<()> {
     let mut args = vec![
-        "exec".to_string(),
-        "-i".to_string(),
-        container_name.to_string(),
         "env".to_string(),
         format!("PGPASSWORD={password}"),
         "psql".to_string(),
@@ -522,11 +500,11 @@ async fn run_psql(
         }
     }
 
-    pipe_to_docker(&args, stdin_bytes).await
+    container.feed(&args, stdin).await
 }
 
 async fn restore_mysql(
-    container_name: &str,
+    container: &Container,
     catalog_id: &str,
     env_vars: &HashMap<String, String>,
     target_db: &str,
@@ -539,6 +517,7 @@ async fn restore_mysql(
         "MYSQL_ROOT_PASSWORD"
     };
     let root_pass = env_vars.get(pass_key).cloned().unwrap_or_default();
+    let sql = container.bring(sql_bytes).await?;
 
     // 1. Drop + recreate the target DB, then re-grant the owner's privileges.
     // mysqldump by default does not include user/GRANT statements, so CREATE
@@ -551,26 +530,23 @@ async fn restore_mysql(
         db = escape_mysql_ident(target_db),
         user = escape_mysql_str(&owner.username),
     );
-    run_mysql(container_name, &root_pass, None, recreate_sql.into_bytes()).await?;
+    run_mysql(container, &root_pass, None, recreate_sql.into_bytes()).await?;
 
     // 2. Stream the dump into the recreated DB.
-    run_mysql(container_name, &root_pass, Some(target_db), sql_bytes).await?;
+    run_mysql(container, &root_pass, Some(target_db), sql).await?;
 
     Ok(())
 }
 
 async fn run_mysql(
-    container_name: &str,
+    container: &Container,
     root_pass: &str,
     db: Option<&str>,
-    stdin_bytes: Vec<u8>,
+    stdin: impl Into<Input>,
 ) -> Result<()> {
     // `-e` is for inline SQL; with stdin piping we use no `-e` and let mysql
     // read from stdin when we DON'T pass `-e`.
     let mut args = vec![
-        "exec".to_string(),
-        "-i".to_string(),
-        container_name.to_string(),
         "mysql".to_string(),
         "-uroot".to_string(),
         format!("-p{root_pass}"),
@@ -579,28 +555,7 @@ async fn run_mysql(
         args.push(d.to_string());
     }
 
-    pipe_to_docker(&args, stdin_bytes).await
-}
-
-async fn pipe_to_docker(args: &[String], stdin_bytes: Vec<u8>) -> Result<()> {
-    let mut child = Command::new("docker")
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(&stdin_bytes).await?;
-        stdin.shutdown().await?;
-    }
-
-    let output = child.wait_with_output().await?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("restore command failed: {stderr}");
-    }
-    Ok(())
+    container.feed(&args, stdin).await
 }
 
 /// Escape a Postgres identifier by doubling any embedded quotes.
