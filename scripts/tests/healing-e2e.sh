@@ -120,7 +120,7 @@ domain() { # ID HOST
     api POST "/domains/$id/activate" '{}' >/dev/null
 }
 
-web() { # NAME: a site that says its name
+web() { # NAME PORT: a site that says its name
     compose_service "$1" "services:
   web:
     image: nginx:1.27-alpine
@@ -128,7 +128,7 @@ web() { # NAME: a site that says its name
     command: sh -c \"echo site-$1 > /usr/share/nginx/html/index.html; exec nginx -g 'daemon off;'\"
     restart: unless-stopped
     ports:
-      - \"80\"
+      - \"$2:80\"
 "
 }
 
@@ -196,9 +196,9 @@ CRASH=$(compose_service heal-crash 'services:
 volumes:
   data:
 ')
-STOPPED=$(web heal-stopped)
-FROZEN=$(web heal-frozen)
-IDLE=$(web heal-idle)
+STOPPED=$(web heal-stopped 18081)
+FROZEN=$(web heal-frozen 18082)
+IDLE=$(web heal-idle 18083)
 for id in "$CRASH" "$STOPPED" "$FROZEN" "$IDLE"; do wait_status "$id" running; done
 domain "$STOPPED" stopped.e2e.test
 domain "$FROZEN" frozen.e2e.test

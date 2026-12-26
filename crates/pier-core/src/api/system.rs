@@ -4,6 +4,8 @@ use axum::Json;
 use serde::Deserialize;
 use sysinfo::System;
 
+use crate::auth::middleware::AuthUser;
+use crate::auth::rbac::GlobalRole;
 use crate::docker::cleanup::{self, parse_docker_size, parse_reclaimed};
 use crate::error::{AppError, AppResult};
 use crate::healing::far::{self, Server};
@@ -247,8 +249,16 @@ pub async fn info(State(state): State<SharedState>) -> AppResult<impl IntoRespon
 /// With `server_id` it is about that connected server.
 pub async fn cleanup_info(
     State(state): State<SharedState>,
+    axum::Extension(user): axum::Extension<AuthUser>,
     Query(query): Query<CleanupPlace>,
 ) -> AppResult<impl IntoResponse> {
+    let elsewhere = query.server_id.as_ref().is_some_and(|id| !id.is_empty());
+    if elsewhere && !user.global_role.at_least(GlobalRole::Admin) {
+        return Err(AppError::Forbidden(crate::i18n::te_args(
+            "errors.rbac.requires_global_role",
+            &[("v", GlobalRole::Admin.as_str())],
+        )));
+    }
     let there = cleanup_server(&state, query.server_id.as_deref())?;
     let there = there.as_ref();
     let scan = crate::docker::image_gc::scan(&state, there)

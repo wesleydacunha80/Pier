@@ -386,7 +386,7 @@ pub(super) async fn put_to_sleep(
     let conn = conn(state, &row.server_id)?;
     let targets = crate::api::domains::build_domain_targets(state, id)?;
     let paused = state.db.lock().is_ok_and(|db| sleep::fast(&db, id));
-    let Some(entry) = sleep::new_entry(&container.name, &targets, paused) else {
+    let Some(mut entry) = sleep::new_entry(&container.name, &targets, paused) else {
         return busy();
     };
     let known = {
@@ -416,6 +416,11 @@ pub(super) async fn put_to_sleep(
     // On an error it is not known how it ended: the next check asks.
     let answer = remote::healing(&conn, "healing/sleep", body, SLEEP).await?;
     if answer["asleep"].as_bool() == Some(true) {
+        // From now: a look taken while the agent was at it does not show it yet.
+        entry.since = Utc::now().to_rfc3339();
+        if let Ok(db) = state.db.lock() {
+            let _ = settings::put_json(&db, &sleep::asleep_key(id), &entry);
+        }
         sleep::note_asleep(state, row, paused);
         return Ok(None);
     }

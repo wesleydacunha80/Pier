@@ -307,7 +307,8 @@ services and full disks are then looked after there with what is chosen in
 *Settings → Auto-healing*, and *Sleep when idle* is turned on in each service.
 
 A sleeping service is woken by the agent of its own server, so Pier may be out of
-reach. Its Traefik has to reach that agent from inside Docker, on TCP port 3001
+reach. Only a visit by its domain wakes it: one to the server's address and port
+does not. Its Traefik has to reach that agent from inside Docker, on TCP port 3001
 of the server. Pier checks this before it puts a service to sleep, and leaves it
 awake when a firewall is in the way. To allow it with `ufw`:
 

@@ -70,7 +70,8 @@ Update a running panel from **Settings → Updates**.
   - *Sleep when idle*, stopped or frozen, can be turned on for a service there.
     The agent on that server answers the visit and wakes the service, even while
     Pier is down or cannot be reached from there. While the agent itself restarts,
-    a few seconds, a visit to a sleeping service gets an error.
+    a few seconds, a visit to a sleeping service gets an error. Only visits by
+    its domain wake it, not those to the server's address and port.
 - Not yet on another server: scaling your own apps, public ports,
   the data browser, rolling back a docker-compose app, renaming, and
   choosing the network.

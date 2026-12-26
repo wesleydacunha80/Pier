@@ -35,6 +35,8 @@ const CHECK: Duration = Duration::from_secs(60);
 const CHECK_SOON: Duration = Duration::from_secs(5);
 /// How long the panel is kept waiting for a service it asked to wake.
 const WAKE_WAIT: Duration = Duration::from_secs(100);
+/// A handover that has not ended this agent by then has failed.
+const HANDOVER: Duration = Duration::from_secs(1800);
 
 /// A service that sleeps.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -73,6 +75,9 @@ struct Store {
     /// The waiting page, by language.
     #[serde(default)]
     texts: BTreeMap<String, Texts>,
+    /// Since when this server is being handed over: nothing may go to sleep.
+    #[serde(skip)]
+    handed_over: Option<Instant>,
 }
 
 pub struct Healing {
@@ -152,23 +157,21 @@ impl Healing {
     /// The end of a sleep: its record goes and the service gets its route back.
     /// `woken` says how it went when it was woken.
     fn end(&self, id: &str, woken: Option<Woken>) {
-        let (entry, _) = self.change(|store| {
-            let entry = store.sleeping.remove(id);
-            if entry.is_some() {
-                store.woken.remove(id);
-            }
-            if let Some(woken) = woken.filter(|_| entry.is_some()) {
+        let ((), _) = self.change(|store| {
+            let Some(entry) = store.sleeping.remove(id) else {
+                return;
+            };
+            store.woken.remove(id);
+            if let Some(woken) = woken {
                 store.woken.insert(id.to_string(), woken);
             }
-            entry
+            gate::note_woken(id);
+            // Still under the lock: a change of its domains at this moment
+            // must not write over it what it was while it slept.
+            if let Err(e) = self.write_route(id, &entry.awake) {
+                tracing::error!("Route of {id} not restored after waking it: {e}");
+            }
         });
-        let Some(entry) = entry else {
-            return;
-        };
-        gate::note_woken(id);
-        if let Err(e) = self.write_route(id, &entry.awake) {
-            tracing::error!("Route of {id} not restored after waking it: {e}");
-        }
     }
 }
 
@@ -458,10 +461,17 @@ async fn put_to_sleep(state: &SharedState, ask: Sleep) -> Result<Option<Stays>, 
         asleep: ask.asleep,
         error: None,
     };
-    let ((), saved) = healing.change(|store| {
+    let (taken, saved) = healing.change(|store| {
+        if store.handed_over.is_some_and(|at| at.elapsed() < HANDOVER) {
+            return false;
+        }
         store.texts = ask.texts;
         store.sleeping.insert(id.to_string(), entry.clone());
+        true
     });
+    if !taken {
+        return Ok(Some(Stays::Busy));
+    }
     let route = entry.asleep.replace(gate::AGENT, &me);
     if let Err(e) = saved.and_then(|()| healing.write_route(id, &route)) {
         healing.end(id, None);
@@ -562,20 +572,21 @@ pub async fn route(
     }
     let me = own_address(&state).await;
     let healing = &state.healing;
-    let (text, saved) = healing.change(|store| match store.sleeping.get_mut(id) {
+    // Written under the lock, so that a service that wakes meanwhile keeps the
+    // route it gets then.
+    let (written, saved) = healing.change(|store| match store.sleeping.get_mut(id) {
         Some(entry) if entry.token == body.token => {
             entry.awake = body.awake.clone();
             entry.asleep = body.asleep.clone();
-            // Without the address the next check writes it.
-            me.map(|me| body.asleep.replace(gate::AGENT, &me))
+            match &me {
+                Some(me) => healing.write_route(id, &body.asleep.replace(gate::AGENT, me)),
+                // Without the address the next check writes it.
+                None => Ok(()),
+            }
         }
-        _ => Some(body.awake.clone()),
+        _ => healing.write_route(id, &body.awake),
     });
-    let written = saved.and_then(|()| match text {
-        Some(text) => healing.write_route(id, &text),
-        None => Ok(()),
-    });
-    match written {
+    match saved.and(written) {
         Ok(()) => Json(serde_json::json!({ "ok": true })).into_response(),
         Err(e) => failure(StatusCode::INTERNAL_SERVER_ERROR, format!("write: {e}")),
     }
@@ -644,7 +655,7 @@ async fn wake(state: SharedState, id: String) -> Phase {
     };
     if let Err(e) = result {
         tracing::error!("{} could not be woken: {e}", entry.container);
-        healing.change(|store| {
+        let ((), _) = healing.change(|store| {
             if let Some(entry) = store.sleeping.get_mut(id) {
                 entry.error = Some(e);
             }
@@ -745,6 +756,9 @@ pub async fn release(state: &SharedState, stack: &str) {
 /// Start everything that sleeps here, before this server is handed over to
 /// somebody who does not know of it.
 pub async fn release_all(state: &SharedState) {
+    let ((), _) = state
+        .healing
+        .change(|store| store.handed_over = Some(Instant::now()));
     for (id, entry) in state.healing.all() {
         let _guard = stack::lock(state, &entry.stack_name).await;
         if state.healing.still(&id, &entry.token).is_none() {
