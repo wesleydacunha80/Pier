@@ -113,6 +113,14 @@ hmac = "0.13"
 sha2 = "0.11"
 hex = "0.4"
 
+# SSH client for Quick Install (agent install from the panel). In-process, so
+# the admin's private key never touches a file, a command line or an agent.
+# Pure Rust on top of the aws-lc-rs already in the tree. Only the algorithms
+# OpenSSH servers of the last ten years speak: no SHA-1 MACs, CBC or DSA.
+russh = { version = "0.67.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "key-ecdsa", "key-rsa", "key-encryption"] }
+# Wipes the key and passphrase text when dropped.
+zeroize = "1.9"
+
 # Constant-time comparison. Every secret a caller supplies must be compared
 # with this, never `==` — see `pier-agent`'s `verify_token` and the GitLab arm
 # of `SignatureCheck::verify`. Already in the tree transitively (hmac, aes-gcm,
