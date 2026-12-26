@@ -5,7 +5,11 @@
 //! shells out to `docker prune`, fires the existing alert hooks, and
 //! returns a single-line outcome string for `schedule_runs.output`.
 
+use std::time::Duration;
+
 use crate::alerts;
+use crate::deploy::remote;
+use crate::healing::far::Server;
 use crate::state::SharedState;
 
 #[derive(Clone, Debug)]
@@ -53,19 +57,112 @@ impl CleanupOptions {
     }
 }
 
+/// How a `docker` command ended.
+pub(crate) struct Ran {
+    pub success: bool,
+    pub stdout: String,
+    /// Never empty when it failed.
+    pub error: String,
+}
+
+/// Run `docker` on this server, or on the one given.
+pub(crate) async fn docker(
+    state: &SharedState,
+    there: Option<&Server>,
+    args: &[&str],
+) -> anyhow::Result<Ran> {
+    let (success, stdout, stderr, status) = match there {
+        None => {
+            let out = super::docker_cmd(state).args(args).output().await?;
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+                out.status.to_string(),
+            )
+        }
+        Some(server) => {
+            let env = serde_json::json!({});
+            let limit = Duration::from_secs(1800);
+            let run = remote::shell(&server.conn, &script(args), env, limit).await?;
+            (run.success, run.stdout, run.stderr, "failed".to_string())
+        }
+    };
+    // A command killed by a signal (e.g. SIGTERM while the panel restarts)
+    // writes nothing to stderr; say how it ended instead of showing an empty
+    // reason.
+    let error = match stderr.trim() {
+        "" => format!("docker {}: {status}", args.join(" ")),
+        stderr => stderr.to_string(),
+    };
+    Ok(Ran {
+        success,
+        stdout: stdout.trim().to_string(),
+        error,
+    })
+}
+
+/// The same for a server whose Docker Pier did not choose.
+fn script(args: &[&str]) -> String {
+    let quoted = |args: &[&str]| -> String {
+        let args = args.iter().map(|a| format!("'{}'", a.replace('\'', r"'\''")));
+        args.collect::<Vec<_>>().join(" ")
+    };
+    let run = format!("docker {}", quoted(args));
+    if args.first() == Some(&"buildx") {
+        // The agent keeps the builder of Auto-build in a folder of its own, and
+        // makes it at the first build that needs it.
+        return format!(
+            "export BUILDX_CONFIG=\"${{PIER_AGENT_DATA_DIR:-/var/lib/pier-agent}}/buildx\"\n\
+             docker buildx inspect pier >/dev/null 2>&1 || exit 0\n{run}"
+        );
+    }
+    if !args.contains(&"--reserved-space") {
+        return run;
+    }
+    // Its name before Docker 28.
+    let older: Vec<&str> = args
+        .iter()
+        .map(|a| if *a == "--reserved-space" { "--keep-storage" } else { *a })
+        .collect();
+    format!(
+        "if docker builder prune --help 2>&1 | grep -q -- --reserved-space; then\n{run}\n\
+         else\ndocker {}\nfi",
+        quoted(&older)
+    )
+}
+
+/// A message about another server names it.
+pub(crate) fn said(there: Option<&Server>, text: String) -> String {
+    match there {
+        Some(server) => format!("{}: {text}", server.name),
+        None => text,
+    }
+}
+
+/// Run the configured prune passes once on this server.
+pub async fn run_once(state: &SharedState, opts: &CleanupOptions) -> anyhow::Result<String> {
+    run_on(state, None, opts).await
+}
+
 /// Run the configured prune passes once. Fires `docker_cleanup_success`
 /// per-pass on success and `docker_cleanup_failure` on failure, same
 /// as the legacy loop did, so existing alert rules keep working.
-pub async fn run_once(state: &SharedState, opts: &CleanupOptions) -> anyhow::Result<String> {
+pub(crate) async fn run_on(
+    state: &SharedState,
+    there: Option<&Server>,
+    opts: &CleanupOptions,
+) -> anyhow::Result<String> {
     let mut summary: Vec<String> = Vec::new();
 
     if opts.prune_images {
-        summary.push(prune_pass(state, "images", &["image", "prune", "-f"]).await);
+        summary.push(prune_pass(state, there, "images", &["image", "prune", "-f"]).await);
     }
     if opts.prune_build_cache {
         summary.push(
             prune_pass(
                 state,
+                there,
                 "build_cache",
                 &[
                     "builder",
@@ -80,10 +177,10 @@ pub async fn run_once(state: &SharedState, opts: &CleanupOptions) -> anyhow::Res
         );
     }
     if opts.prune_containers {
-        summary.push(prune_pass(state, "containers", &["container", "prune", "-f"]).await);
+        summary.push(prune_pass(state, there, "containers", &["container", "prune", "-f"]).await);
     }
     if opts.prune_orphan_images {
-        summary.push(orphan_pass(state).await);
+        summary.push(orphan_pass(state, there).await);
     }
     if opts.prune_railpack_buildkit {
         // Same numbers as the standalone safety-net loop in main.rs so the
@@ -92,6 +189,7 @@ pub async fn run_once(state: &SharedState, opts: &CleanupOptions) -> anyhow::Res
         summary.push(
             prune_pass(
                 state,
+                there,
                 "railpack_buildkit",
                 &[
                     "exec",
@@ -122,63 +220,61 @@ pub async fn run_once(state: &SharedState, opts: &CleanupOptions) -> anyhow::Res
 /// only on whether the process spawned, so a prune rejected by the daemon
 /// still logged an empty success line and fired `docker_cleanup_success` —
 /// a schedule could stay green forever while reclaiming nothing.
-async fn prune_pass(state: &SharedState, name: &'static str, args: &[&str]) -> String {
+async fn prune_pass(
+    state: &SharedState,
+    there: Option<&Server>,
+    name: &'static str,
+    args: &[&str],
+) -> String {
     let target = alerts::text::say(state, &format!("target_{name}"), &[]);
-    match super::docker_cmd(state).args(args).output().await {
-        Ok(out) if out.status.success() => {
-            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let error = match docker(state, there, args).await {
+        Ok(Ran {
+            success: true,
+            stdout,
+            ..
+        }) => {
             let reclaimed = parse_reclaimed(&stdout);
-            tracing::info!("Cleanup {name}: {stdout}");
+            tracing::info!("Cleanup {}", said(there, format!("{name}: {stdout}")));
             alerts::hooks::fire_event(
                 state,
                 "docker_cleanup_success",
                 None,
-                alerts::text::say(
-                    state,
-                    "cleanup_done",
-                    &[("target", &target), ("output", &stdout)],
+                said(
+                    there,
+                    alerts::text::say(
+                        state,
+                        "cleanup_done",
+                        &[("target", &target), ("output", &stdout)],
+                    ),
                 ),
             )
             .await;
-            format!("{name}=ok (reclaimed {reclaimed} bytes)")
+            return format!("{name}=ok (reclaimed {reclaimed} bytes)");
         }
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            tracing::warn!("Cleanup {name} exited {}: {stderr}", out.status);
-            alerts::hooks::fire_event(
+        Ok(failed) => failed.error,
+        Err(e) => e.to_string(),
+    };
+    tracing::warn!("Cleanup {}", said(there, format!("{name} failed: {error}")));
+    alerts::hooks::fire_event(
+        state,
+        "docker_cleanup_failure",
+        None,
+        said(
+            there,
+            alerts::text::say(
                 state,
-                "docker_cleanup_failure",
-                None,
-                alerts::text::say(
-                    state,
-                    "cleanup_failed",
-                    &[("target", &target), ("error", &stderr)],
-                ),
-            )
-            .await;
-            format!("{name}=error ({stderr})")
-        }
-        Err(e) => {
-            tracing::warn!("Cleanup {name} failed: {e}");
-            alerts::hooks::fire_event(
-                state,
-                "docker_cleanup_failure",
-                None,
-                alerts::text::say(
-                    state,
-                    "cleanup_failed",
-                    &[("target", &target), ("error", &e.to_string())],
-                ),
-            )
-            .await;
-            format!("{name}=error ({e})")
-        }
-    }
+                "cleanup_failed",
+                &[("target", &target), ("error", &error)],
+            ),
+        ),
+    )
+    .await;
+    format!("{name}=error ({error})")
 }
 
 /// Scheduled counterpart of the Unused Images button.
-async fn orphan_pass(state: &SharedState) -> String {
-    match super::image_gc::remove_orphan_images(state).await {
+async fn orphan_pass(state: &SharedState, there: Option<&Server>) -> String {
+    match super::image_gc::remove_orphan_images(state, there).await {
         Ok(s) if s.errors.is_empty() => {
             tracing::info!(
                 "Cleanup orphan_images: removed {}, reclaimed {} bytes",
@@ -189,13 +285,16 @@ async fn orphan_pass(state: &SharedState) -> String {
                 state,
                 "docker_cleanup_success",
                 None,
-                alerts::text::say(
-                    state,
-                    "orphan_images_removed",
-                    &[
-                        ("count", &s.removed.to_string()),
-                        ("bytes", &s.reclaimed.to_string()),
-                    ],
+                said(
+                    there,
+                    alerts::text::say(
+                        state,
+                        "orphan_images_removed",
+                        &[
+                            ("count", &s.removed.to_string()),
+                            ("bytes", &s.reclaimed.to_string()),
+                        ],
+                    ),
                 ),
             )
             .await;
@@ -214,7 +313,10 @@ async fn orphan_pass(state: &SharedState) -> String {
                 state,
                 "docker_cleanup_failure",
                 None,
-                alerts::text::say(state, "orphan_images_partial", &[("error", &detail)]),
+                said(
+                    there,
+                    alerts::text::say(state, "orphan_images_partial", &[("error", &detail)]),
+                ),
             )
             .await;
             format!(
@@ -229,16 +331,19 @@ async fn orphan_pass(state: &SharedState) -> String {
                 state,
                 "docker_cleanup_failure",
                 None,
-                alerts::text::say(
-                    state,
-                    "cleanup_failed",
-                    &[
-                        (
-                            "target",
-                            &alerts::text::say(state, "target_orphan_images", &[]),
-                        ),
-                        ("error", &e.to_string()),
-                    ],
+                said(
+                    there,
+                    alerts::text::say(
+                        state,
+                        "cleanup_failed",
+                        &[
+                            (
+                                "target",
+                                &alerts::text::say(state, "target_orphan_images", &[]),
+                            ),
+                            ("error", &e.to_string()),
+                        ],
+                    ),
                 ),
             )
             .await;
@@ -248,15 +353,18 @@ async fn orphan_pass(state: &SharedState) -> String {
 }
 
 /// Bytes freed, from the `Total reclaimed space: 6.2GB` line every
-/// `docker ... prune` ends with.
+/// `docker ... prune` ends with, or the `Total: 6.2GB` of buildx.
 ///
-/// Returns 0 when the line is absent — `buildctl prune` prints a table
-/// instead — which reads as "nothing reported", not as an error.
+/// Returns 0 when the line is absent, which reads as "nothing reported", not as an error.
 pub fn parse_reclaimed(stdout: &str) -> u64 {
     stdout
         .lines()
         .rev()
-        .find_map(|line| line.trim().strip_prefix("Total reclaimed space:"))
+        .find_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("Total reclaimed space:")
+                .or_else(|| line.strip_prefix("Total:"))
+        })
         .map(|size| parse_docker_size(size.trim()))
         .unwrap_or(0)
 }
@@ -313,7 +421,29 @@ pub fn parse_docker_size(s: &str) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_docker_size, parse_reclaimed};
+    use super::{parse_docker_size, parse_reclaimed, script};
+
+    #[test]
+    fn a_command_for_another_server_is_quoted() {
+        assert_eq!(script(&["image", "prune", "-f"]), "docker 'image' 'prune' '-f'");
+        assert_eq!(script(&["rmi", "a'; x"]), r"docker 'rmi' 'a'\''; x'");
+    }
+
+    #[test]
+    fn an_older_docker_is_asked_in_its_words() {
+        let text = script(&["builder", "prune", "--reserved-space", "10GB"]);
+        assert!(text.contains("docker 'builder' 'prune' '--reserved-space' '10GB'\nelse"));
+        assert!(text.contains("else\ndocker 'builder' 'prune' '--keep-storage' '10GB'\nfi"));
+    }
+
+    #[test]
+    fn the_builder_of_the_agent_is_found_and_need_not_exist() {
+        let text = script(&["buildx", "du"]);
+        assert!(text.starts_with(
+            "export BUILDX_CONFIG=\"${PIER_AGENT_DATA_DIR:-/var/lib/pier-agent}/buildx\"\n"
+        ));
+        assert!(text.contains("|| exit 0\ndocker 'buildx' 'du'"));
+    }
 
     #[test]
     fn parses_decimal_suffixes() {
@@ -355,7 +485,8 @@ mod tests {
         let out = "deleted: sha256:abc\ndeleted: sha256:def\n\nTotal reclaimed space: 6.2GB";
         assert_eq!(parse_reclaimed(out), 6_200_000_000);
         assert_eq!(parse_reclaimed("Total reclaimed space: 0B"), 0);
-        // buildctl prints a table with no such line.
+        assert_eq!(parse_reclaimed("ID\tSIZE\nabc\t1GB\nTotal:\t1.5GB"), 1_500_000_000);
+        // A table without its total.
         assert_eq!(parse_reclaimed("ID\tRECLAIMABLE\tSIZE\n"), 0);
         assert_eq!(parse_reclaimed(""), 0);
     }

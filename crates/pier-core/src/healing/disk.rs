@@ -2,11 +2,13 @@
 //!
 //! The daily cleanup runs by the clock; this one runs by need. It never
 //! removes stopped containers: a sleeping service is one.
-
-use std::path::{Path, PathBuf};
+//!
+//! Each connected server is measured by its agent and cleaned on its own.
 
 use serde::{Deserialize, Serialize};
 
+use super::far::{self, Server};
+use super::usage::used_percent;
 use super::{events::Note, settings};
 use crate::docker::cleanup::{self, CleanupOptions};
 use crate::state::SharedState;
@@ -24,43 +26,55 @@ struct DiskState {
     alerted: bool,
 }
 
+fn state_key(server_id: Option<&str>) -> String {
+    match server_id {
+        Some(id) => format!("{STATE}.{id}"),
+        None => STATE.to_string(),
+    }
+}
+
+/// Drop what is stored about a server that was removed.
+pub(crate) fn forget_server(db: &rusqlite::Connection, server_id: &str) {
+    let _ = settings::remove(db, &state_key(Some(server_id)));
+}
+
+/// One check of this server and of each connected one. They are apart: one that
+/// is slow or does not answer holds up no other.
+pub(super) async fn tick_all(state: &SharedState) -> anyhow::Result<()> {
+    let servers = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        far::servers(&db)?
+    };
+    let there = servers.into_iter().map(|(id, name)| async move {
+        if let Err(e) = tick(state, Some(&id), false).await {
+            tracing::debug!("Auto-healing, disk of {name}: {e}");
+        }
+    });
+    let (here, _) = tokio::join!(
+        tick(state, None, false),
+        futures_util::future::join_all(there)
+    );
+    here.map(|_| ())
+}
+
+/// Disk usage in percent, of this server or of the one given.
+async fn measure(state: &SharedState, there: Option<&Server>) -> anyhow::Result<Option<f64>> {
+    if let Some(server) = there {
+        return Ok(far::look(state, &server.id).await?.disk);
+    }
+    let data_dir = state.config.data_dir.clone();
+    let used = tokio::task::spawn_blocking(move || used_percent(&data_dir)).await;
+    Ok(used.ok().flatten())
+}
+
 pub fn should_clean(used: f64, threshold: u8, last_run: i64, now: i64) -> bool {
     used >= f64::from(threshold) && now - last_run >= COOLDOWN
 }
 
-/// The mount point that holds `path`: the longest one that is a prefix of it.
-fn mount_of<'a>(path: &Path, mounts: &'a [(PathBuf, f64)]) -> Option<&'a (PathBuf, f64)> {
-    mounts
-        .iter()
-        .filter(|(mount, _)| path.starts_with(mount))
-        .max_by_key(|(mount, _)| mount.components().count())
-}
-
-/// Usage in percent of the fuller of the disks holding Docker's and Pier's
-/// data. Not the worst disk of the host: a full boot partition or a read-only
-/// image mounted at 100 % is nothing a cleanup can help.
-fn used_percent(data_dir: &Path) -> Option<f64> {
-    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
-    let mounts: Vec<(PathBuf, f64)> = disks
-        .iter()
-        .filter(|d| d.total_space() > 0)
-        .map(|d| {
-            let used = d.total_space().saturating_sub(d.available_space());
-            let percent = used as f64 / d.total_space() as f64 * 100.0;
-            (d.mount_point().to_path_buf(), percent)
-        })
-        .collect();
-    let data_dir = data_dir
-        .canonicalize()
-        .unwrap_or_else(|_| data_dir.to_path_buf());
-    [Path::new("/var/lib/docker"), &data_dir]
-        .iter()
-        .filter_map(|p| mount_of(p, &mounts))
-        .map(|(_, percent)| *percent)
-        .reduce(f64::max)
-}
-
-/// Bytes freed according to the summary of `cleanup::run_once`.
+/// Bytes freed according to the summary of `cleanup::run_on`.
 fn reclaimed(summary: &str) -> u64 {
     // "(reclaimed N bytes)", or "(removed M, reclaimed N bytes)" for orphan images.
     summary
@@ -93,31 +107,41 @@ fn human_size(bytes: u64) -> String {
     }
 }
 
-/// One check. `force` cleans whatever the usage. Returns what was cleaned.
-pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Option<Note>> {
-    let data_dir = state.config.data_dir.clone();
-    let measure = || {
-        let data_dir = data_dir.clone();
-        async move {
-            tokio::task::spawn_blocking(move || used_percent(&data_dir))
-                .await
-                .ok()
-                .flatten()
-        }
+/// One check of this server, or of the one with that id. `force` cleans whatever
+/// the usage. Returns what was cleaned.
+pub(crate) async fn tick(
+    state: &SharedState,
+    server_id: Option<&str>,
+    force: bool,
+) -> anyhow::Result<Option<Note>> {
+    let there = match server_id {
+        Some(id) => Some(Server::get(state, id).map_err(|e| anyhow::anyhow!("{e}"))?),
+        None => None,
     };
-    let used = measure().await;
+    let there = there.as_ref();
+    let _acting = match there.map(|server| far::act_on(&server.id)) {
+        Some(None) if force => anyhow::bail!(crate::i18n::te("errors.healing.agent_updating")),
+        Some(None) => return Ok(None),
+        acting => acting,
+    };
+    let key = state_key(server_id);
+    // An agent that does not answer, or is too old, ends it here.
+    let used = measure(state, there).await?;
     let now = chrono::Utc::now().timestamp();
     let (settings, mut run, deploying) = {
         let db = state
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        let deploying: bool = db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM services WHERE status = 'deploying')",
-            [],
-            |r| r.get(0),
-        )?;
-        let run: DiskState = settings::get_json(&db, STATE).unwrap_or_default();
+        let deploying: bool = match server_id {
+            Some(id) => crate::api::agent_update::in_use(&db, id)?,
+            None => db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM services WHERE status = 'deploying')",
+                [],
+                |r| r.get(0),
+            )?,
+        };
+        let run: DiskState = settings::get_json(&db, &key).unwrap_or_default();
         (settings::load(&db), run, deploying)
     };
     let store = |run: &DiskState| -> anyhow::Result<()> {
@@ -125,7 +149,7 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        settings::put_json(&db, STATE, run)
+        settings::put_json(&db, &key, run)
     };
 
     if !force {
@@ -146,8 +170,9 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
     // Before the work: a restart of Pier halfway must not start it over.
     run.last_run = now;
     store(&run)?;
-    let summary = cleanup::run_once(
+    let summary = cleanup::run_on(
         state,
+        there,
         &CleanupOptions {
             prune_images: true,
             prune_build_cache: true,
@@ -158,7 +183,7 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
     )
     .await?;
 
-    let after = measure().await;
+    let after = measure(state, there).await.ok().flatten();
     let percent = |v: Option<f64>| v.map_or("?".to_string(), |v| format!("{v:.0}%"));
     let (before, now_used) = (percent(used), percent(after));
     let usage = [("before", before.as_str()), ("after", now_used.as_str())];
@@ -170,7 +195,9 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
         Note::new("disk_cleaned", &[usage[0], usage[1], ("freed", &freed)])
     };
     let still_full = after.is_some_and(|v| v >= f64::from(settings.disk_threshold));
-    super::record(state, "disk", None, !still_full && !failed, note.clone());
+    // The event list shows the name of the server where a service has its own.
+    let who = there.map(|server| ("", server.name.as_str()));
+    super::record(state, "disk", who, !still_full && !failed, note.clone());
 
     if still_full && !run.alerted && !force {
         run.alerted = true;
@@ -180,6 +207,7 @@ pub(crate) async fn tick(state: &SharedState, force: bool) -> anyhow::Result<Opt
             "healing_disk_still_full",
             &[("percent", &percent(after))],
         );
+        let message = cleanup::said(there, message);
         crate::alerts::hooks::fire_event(state, "docker_cleanup_failure", None, message).await;
     }
     Ok(Some(note))
@@ -214,16 +242,19 @@ mod tests {
     }
 
     #[test]
-    fn the_disk_of_a_path_is_its_deepest_mount() {
-        let mounts = vec![
-            (PathBuf::from("/"), 40.0),
-            (PathBuf::from("/var/lib/docker"), 90.0),
-            (PathBuf::from("/snap/core/1"), 100.0),
-            (PathBuf::from("/var/lib/dock"), 1.0),
-        ];
-        let percent = |p: &str| mount_of(Path::new(p), &mounts).map(|m| m.1);
-        assert_eq!(percent("/var/lib/docker/overlay2"), Some(90.0));
-        assert_eq!(percent("/opt/pier/data"), Some(40.0));
-        assert_eq!(percent("relative"), None);
+    fn every_server_has_its_own_state() {
+        let db = crate::healing::tests::db();
+        let state = DiskState {
+            last_run: 5,
+            alerted: true,
+        };
+        settings::put_json(&db, &state_key(Some("far")), &state).unwrap();
+        let read = |server| {
+            settings::get_json::<DiskState>(&db, &state_key(server)).map(|state| state.last_run)
+        };
+        assert_eq!(read(Some("far")), Some(5));
+        assert_eq!(read(None), None);
+        forget_server(&db, "far");
+        assert_eq!(read(Some("far")), None);
     }
 }
