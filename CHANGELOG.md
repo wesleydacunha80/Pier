@@ -107,6 +107,17 @@ Update a running panel from **Settings → Updates**.
   cluster without redeploying still works.
 - Auto-healing no longer takes a service whose replicas or nodes are all on other
   servers for a missing one.
+- A server promoted to its own panel no longer leaves its services behind as
+  services of Pier's own server, where a later backup, restore or deletion could
+  reach another service of the same name. The server stays listed as *Detached*
+  with its services: Pier no longer deploys, changes or backs them up, and
+  removing the server deletes what this panel has of them. Containers, volumes
+  and backup files are not touched. If the promotion fails, *Manage from here
+  again* on the server's page undoes it
+  (`POST /api/v1/servers/{id}/reattach`); a server that was in the mesh has to
+  be added to it again.
+- The promotion is refused, before the agent is asked, when the server is to be
+  detached and one of its services also runs on another server.
 
 ## [1.9.106] - 2026-12-22
 

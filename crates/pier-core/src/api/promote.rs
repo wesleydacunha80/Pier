@@ -24,6 +24,8 @@ use crate::error::{AppError, AppResult};
 use crate::state::SharedState;
 use crate::transfer;
 
+use super::detached;
+
 /// In a bundle, a secret stands as `{"__pier_secret": "<plain value>"}`. The
 /// importing panel encrypts it with its own key; see [`reveal_secrets`].
 const SECRET_FIELD: &str = "__pier_secret";
@@ -162,9 +164,9 @@ pub struct PromoteRequest {
     pub core_download_url: Option<String>,
     #[serde(default)]
     pub core_port: Option<u16>,
-    /// If true, remove the server from the local `servers` table after the
-    /// agent accepted the promotion — the server will continue with its own
-    /// pier-core panel and this Core will no longer know about it.
+    /// If true, stop managing the server once the agent accepted the promotion.
+    /// It and its services stay listed until the operator removes it: see
+    /// [`super::detached`].
     #[serde(default = "default_true")]
     pub detach_after: bool,
     /// Transfer password the bundle is sealed with; the new panel asks for it
@@ -219,16 +221,54 @@ pub async fn trigger(
                 "errors.promote.local_server",
             )));
         }
+        detached::require_attached(&db, &id)?;
+        if body.detach_after {
+            detached::require_whole_services(&db, &id)?;
+        }
         let bundle = build_bundle(&db, &id, &name)?;
+        // From here on, so that nothing changes that the bundle does not have.
+        if body.detach_after {
+            detached::mark(&db, &id)?;
+        }
         (bundle, host, port, agent_token, tls_fingerprint)
     };
 
-    // 2. Seal with the transfer password and POST to the agent.
+    // 2. Hand it to the agent, and settle the detach by its answer. The
+    //    containers keep running; the new panel owns them.
     let server_name = bundle.source_server_name.clone();
+    let detach = body.detach_after;
+    let sent = send_to_agent(bundle, body, &host, port, &agent_token, tls_fingerprint).await;
+    if detach {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        detached::settle(&db, &id, sent.is_ok())?;
+    }
+    let agent_response = sent?;
+    audit_export(&state, &user.id, &server_name, "agent");
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "detached": detach,
+        "agent_response": agent_response,
+    })))
+}
+
+/// Seal the bundle with the transfer password and post it to the agent.
+/// Returns the agent's answer, an error unless it accepted.
+async fn send_to_agent(
+    bundle: PromoteBundle,
+    body: PromoteRequest,
+    host: &str,
+    port: i64,
+    agent_token: &str,
+    tls_fingerprint: Option<String>,
+) -> AppResult<Value> {
     let bundle = seal_bundle(bundle, body.transfer_password).await?;
     let url = format!(
         "https://{}/api/v1/agent/promote",
-        crate::network::address::authority(&host, port)
+        crate::network::address::authority(host, port)
     );
     let payload = serde_json::json!({
         "bundle": bundle,
@@ -266,24 +306,7 @@ pub async fn trigger(
             &[("v", &err)],
         )));
     }
-    audit_export(&state, &user.id, &server_name, "agent");
-
-    // 3. Optionally detach — drop the server record so this Core stops managing it.
-    //    Deployed containers on the remote host continue running; the new pier-core
-    //    will own them via the imported bundle.
-    if body.detach_after {
-        let db = state
-            .db
-            .lock()
-            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        db.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
-    }
-
-    Ok(Json(serde_json::json!({
-        "ok": true,
-        "detached": body.detach_after,
-        "agent_response": body_val,
-    })))
+    Ok(body_val)
 }
 
 /// Build the bundle. Split out so the same logic can be reused by a future

@@ -15,6 +15,7 @@ pub mod db_browser;
 pub mod db_nosql;
 pub mod dependencies;
 pub mod deployments;
+pub mod detached;
 pub mod domains;
 pub mod env;
 pub mod events;
@@ -740,6 +741,7 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             get(export_schedules::download_run),
         )
         .route("/servers/{id}/promote", post(promote::trigger))
+        .route("/servers/{id}/reattach", post(detached::reattach))
         // System mutations (cleanup/update/timezone/logs).
         .route("/system/cleanup", post(system::cleanup))
         .route(
@@ -917,14 +919,17 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         )
         .route_layer(axum::middleware::from_fn(require_global_owner));
 
-    let protected =
-        protected
-            .merge(admin_only)
-            .merge(owner_only)
-            .layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                require_auth,
-            ));
+    let protected = protected
+        .merge(admin_only)
+        .merge(owner_only)
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            detached::guard,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_auth,
+        ));
 
     // Write-federation surface — completely separate auth path
     // (X-Pier-Federation, not sessions/Bearer). Mounted at

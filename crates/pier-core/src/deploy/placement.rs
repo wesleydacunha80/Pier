@@ -163,6 +163,16 @@ pub(crate) fn only_elsewhere(db: &Connection, service_id: &str) -> bool {
     placement(db, service_id).is_some_and(|p| p.nodes.iter().all(|n| n.remote))
 }
 
+/// Every server a part of the service is on, or may have been left on. `""`
+/// is this one.
+pub(crate) fn servers_of(db: &Connection, service_id: &str) -> std::collections::BTreeSet<String> {
+    let Some(placement) = placement(db, service_id) else {
+        return [String::new()].into();
+    };
+    let nodes = placement.nodes.into_iter().map(|node| node.server_id);
+    nodes.chain(placement.leftover.map(|(id, _)| id)).collect()
+}
+
 /// A cluster keeps the ids of servers that were removed. Those are not this
 /// one: its nodes must not start here with empty volumes.
 pub(crate) fn is_remote(db: &Connection, server_id: &str) -> bool {

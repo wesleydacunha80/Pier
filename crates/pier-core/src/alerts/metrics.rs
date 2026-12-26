@@ -73,7 +73,8 @@ async fn fetch_server_host_metric(
     let (is_local, host, port, token, tls_fingerprint) = {
         let db = state.db.lock().ok()?;
         db.query_row(
-            "SELECT is_local, host, port, agent_token, agent_tls_fingerprint FROM servers WHERE id = ?1",
+            "SELECT is_local, host, port, agent_token, agent_tls_fingerprint FROM servers
+             WHERE id = ?1 AND detached_at IS NULL",
             [server_id],
             |row| {
                 Ok((
@@ -142,7 +143,8 @@ async fn fetch_agent_offline_minutes(state: &SharedState, server_id: &str) -> Op
     let hb: Option<String> = {
         let db = state.db.lock().ok()?;
         db.query_row(
-            "SELECT last_heartbeat FROM servers WHERE id = ?1 AND is_local = 0",
+            "SELECT last_heartbeat FROM servers
+             WHERE id = ?1 AND is_local = 0 AND detached_at IS NULL",
             [server_id],
             |row| row.get(0),
         )

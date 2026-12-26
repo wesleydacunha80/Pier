@@ -337,6 +337,7 @@ async fn do_api_deploy(
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        super::detached::require_service_attached(&db, &id)?;
         db.query_row(
             "SELECT git_repo_url, git_branch FROM services WHERE id = ?1",
             [&id],

@@ -482,7 +482,7 @@ servers_detail:
   transfer_passwords_no_match: "Passwords do not match"
   promote_automatic_title: Automatic (recommended)
   promote_automatic_desc: Core pushes the bundle to the agent, which downloads pier-core, imports the bundle, installs a systemd unit, stops itself and starts the new pier-core. You watch the log on the target.
-  promote_detach_label: Remove this server from my panel after the agent accepts the promotion
+  promote_detach_label: "Stop managing this server from my panel after the agent accepts the promotion (it stays listed until you remove it)"
   promoting: Promoting...
   promote_now: Promote now
   log_label: "Log:"
@@ -548,6 +548,13 @@ servers_detail:
   confirm_promote: "Promote %{name} to standalone pier-core?"
   confirm_promote_detail: The agent will stop itself and pier-core will take over on the remote host.
   toast_promotion_started: Promotion started on target server
+  detached: "Detached"
+  detached_title: "This server now has its own panel"
+  detached_desc: "This panel no longer deploys, changes or backs up its services; it only keeps a copy of their settings. Finish the setup on the new panel and check that everything is there, then remove the server here. If the promotion failed, manage it from here again."
+  reattach: "Manage from here again"
+  confirm_reattach: "Only do this if the promotion failed: two panels must not manage the same server. Continue?"
+  toast_reattached: "This panel manages the server again"
+  confirm_remove_detached: "The settings, backup schedules and backup list of its services are deleted from this panel. Containers, volumes and backup files are not touched. Make sure the new panel has everything."
   err_bundle_export: Bundle export failed
   toast_bundle_downloaded: Bundle downloaded
   prompt_confirm_removal: "Type \"%{name}\" to confirm removal:"
@@ -2727,6 +2734,7 @@ errors:
     agent_refused_rotation: "agent refused rotation (%{status}): %{body}"
     bootstrap_token_required: bootstrap_token required
     server_not_found_or_local: Server not found or is local (cannot delete)
+    server_detached: "Server %{name} was promoted to its own panel and is no longer managed here. Use the new panel, or choose \"Manage from here again\" on the server page if the promotion failed."
     cannot_connect_agent_at: "Cannot connect to agent at %{url}: %{error}"
     agent_responded_status: "Agent responded with status: %{status}"
     agent_unreachable: "Agent unreachable: %{error}"
@@ -2997,6 +3005,7 @@ errors:
     local_server: Cannot promote the local server
     agent_unreachable: "agent unreachable: %{v}"
     agent_rejected: "agent: %{v}"
+    shared_services: "These services are only partly on this server, so it cannot leave this panel: %{names}. Put each one on a single server first, or promote without detaching."
   transfer:
     password_required: "Enter the transfer password"
     wrong_password: "Wrong transfer password"

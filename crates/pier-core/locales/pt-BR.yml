@@ -477,7 +477,7 @@ servers_detail:
   transfer_passwords_no_match: "As senhas não coincidem"
   promote_automatic_title: Automático (recomendado)
   promote_automatic_desc: O core envia o bundle ao agente, que baixa o pier-core, importa o bundle, instala uma unit do systemd, se encerra e inicia o novo pier-core. Você acompanha o log no destino.
-  promote_detach_label: Remover este servidor do meu painel depois que o agente aceitar a promoção
+  promote_detach_label: "Parar de gerenciar este servidor pelo meu painel depois que o agente aceitar a promoção (ele continua na lista até você removê-lo)"
   promoting: Promovendo…
   promote_now: Promover agora
   log_label: "Log:"
@@ -543,6 +543,13 @@ servers_detail:
   confirm_promote: "Promover %{name} a pier-core autônomo?"
   confirm_promote_detail: O agente se encerrará e o pier-core assumirá no host remoto.
   toast_promotion_started: Promoção iniciada no servidor de destino
+  detached: "Desvinculado"
+  detached_title: "Este servidor agora tem painel próprio"
+  detached_desc: "Este painel não publica, altera nem faz backup dos serviços dele; só guarda uma cópia das configurações. Termine a configuração no novo painel, confira se está tudo lá e depois remova o servidor aqui. Se a promoção falhou, volte a gerenciá-lo por aqui."
+  reattach: "Voltar a gerenciar por aqui"
+  confirm_reattach: "Faça isso só se a promoção falhou: dois painéis não devem gerenciar o mesmo servidor. Continuar?"
+  toast_reattached: "Este painel voltou a gerenciar o servidor"
+  confirm_remove_detached: "As configurações, os agendamentos e a lista de backups dos serviços dele serão apagados deste painel. Contêineres, volumes e arquivos de backup não são alterados. Confirme antes que o novo painel tem tudo."
   err_bundle_export: Falha ao exportar o bundle
   toast_bundle_downloaded: Bundle baixado
   prompt_confirm_removal: "Digite \"%{name}\" para confirmar a remoção:"
@@ -2735,6 +2742,7 @@ errors:
     agent_refused_rotation: "O agente recusou a rotação (%{status}): %{body}"
     bootstrap_token_required: Informe o bootstrap_token
     server_not_found_or_local: Servidor não encontrado ou é o local (não pode ser excluído)
+    server_detached: "O servidor %{name} foi promovido a painel próprio e não é mais gerenciado aqui. Use o novo painel ou, se a promoção falhou, escolha \"Voltar a gerenciar por aqui\" na página do servidor."
     cannot_connect_agent_at: "Não foi possível conectar ao agente em %{url}: %{error}"
     agent_responded_status: "O agente respondeu com o status: %{status}"
     agent_unreachable: "Agente inacessível: %{error}"
@@ -3005,6 +3013,7 @@ errors:
     local_server: Não é possível promover o servidor local
     agent_unreachable: "Agente inacessível: %{v}"
     agent_rejected: "Agente: %{v}"
+    shared_services: "Estes serviços estão só em parte neste servidor, por isso ele não pode sair deste painel: %{names}. Deixe cada um em um único servidor antes, ou promova sem desvincular."
   transfer:
     password_required: "Digite a senha de transferência"
     wrong_password: "Senha de transferência incorreta"

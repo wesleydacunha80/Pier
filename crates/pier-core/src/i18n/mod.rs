@@ -563,6 +563,37 @@ mod tests {
         }
     }
 
+    /// What is said about a server that left for its own panel is in every
+    /// catalog, with the values of the English text. The pages' own go inside
+    /// JS strings.
+    #[test]
+    fn detached_server_texts_are_in_every_catalog() {
+        const KEYS: &str = "servers_detail.detached servers_detail.detached_title \
+                            servers_detail.detached_desc servers_detail.reattach \
+                            servers_detail.confirm_reattach servers_detail.toast_reattached \
+                            servers_detail.confirm_remove_detached \
+                            errors.servers.server_detached errors.promote.shared_services";
+        let backend = crate::_rust_i18n_backend();
+        for locale in rust_i18n::available_locales!() {
+            let locale = locale.to_string();
+            for key in KEYS.split_whitespace() {
+                let english = backend.translate("en", key).expect(key);
+                let text = backend.translate(&locale, key);
+                let text = text.unwrap_or_else(|| panic!("{locale}: {key} is missing"));
+                for value in ["%{name}", "%{names}"] {
+                    assert_eq!(
+                        text.contains(value),
+                        english.contains(value),
+                        "{locale}: {key}"
+                    );
+                }
+                if key.starts_with("servers_detail") {
+                    assert!(!text.contains(['\'', '"']), "{locale}: {key}");
+                }
+            }
+        }
+    }
+
     /// Every non-English catalog resolves to real translations distinct from the
     /// English source for prose keys.
     #[test]

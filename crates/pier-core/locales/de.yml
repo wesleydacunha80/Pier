@@ -476,7 +476,7 @@ servers_detail:
   transfer_passwords_no_match: "Die Passwörter stimmen nicht überein"
   promote_automatic_title: Automatisch (empfohlen)
   promote_automatic_desc: Der Core überträgt das Bundle an den Agent; dieser lädt pier-core herunter, importiert das Bundle, installiert eine systemd-Unit, stoppt sich selbst und startet den neuen pier-core. Das Log verfolgst du auf dem Zielserver.
-  promote_detach_label: Diesen Server aus meinem Panel entfernen, nachdem der Agent die Hochstufung angenommen hat
+  promote_detach_label: "Diesen Server nicht mehr über mein Panel verwalten, nachdem der Agent die Hochstufung angenommen hat (er bleibt gelistet, bis Sie ihn entfernen)"
   promoting: Wird hochgestuft…
   promote_now: Jetzt hochstufen
   log_label: "Log:"
@@ -542,6 +542,13 @@ servers_detail:
   confirm_promote: "%{name} zu eigenständigem pier-core hochstufen?"
   confirm_promote_detail: Der Agent stoppt sich selbst und pier-core übernimmt auf dem entfernten Host.
   toast_promotion_started: Hochstufung auf dem Zielserver gestartet
+  detached: "Abgekoppelt"
+  detached_title: "Dieser Server hat jetzt ein eigenes Panel"
+  detached_desc: "Dieses Panel stellt seine Dienste nicht mehr bereit, ändert und sichert sie nicht mehr; es behält nur eine Kopie ihrer Einstellungen. Schließen Sie die Einrichtung im neuen Panel ab, prüfen Sie, ob alles dort ist, und entfernen Sie dann den Server hier. Ist die Hochstufung fehlgeschlagen, verwalten Sie ihn wieder von hier."
+  reattach: "Wieder von hier verwalten"
+  confirm_reattach: "Nur wenn die Hochstufung fehlgeschlagen ist: Zwei Panels dürfen nicht denselben Server verwalten. Fortfahren?"
+  toast_reattached: "Dieses Panel verwaltet den Server wieder"
+  confirm_remove_detached: "Einstellungen, Backup-Zeitpläne und Backup-Liste seiner Dienste werden aus diesem Panel gelöscht. Container, Volumes und Backup-Dateien bleiben unberührt. Prüfen Sie vorher, ob das neue Panel alles hat."
   err_bundle_export: Bundle-Export fehlgeschlagen
   toast_bundle_downloaded: Bundle heruntergeladen
   prompt_confirm_removal: "Gib \"%{name}\" ein, um das Entfernen zu bestätigen:"
@@ -2780,6 +2787,7 @@ errors:
     agent_refused_rotation: "Agent hat die Rotation abgelehnt (%{status}): %{body}"
     bootstrap_token_required: bootstrap_token erforderlich
     server_not_found_or_local: Server nicht gefunden oder lokal (kann nicht gelöscht werden)
+    server_detached: "Server %{name} wurde zu einem eigenen Panel hochgestuft und wird hier nicht mehr verwaltet. Nutzen Sie das neue Panel oder wählen Sie bei fehlgeschlagener Hochstufung „Wieder von hier verwalten“ auf der Serverseite."
     cannot_connect_agent_at: "Keine Verbindung zum Agent unter %{url}: %{error}"
     agent_responded_status: "Agent antwortete mit Status: %{status}"
     agent_unreachable: "Agent nicht erreichbar: %{error}"
@@ -3050,6 +3058,7 @@ errors:
     local_server: Der lokale Server kann nicht hochgestuft werden
     agent_unreachable: "Agent nicht erreichbar: %{v}"
     agent_rejected: "Agent: %{v}"
+    shared_services: "Diese Dienste liegen nur teilweise auf diesem Server, daher kann er dieses Panel nicht verlassen: %{names}. Legen Sie jeden zuerst auf einen einzigen Server oder stufen Sie ohne Abkoppeln hoch."
   transfer:
     password_required: "Geben Sie das Übertragungspasswort ein"
     wrong_password: "Falsches Übertragungspasswort"
