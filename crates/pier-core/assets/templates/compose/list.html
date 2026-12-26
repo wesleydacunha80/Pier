@@ -446,7 +446,8 @@ function stacksData() {
         async remove(id) {
             if (!confirm('{{ t('compose_list.confirm_remove') }}')) return;
             try {
-                await api('/api/v1/stacks/' + id, { method: 'DELETE' });
+                const done = await api('/api/v1/stacks/' + id, { method: 'DELETE' });
+                if (done.warning) alert(done.warning);
                 toast('{{ t('compose_list.stack_removed') }}');
                 await this.refresh();
             } catch (e) {

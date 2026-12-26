@@ -15,6 +15,7 @@ pub mod pull;
 pub mod recreate;
 pub(crate) mod service_containers;
 pub(crate) mod stack_copy;
+mod stack_dir;
 pub mod version_check;
 
 pub use compose_service::{

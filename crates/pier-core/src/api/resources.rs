@@ -3902,10 +3902,16 @@ pub async fn remove(
             .iter()
             .any(|n| format!("pier-{}", n.to_lowercase().replace(' ', "-")) == stack_name))
     })?;
+    let mut left = None;
     if had_local || !shares_name {
-        match docker::compose::remove_stack(&stack_name, &state.config).await {
+        // What root wrote there is data, as the volumes are.
+        let root_files = delete_volumes && !shares_name;
+        match docker::compose::remove_stack(&stack_name, &state.config, root_files).await {
             Ok(()) => tracing::info!("Stack {stack_name} directory removed"),
-            Err(e) => tracing::warn!("Stack {stack_name} dir remove failed: {e}"),
+            Err(e) => {
+                tracing::warn!("Stack {stack_name} dir remove failed: {e:#}");
+                left = docker::compose::left_behind(&stack_name, &state.config);
+            }
         }
     }
 
@@ -3946,8 +3952,20 @@ pub async fn remove(
     let _ = crate::deploy::start_first::set_enabled(&db, &id, false);
     crate::healing::forget_service(&db, &id);
 
-    tracing::info!("Resource '{name}' ({id}) fully removed");
-    Ok(Json(serde_json::json!({"ok": true})))
+    match &left {
+        Some(path) => tracing::warn!("Resource '{name}' ({id}) removed, but not {path}"),
+        None => tracing::info!("Resource '{name}' ({id}) fully removed"),
+    }
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "warning": left.as_deref().map(folder_left),
+        "left_behind": left,
+    })))
+}
+
+/// What the user is told when the folder of a deleted service stays.
+pub(crate) fn folder_left(path: &str) -> String {
+    crate::i18n::te_args("errors.resources.folder_left", &[("path", path)])
 }
 
 /// POST /api/v1/resources/{id}/stop

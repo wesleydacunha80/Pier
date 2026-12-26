@@ -390,7 +390,12 @@ pub async fn remove(
 
     // Down first, ignore errors
     let _ = docker::compose::down_stack(&name, &state.config).await;
-    let _ = docker::compose::remove_stack(&name, &state.config).await;
+    // Its volumes stay, and so does what root wrote in its directory.
+    let mut left = None;
+    if let Err(e) = docker::compose::remove_stack(&name, &state.config, false).await {
+        tracing::warn!("Stack {name} dir remove failed: {e:#}");
+        left = docker::compose::left_behind(&name, &state.config);
+    }
 
     let db = state
         .db
@@ -399,5 +404,10 @@ pub async fn remove(
     db.execute("DELETE FROM services WHERE id = ?1", [&id])?;
     crate::healing::forget_service(&db, &id);
 
-    Ok(Json(serde_json::json!({"ok": true, "action": "removed"})))
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "action": "removed",
+        "warning": left.as_deref().map(crate::api::resources::folder_left),
+        "left_behind": left,
+    })))
 }

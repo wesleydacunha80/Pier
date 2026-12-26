@@ -387,7 +387,7 @@ async fn run_migration_pipeline(
         tracing::warn!("migrate: source down failed for {source_name}: {e}");
         teardown_warning = Some(format!("source down warning: {e}"));
     }
-    if let Err(e) = crate::docker::compose::remove_stack(source_name, &state.config).await {
+    if let Err(e) = crate::docker::compose::remove_stack(source_name, &state.config, false).await {
         tracing::warn!("migrate: source remove failed for {source_name}: {e}");
         teardown_warning = Some(format!(
             "{}{}source remove warning: {e}",

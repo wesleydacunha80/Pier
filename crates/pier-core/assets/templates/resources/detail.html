@@ -3925,11 +3925,13 @@ function resourceDetail(id) {
             if (this.deleteForce) qs.set('force', 'true');
             const suffix = qs.toString() ? '?' + qs.toString() : '';
             try {
-                await api('/api/v1/resources/' + this.id + suffix, {
+                const done = await api('/api/v1/resources/' + this.id + suffix, {
                     method: 'DELETE',
                     body: JSON.stringify({ password: this.deletePassword || null }),
                 });
                 this.showDeleteModal = false;
+                // A dialog, not a toast: the page is left right after.
+                if (done.warning) alert(done.warning);
                 toast('{{ t('resources_detail.toast_resource_deleted') }}');
                 window.location.href = '/projects';
             } catch(e) {
