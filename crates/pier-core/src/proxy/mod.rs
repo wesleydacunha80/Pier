@@ -164,6 +164,10 @@ async fn deploy_traefik_inner(
     ensure_network(docker).await?;
 
     let mut body = container::body(&traefik_image(version), &data_volume, options);
+    let driver = docker.info().await.ok().and_then(|i| i.logging_driver);
+    if driver.as_deref() == Some("json-file") {
+        container::limit_log(&mut body);
+    }
     let static_config = config::generate_static_config(options);
     let hash = container::config_hash(&body, &static_config);
 

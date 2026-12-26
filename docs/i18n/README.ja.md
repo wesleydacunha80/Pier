@@ -115,7 +115,7 @@ journalctl -u pier-updater -n 50 --no-pager
 | **最小 VPS** | 2 GB RAM, 2 vCPU | 512 MB RAM, 1 vCPU |
 | **データベース** | External PostgreSQL | Embedded SQLite |
 | **言語** | PHP / Laravel | Rust |
-| **フロントエンド JS** | ~300 KB+ | ~30 KB (HTMX + Alpine.js) |
+| **フロントエンド JS** | ~300 KB+ | ~30 KB (Alpine.js) |
 
 ## 機能
 
@@ -142,7 +142,7 @@ journalctl -u pier-updater -n 50 --no-pager
 - 🗄 組み込み**データエディタ** — ダッシュボードからテーブル/コレクションを閲覧し、SQL/Mongo/Redis クエリを実行（PostgreSQL、MySQL/MariaDB、MongoDB、Redis）
 
 **開発者体験**
-- ⚡ HTMX + Alpine.js で構築された Web UI — ダークモード、リアルタイム、レスポンシブ
+- ⚡ Alpine.js で構築された Web UI — ダークモード、リアルタイム、レスポンシブ
 - 🔑 bcrypt パスワードハッシュによる JWT 認証
 - 🗃 組み込み SQLite — 外部データベース不要
 - ⚙️ ワンコマンドでサーバーセットアップ
@@ -299,7 +299,7 @@ npm install left-pad         # npmjs.org からプロキシ + キャッシュ
 | データベース | [SQLite](https://github.com/rusqlite/rusqlite) | 組み込み永続化 |
 | プロキシ | [Traefik](https://traefik.io) | 自動ルーティング + Let's Encrypt |
 | テンプレート | [MiniJinja](https://github.com/mitsuhiko/minijinja) | サーバーサイドレンダリング |
-| フロントエンド | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | 最小限の JS、リアルタイム |
+| フロントエンド | [Alpine.js](https://alpinejs.dev) | 最小限の JS、リアルタイム |
 | スタイリング | [Tailwind CSS](https://tailwindcss.com) | ダークモード、レスポンシブ |
 | ランタイム | [Tokio](https://tokio.rs) | 非同期 I/O |
 | ストレージ | [AWS S3](https://crates.io/crates/aws-sdk-s3) | バックアップストレージ |
@@ -313,7 +313,7 @@ npm install left-pad         # npmjs.org からプロキシ + キャッシュ
                     │                                    │
   Browser ───────►  │  Axum ──► API routes (100+)        │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Remote Agents    │

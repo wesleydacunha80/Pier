@@ -711,6 +711,7 @@ BindReadOnlyPaths=-/root/.docker:${PIER_DIR}/host-docker
 Environment=HOME=${PIER_DIR}
 Environment=DOCKER_CONFIG=${PIER_DIR}/.docker
 Environment=GIT_CONFIG_NOSYSTEM=1
+Environment=MALLOC_ARENA_MAX=2
 Environment=BUILDKIT_HOST=docker-container://buildkit
 
 # Logging

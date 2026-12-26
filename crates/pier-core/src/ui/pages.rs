@@ -855,7 +855,8 @@ pub async fn static_file(Path(path): Path<String>) -> impl IntoResponse {
                     "public, max-age=31536000, immutable".to_string(),
                 ),
             ],
-            file.data.to_vec(),
+            // The embedded bytes as they are: no copy per request.
+            file.data,
         )
             .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),

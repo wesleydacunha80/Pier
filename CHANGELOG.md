@@ -9,6 +9,41 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+### Changed
+- Pier uses less of the server it runs on:
+  - **Network.** Pages, scripts, styles and API answers are sent gzip-compressed
+    (about a fifth of the bytes). htmx, which no page used, is no longer shipped,
+    and uPlot is loaded on the architecture page only. A tab in the background
+    stops its periodic polling until it is looked at again (a deploy or update
+    page that is following one keeps following it). The deploy badge is told by
+    the server when a deploy starts or ends, and otherwise looks once a minute
+    (`GET /api/v1/events/deploys`, a WebSocket; `/sse` after it for proxies
+    that stop WebSocket), and the dashboard reads
+    Docker's counts again when a container starts or stops, and every 30 s
+    besides. Both fall back to polling when the socket cannot be opened.
+  - **CPU and memory.** Reading host metrics no longer walks the process table
+    twice per request, alert rules and the CPU sampler no longer load it at
+    all, and the sampler runs every 2 s. Static files are served without a copy
+    per request. The systemd unit and the Docker image cap glibc's memory
+    arenas (`MALLOC_ARENA_MAX=2`).
+  - **Disk.** A running build writes its log to the database every 1.5 s at
+    most, where it rewrote the whole log every three lines, and the SQLite write-ahead log
+    is cut back to 4 MB after a checkpoint. Build logs, task and schedule
+    output older than 90 days are emptied once a day (the deployments and runs
+    stay listed), and alert events of that age are deleted; the SQL runner's
+    history, an audit trail, is kept. The setting `history.retention_days`
+    changes the age and `0` keeps everything. A newly created Traefik container keeps at most 30 MB of
+    Docker log where the daemon logs to json-file (its default); one that
+    already exists is not recreated for it.
+- The panel has a current-page marker in the sidebar, one keyboard focus ring,
+  and a little depth on cards and primary buttons. All of it lives in the cached
+  stylesheet, and each page is about 7 KB smaller before compression.
+- The dashboard's 24-hour charts have a scale fitted to the data, values on the
+  vertical axis, clock times under the grid, a dashed line at the average and a
+  point on the curve under the pointer. Still plain SVG, no chart library.
+- Styles and scripts carry a stamp of their contents in their address, so an
+  update is seen without clearing the browser cache.
+
 ## [1.9.106] - 2026-12-22
 
 ### Added

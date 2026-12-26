@@ -29,9 +29,6 @@ pub async fn fetch(
 }
 
 fn fetch_local_host_metric(metric: &str) -> Option<f64> {
-    let mut sys = System::new_all().expect("sysinfo supports this OS");
-    sys.refresh_all();
-
     match metric {
         "cpu" => {
             // From the persistent background sampler — a single sample from
@@ -39,6 +36,9 @@ fn fetch_local_host_metric(metric: &str) -> Option<f64> {
             Some(crate::sysmetrics::current() as f64)
         }
         "ram" => {
+            // Memory only: no need to walk every process for one figure.
+            let mut sys = System::new().expect("sysinfo supports this OS");
+            sys.refresh_memory();
             let total = sys.total_memory() as f64;
             let used = sys.used_memory() as f64;
             if total > 0.0 {

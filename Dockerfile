@@ -63,6 +63,8 @@ ENV PIER_HOST=0.0.0.0
 ENV PIER_PORT=8443
 ENV PIER_DATA_DIR=/app/data
 ENV PIER_LOG_LEVEL=info
+# Caps glibc's per-thread arenas, which otherwise let resident memory creep up.
+ENV MALLOC_ARENA_MAX=2
 
 EXPOSE 8443
 

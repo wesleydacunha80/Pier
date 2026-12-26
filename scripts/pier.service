@@ -50,6 +50,10 @@ BindReadOnlyPaths=-/root/.docker:/opt/pier/host-docker
 Environment=HOME=/opt/pier
 Environment=DOCKER_CONFIG=/opt/pier/.docker
 Environment=GIT_CONFIG_NOSYSTEM=1
+# glibc gives every thread that allocates its own arena (up to 8 per core) and
+# rarely hands their memory back, so resident memory creeps up on hosts with
+# many cores. Two arenas are plenty for a control plane.
+Environment=MALLOC_ARENA_MAX=2
 # Points the `railpack` CLI at the moby/buildkit container provisioned by
 # install.sh. Harmless when the container is absent — only the Auto-build
 # (Railpack) source needs it; Dockerfile/Compose/Docker-Image paths ignore it.

@@ -22,7 +22,11 @@ use sysinfo::{Disks, System};
 static CPU_USAGE: AtomicU32 = AtomicU32::new(0);
 
 /// How often the background task re-samples CPU usage.
-const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+///
+/// Nothing reads the figure more often than every 5s (dashboard poll) and the
+/// history averages it over [`HISTORY_INTERVAL_SECS`], so 2s loses nothing
+/// and halves the wake-ups of an idle panel.
+const SAMPLE_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Spacing between two points of the dashboard history.
 pub const HISTORY_INTERVAL_SECS: u64 = 300;
@@ -113,9 +117,11 @@ pub fn current() -> f32 {
 pub fn spawn_sampler() {
     crate::supervise::spawn("cpu_sampler", move || {
         async move {
-            // First sample. `new_all()` populates the CPU list and takes the
-            // initial reading; the very next refresh yields a usable delta.
-            let mut sys = System::new_all().expect("sysinfo supports this OS");
+            // First sample. An empty `System`, not `new_all()`: that one would
+            // keep the whole process table in memory for as long as Pier runs,
+            // and only CPU and memory are ever read from it. The first refresh
+            // fills the CPU list; the very next one yields a usable delta.
+            let mut sys = System::new().expect("sysinfo supports this OS");
             sys.refresh_cpu_usage();
             tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
 

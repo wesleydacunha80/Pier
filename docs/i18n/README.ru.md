@@ -115,7 +115,7 @@ journalctl -u pier-updater -n 50 --no-pager
 | **Минимальный VPS** | 2 GB RAM, 2 vCPU | 512 MB RAM, 1 vCPU |
 | **База данных** | External PostgreSQL | Embedded SQLite |
 | **Язык** | PHP / Laravel | Rust |
-| **JS фронтенда** | ~300 KB+ | ~30 KB (HTMX + Alpine.js) |
+| **JS фронтенда** | ~300 KB+ | ~30 KB (Alpine.js) |
 
 ## Возможности
 
@@ -142,7 +142,7 @@ journalctl -u pier-updater -n 50 --no-pager
 - 🗄 Встроенный **редактор данных** — просмотр таблиц/коллекций и выполнение SQL/Mongo/Redis-запросов прямо из панели (PostgreSQL, MySQL/MariaDB, MongoDB, Redis)
 
 **Удобство для разработчиков**
-- ⚡ Веб-интерфейс на HTMX + Alpine.js — тёмная тема, реальное время, адаптивность
+- ⚡ Веб-интерфейс на Alpine.js — тёмная тема, реальное время, адаптивность
 - 🔑 JWT-аутентификация с хешированием паролей bcrypt
 - 🗃 Встроенная SQLite — внешняя база данных не требуется
 - ⚙️ Настройка сервера одной командой
@@ -299,7 +299,7 @@ npm install left-pad         # проксируется с npmjs.org + кеши�
 | Database | [SQLite](https://github.com/rusqlite/rusqlite) | Embedded persistence |
 | Proxy | [Traefik](https://traefik.io) | Auto-routing + Let's Encrypt |
 | Templates | [MiniJinja](https://github.com/mitsuhiko/minijinja) | Server-side rendering |
-| Frontend | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | Minimal JS, real-time |
+| Frontend | [Alpine.js](https://alpinejs.dev) | Minimal JS, real-time |
 | Styling | [Tailwind CSS](https://tailwindcss.com) | Dark mode, responsive |
 | Runtime | [Tokio](https://tokio.rs) | Async I/O |
 | Storage | [AWS S3](https://crates.io/crates/aws-sdk-s3) | Backup storage |
@@ -313,7 +313,7 @@ npm install left-pad         # проксируется с npmjs.org + кеши�
                     │                                    │
   Browser ───────►  │  Axum ──► API routes (100+)        │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Remote Agents    │

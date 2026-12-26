@@ -126,13 +126,15 @@ static CPU_USAGE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::n
 fn spawn_cpu_sampler() {
     use std::sync::atomic::Ordering;
     tokio::spawn(async move {
-        let mut sys = sysinfo::System::new_all().expect("sysinfo supports this OS");
+        // An empty `System`: `new_all()` would keep the whole process table
+        // in memory for the life of the agent, and only CPU is read here.
+        let mut sys = sysinfo::System::new().expect("sysinfo supports this OS");
         sys.refresh_cpu_usage();
         tokio::time::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL).await;
         loop {
             sys.refresh_cpu_usage();
             CPU_USAGE.store(sys.global_cpu_usage().to_bits(), Ordering::Relaxed);
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
 }
@@ -145,8 +147,11 @@ fn current_cpu_usage() -> f32 {
 async fn metrics(State(state): State<SharedState>, headers: HeaderMap) -> impl IntoResponse {
     require_auth!(headers, state);
 
-    let mut sys = sysinfo::System::new_all().expect("sysinfo supports this OS");
-    sys.refresh_all();
+    // Memory and the CPU list are all this answer takes from `sys`; loading
+    // every process, twice, for each poll was most of its cost.
+    let mut sys = sysinfo::System::new().expect("sysinfo supports this OS");
+    sys.refresh_memory();
+    sys.refresh_cpu_usage();
 
     // From the persistent background sampler — a single sample from this fresh
     // `System` would always read 0.0%.

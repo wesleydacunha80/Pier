@@ -115,7 +115,7 @@ Relancer la commande en une ligne est toujours sans risque — c'est la même mi
 | **VPS minimum** | 2 Go RAM, 2 vCPU | 512 Mo RAM, 1 vCPU |
 | **Base de données** | PostgreSQL externe | SQLite intégré |
 | **Langage** | PHP / Laravel | Rust |
-| **JS frontend** | ~300 Ko+ | ~30 Ko (HTMX + Alpine.js) |
+| **JS frontend** | ~300 Ko+ | ~30 Ko (Alpine.js) |
 
 ## Fonctionnalités
 
@@ -142,7 +142,7 @@ Relancer la commande en une ligne est toujours sans risque — c'est la même mi
 - 🗄 **Éditeur de données** intégré — parcourez les tables/collections et exécutez des requêtes SQL/Mongo/Redis depuis le tableau de bord (PostgreSQL, MySQL/MariaDB, MongoDB, Redis)
 
 **Expérience développeur**
-- ⚡ Interface web construite avec HTMX + Alpine.js — mode sombre, temps réel, responsive
+- ⚡ Interface web construite avec Alpine.js — mode sombre, temps réel, responsive
 - 🔑 Authentification JWT avec hachage de mots de passe bcrypt
 - 🗃 SQLite intégré — aucune base de données externe requise
 - ⚙️ Configuration du serveur en une seule commande
@@ -299,7 +299,7 @@ Pour les projets qui nécessitent des overrides, déposez un [`railpack.json`](h
 | Base de données | [SQLite](https://github.com/rusqlite/rusqlite) | Persistance intégrée |
 | Proxy | [Traefik](https://traefik.io) | Routage automatique + Let's Encrypt |
 | Templates | [MiniJinja](https://github.com/mitsuhiko/minijinja) | Rendu côté serveur |
-| Frontend | [HTMX](https://htmx.org) + [Alpine.js](https://alpinejs.dev) | JS minimal, temps réel |
+| Frontend | [Alpine.js](https://alpinejs.dev) | JS minimal, temps réel |
 | Style | [Tailwind CSS](https://tailwindcss.com) | Mode sombre, responsive |
 | Runtime | [Tokio](https://tokio.rs) | E/S asynchrones |
 | Stockage | [AWS S3](https://crates.io/crates/aws-sdk-s3) | Stockage des sauvegardes |
@@ -313,7 +313,7 @@ Pour les projets qui nécessitent des overrides, déposez un [`railpack.json`](h
                     │                                    │
   Browser ───────►  │  Axum ──► API routes (100+)        │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Remote Agents    │

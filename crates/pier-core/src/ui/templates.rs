@@ -1,5 +1,6 @@
 use minijinja::Environment;
 use rust_embed::RustEmbed;
+use sha2::{Digest, Sha256};
 
 #[derive(RustEmbed)]
 #[folder = "assets/templates/"]
@@ -23,6 +24,7 @@ pub fn init_templates() -> Environment<'static> {
 
     // Inject version as a global variable available in all templates
     env.add_global("version", env!("CARGO_PKG_VERSION"));
+    env.add_global("asset_v", asset_version());
     env.add_global("large_backup_bytes", crate::backup::LARGE_BACKUP_BYTES);
 
     // Localization: `{{ t("key") }}` / `{{ t("key", name=value) }}` resolves
@@ -51,6 +53,20 @@ pub fn init_templates() -> Environment<'static> {
 
     tracing::info!("Loaded {} templates", TemplateAssets::iter().count());
     env
+}
+
+/// A stamp of the embedded static files, for the `?v=` of their URLs. They are
+/// served as `immutable` for a year, so the address has to change whenever a
+/// file does. The version number would not do: two builds of one version (a
+/// test build, a rebuilt release) can carry different files.
+fn asset_version() -> String {
+    let mut hasher = Sha256::new();
+    for path in StaticAssets::iter() {
+        if let Some(file) = StaticAssets::get(&path) {
+            hasher.update(file.metadata.sha256_hash());
+        }
+    }
+    hex::encode(hasher.finalize())[..10].to_string()
 }
 
 /// Resolve content type from file extension.
