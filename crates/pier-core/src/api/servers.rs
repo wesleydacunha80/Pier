@@ -705,6 +705,7 @@ pub async fn remove(
             "errors.servers.server_not_found_or_local",
         )));
     }
+    crate::healing::disk::forget_server(&tx, &id);
     tx.commit()?;
     let routes = state.config.data_dir.join("traefik").join("dynamic");
     for service in services {

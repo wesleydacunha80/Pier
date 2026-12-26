@@ -300,6 +300,22 @@ sudo bash scripts/build-from-source.sh
 
 > A panel update installs the pre-built release binary over a source build. If you run a modified build, update from source only and turn panel updates off (below).
 
+### Auto-healing on the other servers
+
+It needs the agent of this version: update the agents after Pier. Crashed
+services and full disks are then looked after there with what is chosen in
+*Settings → Auto-healing*, and *Sleep when idle* is turned on in each service.
+
+A sleeping service is woken by the agent of its own server, so Pier may be out of
+reach. Only a visit by its domain wakes it: one to the server's address and port
+does not. Its Traefik has to reach that agent from inside Docker, on TCP port 3001
+of the server. Pier checks this before it puts a service to sleep, and leaves it
+awake when a firewall is in the way. To allow it with `ufw`:
+
+```bash
+sudo ufw allow from 172.16.0.0/12 to any port 3001 proto tcp
+```
+
 ### Updating the agents
 
 The *Update* button refreshes the server Pier runs on, and the agent files it

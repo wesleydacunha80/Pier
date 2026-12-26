@@ -1,10 +1,14 @@
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::IntoResponse;
 use axum::Json;
+use serde::Deserialize;
 use sysinfo::System;
 
-use crate::docker::cleanup::{parse_docker_size, parse_reclaimed};
+use crate::auth::middleware::AuthUser;
+use crate::auth::rbac::GlobalRole;
+use crate::docker::cleanup::{self, parse_docker_size, parse_reclaimed};
 use crate::error::{AppError, AppResult};
+use crate::healing::far::{self, Server};
 use crate::state::SharedState;
 use crate::updates::{self, actions, actions::Action};
 
@@ -241,11 +245,34 @@ pub async fn info(State(state): State<SharedState>) -> AppResult<impl IntoRespon
 /// Image and container figures come from the Engine API as exact byte counts,
 /// so they need no size-string parsing and cannot drift from what the
 /// corresponding button deletes.
-pub async fn cleanup_info(State(state): State<SharedState>) -> AppResult<impl IntoResponse> {
-    let scan = crate::docker::image_gc::scan(&state).await?;
-    let build_cache = build_cache_reclaimable(&state).await;
-    let containers_size = stopped_containers_bytes(&state).await?;
-    let buildkit_cache = read_buildkit_cache_size(&state).await;
+///
+/// With `server_id` it is about that connected server.
+pub async fn cleanup_info(
+    State(state): State<SharedState>,
+    axum::Extension(user): axum::Extension<AuthUser>,
+    Query(query): Query<CleanupPlace>,
+) -> AppResult<impl IntoResponse> {
+    let elsewhere = query.server_id.as_ref().is_some_and(|id| !id.is_empty());
+    if elsewhere && !user.global_role.at_least(GlobalRole::Admin) {
+        return Err(AppError::Forbidden(crate::i18n::te_args(
+            "errors.rbac.requires_global_role",
+            &[("v", GlobalRole::Admin.as_str())],
+        )));
+    }
+    let there = cleanup_server(&state, query.server_id.as_deref())?;
+    let there = there.as_ref();
+    let scan = crate::docker::image_gc::scan(&state, there)
+        .await
+        .map_err(|e| match there {
+            Some(_) => AppError::OperationFailed(e.to_string()),
+            None => e.into(),
+        })?;
+    let (build_cache, containers_size, buildkit_cache) = tokio::join!(
+        build_cache_reclaimable(&state, there),
+        stopped_containers_bytes(&state, there),
+        read_buildkit_cache_size(&state, there),
+    );
+    let containers_size = containers_size?;
 
     Ok(Json(serde_json::json!({
         "build_cache": build_cache,
@@ -257,6 +284,19 @@ pub async fn cleanup_info(State(state): State<SharedState>) -> AppResult<impl In
         "containers_size": containers_size,
         "buildkit_cache": buildkit_cache,
     })))
+}
+
+#[derive(Deserialize)]
+pub struct CleanupPlace {
+    /// Absent or empty for this server.
+    #[serde(default)]
+    server_id: Option<String>,
+}
+
+fn cleanup_server(state: &SharedState, id: Option<&str>) -> AppResult<Option<Server>> {
+    id.filter(|id| !id.is_empty())
+        .map(|id| Server::get(state, id))
+        .transpose()
 }
 
 /// Total size of the Railpack/BuildKit layer cache, in bytes.
@@ -271,15 +311,16 @@ pub async fn cleanup_info(State(state): State<SharedState>) -> AppResult<impl In
 /// All failures are silent because Auto-build is optional — surfacing
 /// an error here would scare operators away from the otherwise-working
 /// Cleanup tab.
-async fn read_buildkit_cache_size(state: &SharedState) -> u64 {
-    let fut = crate::docker::docker_cmd(state)
-        .args(["exec", "buildkit", "buildctl", "du"])
-        .output();
-    let output = match tokio::time::timeout(std::time::Duration::from_secs(5), fut).await {
-        Ok(Ok(o)) if o.status.success() => o,
+async fn read_buildkit_cache_size(state: &SharedState, there: Option<&Server>) -> u64 {
+    let args: &[&str] = match there {
+        None => &["exec", "buildkit", "buildctl", "du"],
+        Some(_) => &["buildx", "du", "--builder", "pier"],
+    };
+    let limit = std::time::Duration::from_secs(if there.is_some() { 20 } else { 5 });
+    let raw = match tokio::time::timeout(limit, cleanup::docker(state, there, args)).await {
+        Ok(Ok(ran)) if ran.success => ran.stdout,
         _ => return 0,
     };
-    let raw = String::from_utf8_lossy(&output.stdout);
     // Last line typically looks like: "Total:\t\t8.45GB"
     for line in raw.lines().rev() {
         let trimmed = line.trim();
@@ -298,7 +339,26 @@ async fn read_buildkit_cache_size(state: &SharedState) -> u64 {
 /// `docker system df`, which is the writable layer of *every* container, so
 /// on a host where nothing is stopped it displayed gigabytes next to a button
 /// that could free nothing.
-async fn stopped_containers_bytes(state: &SharedState) -> AppResult<u64> {
+async fn stopped_containers_bytes(state: &SharedState, there: Option<&Server>) -> AppResult<u64> {
+    if there.is_some() {
+        let args = &[
+            "ps",
+            "-a",
+            "-s",
+            "--filter",
+            "status=created",
+            "--filter",
+            "status=exited",
+            "--filter",
+            "status=dead",
+            "--format",
+            "{{.Size}}",
+        ];
+        let ran = cleanup::docker(state, there, args)
+            .await
+            .map_err(|e| AppError::OperationFailed(e.to_string()))?;
+        return Ok(sizes(&ran.stdout));
+    }
     use bollard::models::ContainerSummaryStateEnum as ContainerState;
     use bollard::query_parameters::ListContainersOptions;
 
@@ -328,24 +388,28 @@ async fn stopped_containers_bytes(state: &SharedState) -> AppResult<u64> {
         .sum())
 }
 
+/// The writable layers in the `{{.Size}}` lines of `docker ps -s`, such as
+/// `1.1kB (virtual 188MB)`.
+fn sizes(lines: &str) -> u64 {
+    lines
+        .lines()
+        .filter_map(|line| line.split('(').next())
+        .map(|size| parse_docker_size(size.trim()))
+        .sum()
+}
+
 /// Reclaimable build-cache bytes, from `docker system df`.
 ///
 /// Stays on the CLI: `/system/df` changed response shape across Engine
 /// versions and bollard models only the newest, so a typed call would
 /// silently read zero against an older daemon. Returns 0 if docker is
 /// unreachable, so one broken row cannot fail the whole panel.
-async fn build_cache_reclaimable(state: &SharedState) -> u64 {
-    let output = match crate::docker::docker_cmd(state)
-        .args(["system", "df", "--format", "{{json .}}"])
-        .output()
-        .await
-    {
-        Ok(out) if out.status.success() => out,
-        Ok(out) => {
-            tracing::warn!(
-                "docker system df failed: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
+async fn build_cache_reclaimable(state: &SharedState, there: Option<&Server>) -> u64 {
+    let args = &["system", "df", "--format", "{{json .}}"];
+    let output = match cleanup::docker(state, there, args).await {
+        Ok(ran) if ran.success => ran.stdout,
+        Ok(ran) => {
+            tracing::warn!("docker system df failed: {}", ran.error);
             return 0;
         }
         Err(e) => {
@@ -355,7 +419,7 @@ async fn build_cache_reclaimable(state: &SharedState) -> u64 {
     };
 
     // One JSON object per section; only the Build Cache row is wanted here.
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
+    for line in output.lines() {
         let Ok(obj) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
@@ -375,6 +439,8 @@ async fn build_cache_reclaimable(state: &SharedState) -> u64 {
 /// that exited non-zero — daemon unreachable, socket permissions, missing
 /// buildkit container — was recorded as a success with empty output and the
 /// panel said "Cleanup complete" either way.
+///
+/// With `server_id` it runs on that connected server.
 pub async fn cleanup(
     State(state): State<SharedState>,
     Json(body): Json<serde_json::Value>,
@@ -383,6 +449,23 @@ pub async fn cleanup(
         .as_array()
         .map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>())
         .unwrap_or_default();
+    let there = cleanup_server(&state, body["server_id"].as_str())?;
+    let there = there.as_ref();
+    // An agent about to restart would lose the work halfway.
+    let _acting = match there.map(|server| far::act_on(&server.id)) {
+        Some(None) => {
+            return Err(AppError::Conflict(crate::i18n::te(
+                "errors.healing.agent_updating",
+            )))
+        }
+        acting => acting,
+    };
+    if let Some(server) = there {
+        // Too old, or not answering: say it once and not for each target.
+        far::look(&state, &server.id)
+            .await
+            .map_err(|e| AppError::OperationFailed(e.to_string()))?;
+    }
 
     let mut results = serde_json::Map::new();
 
@@ -392,7 +475,7 @@ pub async fn cleanup(
         // just as well, and take rollback targets and the images of stopped
         // services with it.
         if *target == "orphan_images" {
-            let entry = match crate::docker::image_gc::remove_orphan_images(&state).await {
+            let entry = match crate::docker::image_gc::remove_orphan_images(&state, there).await {
                 Ok(summary) => serde_json::json!({
                     "ok": summary.errors.is_empty(),
                     "removed": summary.removed,
@@ -415,6 +498,10 @@ pub async fn cleanup(
             "build_cache" => &["builder", "prune", "--all", "-f"],
             "images" => &["image", "prune", "-f"],
             "containers" => &["container", "prune", "-f"],
+            // An agent has a builder of its own for this.
+            "railpack_buildkit_cache" if there.is_some() => {
+                &["buildx", "prune", "--builder", "pier", "--all", "-f"]
+            }
             // Operator pressed Clean on the Railpack row -> wipe the BuildKit
             // cache inside the buildkit container completely (--keep-storage 0
             // + --keep-duration 0). The daily safety-net loop in main.rs uses
@@ -433,28 +520,18 @@ pub async fn cleanup(
             _ => continue,
         };
 
-        let entry = match crate::docker::docker_cmd(&state).args(args).output().await {
-            Ok(out) if out.status.success() => {
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                tracing::info!("Cleanup {target}: {}", stdout.trim());
+        let entry = match cleanup::docker(&state, there, args).await {
+            Ok(ran) if ran.success => {
+                tracing::info!("Cleanup {target}: {}", ran.stdout);
                 serde_json::json!({
                     "ok": true,
-                    "reclaimed": parse_reclaimed(&stdout),
-                    "output": stdout.trim(),
+                    "reclaimed": parse_reclaimed(&ran.stdout),
+                    "output": ran.stdout,
                 })
             }
-            Ok(out) => {
-                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                tracing::warn!("Cleanup {target} exited {}: {stderr}", out.status);
-                // A command killed by a signal (e.g. SIGTERM while the panel
-                // restarts) writes nothing to stderr; say how it ended instead
-                // of showing an empty reason.
-                let error = if stderr.is_empty() {
-                    format!("docker {}: {}", args.join(" "), out.status)
-                } else {
-                    stderr
-                };
-                serde_json::json!({ "ok": false, "error": error })
+            Ok(ran) => {
+                tracing::warn!("Cleanup {target} failed: {}", ran.error);
+                serde_json::json!({ "ok": false, "error": ran.error })
             }
             Err(e) => {
                 tracing::warn!("Cleanup {target} failed: {e}");
@@ -1267,6 +1344,12 @@ pub async fn set_timezone(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_layers_of_stopped_containers_are_added_up() {
+        assert_eq!(sizes("1.1kB (virtual 188MB)\n0B (virtual 5MB)\n2B"), 1102);
+        assert_eq!(sizes(""), 0);
+    }
 
     #[test]
     fn an_update_is_as_far_as_its_last_step() {

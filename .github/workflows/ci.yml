@@ -103,6 +103,31 @@ jobs:
       - name: Update an agent
         run: scripts/tests/agent-update-e2e.sh
 
+  healing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry & build
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-move-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-check-
+
+      - name: Build
+        run: cargo build --locked -p pier-core -p pier-agent
+
+      - name: Auto-healing on another server
+        run: scripts/tests/healing-e2e.sh
+
   # Test build for a server, only on `teste-*` branches. It is an artifact of
   # the run, never a release, so no panel can update to it.
   build-arm64:

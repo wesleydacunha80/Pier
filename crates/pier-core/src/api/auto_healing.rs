@@ -83,6 +83,9 @@ pub enum Target {
 #[derive(Deserialize)]
 pub struct RunRequest {
     pub target: Target,
+    /// The server to clean, this one if absent. Certificates have no other.
+    #[serde(default)]
+    pub server_id: Option<String>,
 }
 
 /// POST /api/v1/system/auto-healing/run: do it now. `result` is null when
@@ -91,17 +94,26 @@ pub async fn run(
     State(state): State<SharedState>,
     Json(body): Json<RunRequest>,
 ) -> AppResult<impl IntoResponse> {
+    let on_server = body.server_id.as_ref().is_some_and(|id| !id.is_empty());
     // Detached: leaving the page must not stop a cleanup or a Traefik restart
     // halfway.
-    let work = tokio::spawn(async move {
+    let work = crate::i18n::to_the_end(async move {
         match body.target {
-            Target::Disk => healing::disk::tick(&state, true).await,
+            Target::Disk => {
+                let server = body.server_id.filter(|id| !id.is_empty());
+                healing::disk::tick(&state, server.as_deref(), true).await
+            }
             Target::Ssl => healing::ssl::tick(&state, true).await,
         }
     });
     let result = work
         .await
-        .map_err(|e| anyhow::anyhow!("auto-healing run: {e}"))??
+        .map_err(|e| anyhow::anyhow!("auto-healing run: {e}"))?
+        .map_err(|e| match on_server {
+            // What its agent says, not an error of this server.
+            true => AppError::OperationFailed(e.to_string()),
+            false => e.into(),
+        })?
         .map(|note| note.render(&crate::i18n::current_locale()));
     Ok(Json(serde_json::json!({ "ok": true, "result": result })))
 }

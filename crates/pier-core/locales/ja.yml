@@ -804,6 +804,7 @@ resources_detail:
   auto_sleep_fast: "高速起動"
   auto_sleep_fast_desc: "アイドル状態のコンテナを停止せずに凍結します。メモリは保持したまま CPU を使わず、数ミリ秒で再開します。起動のきっかけとなったアクセスには、待機ページなしでアプリが応答します。接続を開いたままにするアプリ（WebSocket、SSE）には使わないでください。次のアクセスまで凍結されたままになります。"
   auto_sleep_blocked_remote: "利用できません: このサービスは別のサーバーで動いています。"
+  auto_sleep_blocked_agent_old: "まだ利用できません: このサービスのサーバーのエージェントが古いバージョンです。「設定 → アップデート」で更新してください。"
   auto_sleep_blocked_database: "データベースでは利用できません。"
   auto_sleep_blocked_cluster: "クラスタでは利用できません。"
   auto_sleep_blocked_scaled: "サービスに複数のレプリカがある間は利用できません。"
@@ -1900,6 +1901,7 @@ settings_index:
   tab_auto_healing: "自動修復"
   healing_title: "自動修復"
   healing_desc: "Pier が自分で解決する問題です。"
+  healing_servers_note: "エージェントを更新した接続済みサーバーでも、停止したサービスの復旧とディスクの掃除を行います。"
   healing_crash: "停止したサービスを再起動"
   healing_crash_desc: "単に異常終了したコンテナは Docker が再起動します。再起動を繰り返す、一度も起動していない、または消えてしまった場合は Pier が引き継ぎ、最大5回試した後にアラートを1回送ります。ご自身で停止したコンテナはそのままにします。"
   healing_unhealthy: "ヘルスチェックに失敗するコンテナも再起動する（データベースは除く）"
@@ -1938,6 +1940,9 @@ settings_index:
   timezone_desc: 通知とタイムスタンプに使用されます。
   timezone_now: '現在：'
   cleanup_title: システムのクリーンアップ
+  cleanup_server: "サーバー"
+  cleanup_this_server: "このサーバー"
+  cleanup_only_here: "このサーバーでのみ実行されます。"
   build_cache: ビルドキャッシュ
   build_cache_desc: 未使用のDockerビルドレイヤー
   clean: クリーンアップ
@@ -2699,6 +2704,7 @@ healing_events:
   sleep_paused: "トラフィックがないため、コンテナを凍結しました。"
   sleep_refused_port: "スリープしませんでした: 他のマシンに公開されたポートがあるか、サーバーのネットワークを使用しているため、そこへの接続ではサービスを起動できません。"
   sleep_refused_traefik: "スリープしませんでした: Traefik が Pier に到達できないため、アクセスしても起動できません。"
+  sleep_refused_agent: "スリープしませんでした: そのサーバーの Traefik がエージェントに到達できないため、アクセスしても起動できません。ファイアウォールがエージェントのポートを遮断している可能性があります。"
   wake_done: "%{seconds} 秒で起動しました。"
   wake_failed: "起動できませんでした: %{error}"
   wake_silent: "起動しましたが、ポート %{port} で応答がありません。"
@@ -2713,6 +2719,8 @@ errors:
     invalid_minutes: "対応していないアイドル時間です"
     sleep_busy: "今はスリープできません: サービスが実行中でないか、デプロイ中または起動中です。"
     sleep_off: "先にこのサービスのアイドル時スリープを有効にしてください。"
+    not_an_agent: "エージェントのある接続済みサーバーではありません"
+    agent_updating: "このサーバーのエージェントは更新中です。1分後に再試行してください。"
   unauthorized: 認証されていません
   docker: Dockerエラー
   database: データベースエラー

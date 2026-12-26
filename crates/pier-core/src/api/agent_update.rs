@@ -212,6 +212,13 @@ fn runs() -> MutexGuard<'static, Option<HashMap<String, Run>>> {
     RUNS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the agent of that server is being updated: it restarts meanwhile.
+pub(crate) fn is_running(id: &str) -> bool {
+    let runs = runs();
+    runs.as_ref()
+        .is_some_and(|runs| matches!(runs.get(id), Some(Run::Going(_))))
+}
+
 /// False when an update of that server is running.
 fn begin(id: &str) -> bool {
     let mut runs = runs();
@@ -306,7 +313,7 @@ async fn state_of(conn: &AgentConn) -> &'static str {
 
 /// Work of the panel on that server that a restart of its agent would break.
 /// What only the agent knows of is looked for on the server.
-fn in_use(db: &rusqlite::Connection, id: &str) -> rusqlite::Result<bool> {
+pub(crate) fn in_use(db: &rusqlite::Connection, id: &str) -> rusqlite::Result<bool> {
     db.query_row(
         "SELECT EXISTS (SELECT 1 FROM deployments d JOIN services s ON s.id = d.service_id
                          WHERE s.server_id = ?1 AND d.status IN ('building', 'pending'))
@@ -432,6 +439,11 @@ pub async fn start(
     }
     if !begin(&id) {
         return Err(AppError::Conflict(Failure::new("already_running").text()));
+    }
+    // Asked after `begin`: from here on auto-healing starts nothing there.
+    if crate::healing::far::is_acting(&id) {
+        end(&id, None);
+        return Err(AppError::Conflict(Failure::new("busy").text()));
     }
     let ip = addr.ip();
     let agent = headers
