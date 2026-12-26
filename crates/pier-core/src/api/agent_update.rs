@@ -497,8 +497,8 @@ mod tests {
 
     #[test]
     fn every_text_is_in_every_catalog() {
-        const KEYS: &str = "title note current outdated updating offline manual unavailable update \
-                            update_all confirm confirm_all errors.busy \
+        const KEYS: &str = "title note current outdated updating offline manual unavailable \
+                            update update_all confirm confirm_all errors.busy \
                             errors.not_a_service errors.not_written errors.put_back \
                             errors.no_answer errors.manual errors.unavailable errors.other \
                             errors.already_running errors.not_an_agent errors.person_only";
