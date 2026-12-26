@@ -794,15 +794,24 @@ fn update_percent(log: &str) -> u8 {
         .map_or(10, |(_, percent)| *percent)
 }
 
-/// The root self-updater: `running`, `percent`, `pending` (asked for, not yet
-/// started), and the `status` it last wrote.
-pub(crate) async fn updater_run() -> serde_json::Value {
-    let mut status: serde_json::Value = tokio::fs::read_to_string(UPDATER_STATUS)
+async fn updater_status() -> serde_json::Value {
+    tokio::fs::read_to_string(UPDATER_STATUS)
         .await
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(serde_json::Value::Null);
-    let state = actions::pier_state(&status).await;
+        .unwrap_or_default()
+}
+
+/// The root self-updater: `running`, `percent`, `pending` (asked for, not yet
+/// started), and the `status` it last wrote.
+pub(crate) async fn updater_run() -> serde_json::Value {
+    let mut status = updater_status().await;
+    let mut state = actions::pier_state(&status).await;
+    if state == "failed" {
+        // It may have ended between the look at its file and at its unit.
+        status = updater_status().await;
+        state = actions::pier_state(&status).await;
+    }
     if status.is_object() {
         status["message"] = if state == "failed" && status["state"] == "running" {
             crate::i18n::te("errors.system.update_interrupted").into()

@@ -105,7 +105,7 @@ curl -sk -b "$WORK/jar" -D "$WORK/headers" -o "$WORK/page" "$PANEL/updates"
 page=$(tr -d '\r' <"$WORK/headers" | sed -n 's/^x-pier-page: //p')
 [ -n "$page" ] && grep -q "mine = '$page'" "$WORK/page" || fail "the page does not name its build: $page"
 grep -qi '^cache-control: no-cache' "$WORK/headers" || fail "the page may be kept by a browser"
-grep -q 'const PIER_RUN = {.*"running":false' "$WORK/page" || fail "the page lacks the state of the update"
+grep -q 'const PIER_RUN = {.*"running": *false' "$WORK/page" || fail "the page lacks the state of the update"
 is "build on an answer" "$(curl -skI "$PANEL/api/v1/health" -X GET | tr -d '\r' | sed -n 's/^x-pier-page: //p')" "$page"
 
 say "The released agent becomes the panel's"

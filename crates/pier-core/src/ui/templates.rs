@@ -74,18 +74,16 @@ fn asset_version() -> String {
     hex::encode(hasher.finalize())[..10].to_string()
 }
 
-/// A stamp of the pages and static files of this build. Pages already open
-/// compare it with the one on every answer (see `base.html`), and so notice
-/// that Pier was updated.
+/// A stamp of the running build. Pages already open compare it with the one on
+/// every answer (see `base.html`), and so notice that Pier was updated. Taken
+/// from the binary, as texts and code change a page as much as templates do;
+/// first read at start, before an update can replace the file.
 static PAGE_VERSION: LazyLock<String> = LazyLock::new(|| {
     let mut hasher = Sha256::new();
-    for path in TemplateAssets::iter() {
-        if let Some(file) = TemplateAssets::get(&path) {
-            hasher.update(file.metadata.sha256_hash());
-        }
-    }
     hasher.update(asset_version());
-    hasher.update(env!("CARGO_PKG_VERSION"));
+    if let Ok(binary) = std::env::current_exe().and_then(std::fs::metadata) {
+        hasher.update(format!("{} {:?}", binary.len(), binary.modified().ok()));
+    }
     hex::encode(hasher.finalize())[..10].to_string()
 });
 
@@ -272,6 +270,7 @@ mod tests {
                     // `| length` of a server list (settings/logs.html).
                     package => minijinja::context! { name => "demo", unpublished => false, version_count => 3 },
                     units => Vec::<&str>::new(),
+                    pier_run => minijinja::context! { running => false, percent => 0 },
                 })
                 .unwrap_or_else(|e| panic!("{tpl} renders: {e}"));
             assert!(out.contains(needle), "{tpl} should contain {needle:?}");
@@ -300,6 +299,7 @@ mod tests {
                 page => "updates",
                 version => "0.0.0",
                 self_update_disabled => disabled,
+                pier_run => minijinja::context! { running => false, percent => 0 },
             })
             .expect("settings/updates.html renders")
         };

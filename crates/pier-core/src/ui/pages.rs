@@ -398,7 +398,15 @@ pub async fn updates_page(
     State(state): State<SharedState>,
     axum::Extension(user): axum::Extension<AuthUser>,
 ) -> PageResult {
-    let pier_run = crate::api::system::updater_run().await;
+    // Only administrators can follow it from there.
+    let pier_run = if user
+        .global_role
+        .at_least(crate::auth::rbac::GlobalRole::Admin)
+    {
+        crate::api::system::updater_run().await
+    } else {
+        serde_json::json!({ "running": false, "percent": 0 })
+    };
     render(
         &state,
         "settings/updates.html",

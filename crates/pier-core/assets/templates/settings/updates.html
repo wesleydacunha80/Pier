@@ -966,6 +966,11 @@ function updatesPage() {
                 let r;
                 try {
                     const res = await fetch('/api/v1/system/update-status');
+                    // Signed out meanwhile: nothing more to learn here.
+                    if (res.status === 401 || res.status === 403) {
+                        this.updating = false;
+                        return;
+                    }
                     if (!res.ok) continue;
                     r = await res.json();
                 } catch {
