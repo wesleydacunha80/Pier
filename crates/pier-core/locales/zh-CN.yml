@@ -2811,6 +2811,8 @@ errors:
     port_protocol_fixed: "端口 %{port} 的协议由目录模板设定，不能更改"
     port_protocol_remote: "只能更改本服务器上服务的端口协议，远程服务器上的不行"
     main_server_only: "只能对在主服务器上运行的服务执行此操作，其他服务器上的不行"
+    rename_unsupported: "此服务无法重命名：它有副本、是集群，或是在其他服务器上运行的应用"
+    rename_volume_unreadable: "服务未重命名：卷 %{volume} 在 compose 文件中的写法使 Pier 无法在新名称下保留它。请先在那里为它指定 `name:`。"
     agent_stop_failed: "agent 无法停止服务（%{status}）：%{error}"
     server_compose_missing: "缺少此服务器的 compose 文件。请重新创建服务以在此运行。"
     network_not_found: 未找到网络 %{name}

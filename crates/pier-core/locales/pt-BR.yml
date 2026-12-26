@@ -2873,6 +2873,8 @@ errors:
     port_protocol_fixed: "O protocolo da porta %{port} é definido pelo template do catálogo e não pode ser alterado"
     port_protocol_remote: "O protocolo da porta só pode ser alterado em serviços deste servidor, não em um remoto"
     main_server_only: "Isso só pode ser feito em serviços que rodam no servidor principal, não em outro"
+    rename_unsupported: "Este serviço não pode ser renomeado: ele tem réplicas, é um cluster ou é um app que roda em outro servidor"
+    rename_volume_unreadable: "O serviço não foi renomeado: o volume %{volume} está escrito no arquivo compose de um jeito que o Pier não consegue manter com o novo nome. Dê a ele um `name:` lá primeiro."
     agent_stop_failed: "O agente não conseguiu parar o serviço (%{status}): %{error}"
     server_compose_missing: "Falta o arquivo compose deste servidor. Crie o serviço de novo para rodá-lo aqui."
     network_not_found: Rede %{name} não encontrada

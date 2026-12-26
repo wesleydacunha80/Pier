@@ -2847,6 +2847,8 @@ errors:
     port_protocol_fixed: "El protocolo del puerto %{port} lo define la plantilla del catálogo y no se puede cambiar"
     port_protocol_remote: "El protocolo del puerto solo se puede cambiar en servicios de este servidor, no en uno remoto"
     main_server_only: "Esto solo se puede hacer en servicios que se ejecutan en el servidor principal, no en otro"
+    rename_unsupported: "Este servicio no se puede renombrar: tiene réplicas, es un clúster o es una app que se ejecuta en otro servidor"
+    rename_volume_unreadable: "El servicio no se renombró: el volumen %{volume} está escrito en el archivo compose de una forma que Pier no puede conservar con el nuevo nombre. Dale primero un `name:` allí."
     agent_stop_failed: "El agente no pudo detener el servicio (%{status}): %{error}"
     server_compose_missing: "Falta el archivo compose de este servidor. Cree el servicio de nuevo para ejecutarlo aquí."
     network_not_found: No se encontró la red %{name}

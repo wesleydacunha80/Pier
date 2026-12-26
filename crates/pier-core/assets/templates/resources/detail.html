@@ -13,8 +13,15 @@
             </a>
             <div>
                 <div class="flex items-center gap-2">
-                    <h2 x-show="!editingName" @dblclick="if (!resource.remote) { editingName = true; editName = resource.name; }"
-                        class="text-xl font-semibold text-gray-900 dark:text-white" :class="resource.remote ? '' : 'cursor-pointer hover:underline hover:decoration-dotted'" x-text="resource.name || '{{ t('common.loading') }}'" :title="resource.remote ? '' : '{{ t('resources_detail.rename_hint') }}'"></h2>
+                    <h2 x-show="!editingName" @dblclick="editingName = true; editName = resource.name"
+                        class="text-xl font-semibold text-gray-900 dark:text-white cursor-pointer hover:underline hover:decoration-dotted" x-text="resource.name || '{{ t('common.loading') }}'" title="{{ t('resources_detail.rename_hint') }}"></h2>
+                    <!-- The double click above is not something one finds by looking. -->
+                    <button x-show="!editingName && resource.name" x-cloak type="button"
+                            @click="editingName = true; editName = resource.name; $nextTick(() => $refs.renameInput.select())"
+                            class="p-1 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                            title="{{ t('servers_list.rename') }}" aria-label="{{ t('servers_list.rename') }}">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536M9 13l6.586-6.586a2 2 0 112.828 2.828L11.828 15.828a2 2 0 01-.914.515L7 17l.657-3.914A2 2 0 018.172 12.17z"/></svg>
+                    </button>
                     <div x-show="editingName" x-cloak class="flex items-center gap-2">
                         <input x-model="editName" type="text" x-ref="renameInput"
                                @keydown.enter="renameResource()" @keydown.escape="editingName = false"
