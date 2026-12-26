@@ -175,7 +175,10 @@ mod tests {
     fn a_file_without_volumes_is_unchanged() {
         let yaml = "services:\n  web:\n    image: nginx\n    volumes:\n      - ./html:/usr/share/nginx/html\n";
         assert_eq!(pin_volumes(yaml, "pier-web").unwrap(), yaml);
-        assert_eq!(pin_volumes("volumes: {}\n", "pier-web").unwrap(), "volumes: {}\n");
+        assert_eq!(
+            pin_volumes("volumes: {}\n", "pier-web").unwrap(),
+            "volumes: {}\n"
+        );
     }
 
     #[test]

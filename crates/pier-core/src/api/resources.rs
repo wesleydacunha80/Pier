@@ -3264,6 +3264,18 @@ pub async fn get(
     // Before the lock: the guard must not be held across an await.
     let live_problem = live_container_problems(&state).await.remove(&id);
 
+    // A service on another server is reached at that server's address, not at
+    // this one's. Looked up before the lock as well: a name is resolved.
+    let remote_host = state
+        .db
+        .lock()
+        .ok()
+        .and_then(|db| domains::remote_host_in(&db, &id));
+    let remote_ipv4 = match &remote_host {
+        Some(host) => domains::ipv4_of(host).await,
+        None => None,
+    };
+
     let db = state
         .db
         .lock()
@@ -3356,14 +3368,21 @@ pub async fn get(
         template_item.is_some_and(|i| !i.ports.is_empty()),
     );
 
-    // Get public IP for connection URLs
-    let public_ip = db
-        .query_row(
-            "SELECT value FROM settings WHERE key = 'server.public_ip'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_default();
+    // The address for connection URLs, and the IPv4 one a generated domain is
+    // made of: empty when the other server's name resolves to none.
+    let (public_ip, sslip_ip) = match remote_host {
+        Some(host) => (host, remote_ipv4.unwrap_or_default()),
+        None => {
+            let here = db
+                .query_row(
+                    "SELECT value FROM settings WHERE key = 'server.public_ip'",
+                    [],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap_or_default();
+            (here.clone(), here)
+        }
+    };
 
     // Get container name: stored DB value → parse from compose YAML → fallback pier-{name}
     let svc_name = resource["name"].as_str().unwrap_or_default();
@@ -3430,6 +3449,7 @@ pub async fn get(
     result["route_port"] = serde_json::json!(route_port);
     result["pgvector"] = serde_json::json!(pgvector_state);
     result["public_ip"] = serde_json::json!(public_ip);
+    result["sslip_ip"] = serde_json::json!(sslip_ip);
     result["container_name"] = serde_json::json!(container_name);
     // `null` when the containers match the stored status; otherwise
     // "restarting" / "exited" — see `live_container_problems`.
@@ -7204,23 +7224,24 @@ async fn rename_service(
 
     // Replicas and clusters are made from the name again on every start, so
     // there is no file to write the volumes' names into.
-    let (old_name, stored, made_from_name): (String, Option<String>, bool) = with_db(&state, |db| {
-        db.query_row(
-            "SELECT name, compose_content,
-                    COALESCE(cluster_mode, '') = 'cluster'
-                    OR EXISTS (SELECT 1 FROM service_replicas
-                               WHERE service_id = services.id)
-             FROM services WHERE id = ?1",
-            [&id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .map_err(|_| {
-            AppError::NotFound(crate::i18n::te_args(
-                "errors.resources.resource_not_found",
-                &[("id", &id)],
-            ))
-        })
-    })?;
+    let (old_name, stored, made_from_name): (String, Option<String>, bool) =
+        with_db(&state, |db| {
+            db.query_row(
+                "SELECT name, compose_content,
+                        COALESCE(cluster_mode, '') = 'cluster'
+                        OR EXISTS (SELECT 1 FROM service_replicas
+                                   WHERE service_id = services.id)
+                 FROM services WHERE id = ?1",
+                [&id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .map_err(|_| {
+                AppError::NotFound(crate::i18n::te_args(
+                    "errors.resources.resource_not_found",
+                    &[("id", &id)],
+                ))
+            })
+        })?;
 
     if old_name == new_name {
         return Ok(Json(serde_json::json!({"ok": true, "name": new_name})));
@@ -7280,12 +7301,13 @@ async fn rename_service(
     if crate::deploy::placement::is_split(&yaml) {
         return Err(unsupported());
     }
-    let new_yaml = crate::deploy::rename::compose(&yaml, &old_stack, &new_stack).map_err(|volume| {
-        AppError::BadRequest(crate::i18n::te_args(
-            "errors.resources.rename_volume_unreadable",
-            &[("volume", &volume)],
-        ))
-    })?;
+    let new_yaml =
+        crate::deploy::rename::compose(&yaml, &old_stack, &new_stack).map_err(|volume| {
+            AppError::BadRequest(crate::i18n::te_args(
+                "errors.resources.rename_volume_unreadable",
+                &[("volume", &volume)],
+            ))
+        })?;
 
     // Nothing is stopped while a server it runs on does not answer.
     crate::deploy::placement::require_ready(&state, &id).await?;
