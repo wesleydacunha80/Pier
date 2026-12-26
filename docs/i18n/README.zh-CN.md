@@ -115,7 +115,7 @@ journalctl -u pier-updater -n 50 --no-pager
 | **最低 VPS 配置** | 2 GB RAM，2 vCPU | 512 MB RAM，1 vCPU |
 | **数据库** | 外部 PostgreSQL | 内嵌 SQLite |
 | **开发语言** | PHP / Laravel | Rust |
-| **前端 JS** | ~300 KB+ | ~30 KB（HTMX + Alpine.js） |
+| **前端 JS** | ~300 KB+ | ~30 KB（Alpine.js） |
 
 ## 功能特性
 
@@ -142,7 +142,7 @@ journalctl -u pier-updater -n 50 --no-pager
 - 🗄 内置**数据编辑器** — 在面板中浏览表/集合并运行 SQL/Mongo/Redis 查询（PostgreSQL、MySQL/MariaDB、MongoDB、Redis）
 
 **开发者体验**
-- ⚡ 基于 HTMX + Alpine.js 的 Web UI — 暗色模式、实时更新、响应式
+- ⚡ 基于 Alpine.js 的 Web UI — 暗色模式、实时更新、响应式
 - 🔑 JWT 认证与 bcrypt 密码哈希
 - 🗃 内嵌 SQLite — 无需外部数据库
 - ⚙️ 一条命令完成服务器配置
@@ -313,7 +313,7 @@ npm install left-pad         # 从 npmjs.org 代理 + 缓存
                     │                                    │
   Browser ───────►  │  Axum ──► API routes (100+)        │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Remote Agents    │

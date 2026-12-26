@@ -9,22 +9,7 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
-## [1.9.106] - 2026-12-22
-
-### Added
-- **Fast wake** for services that sleep when idle, off by default (service page,
-  Advanced, or `auto_sleep_fast` in `PUT /resources/{id}/settings`). The idle
-  container is frozen where it would be stopped: it keeps its memory, uses no
-  CPU and runs again in milliseconds. The request that wakes it is held and
-  answered by the app itself, with no waiting page. Not for apps that keep
-  connections open (WebSocket, SSE): those stay frozen until another visit.
-- **Sleep now** and **Wake now** on the page of a service that sleeps when idle
-  (`POST /resources/{id}/sleep` and `/wake`), to try its wake without waiting
-  for the idle time.
-
 ### Changed
-- A sleeping service that is started is asked for an answer every 50 ms at
-  first, where it was every 500 ms, so its visitors wait less.
 - Pier uses less of the server it runs on:
   - **Network.** Pages, scripts, styles and API answers are sent gzip-compressed
     (about a fifth of the bytes). htmx, which no page used, is no longer shipped,
@@ -58,6 +43,23 @@ Update a running panel from **Settings → Updates**.
   point on the curve under the pointer. Still plain SVG, no chart library.
 - Styles and scripts carry a stamp of their contents in their address, so an
   update is seen without clearing the browser cache.
+
+## [1.9.106] - 2026-12-22
+
+### Added
+- **Fast wake** for services that sleep when idle, off by default (service page,
+  Advanced, or `auto_sleep_fast` in `PUT /resources/{id}/settings`). The idle
+  container is frozen where it would be stopped: it keeps its memory, uses no
+  CPU and runs again in milliseconds. The request that wakes it is held and
+  answered by the app itself, with no waiting page. Not for apps that keep
+  connections open (WebSocket, SSE): those stay frozen until another visit.
+- **Sleep now** and **Wake now** on the page of a service that sleeps when idle
+  (`POST /resources/{id}/sleep` and `/wake`), to try its wake without waiting
+  for the idle time.
+
+### Changed
+- A sleeping service that is started is asked for an answer every 50 ms at
+  first, where it was every 500 ms, so its visitors wait less.
 
 ## [1.9.105] - 2026-12-22
 

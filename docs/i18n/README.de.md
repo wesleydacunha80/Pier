@@ -115,7 +115,7 @@ Den Einzeiler erneut auszuführen ist immer sicher — es ist dasselbe Update, n
 | **Minimale VPS** | 2 GB RAM, 2 vCPU | 512 MB RAM, 1 vCPU |
 | **Datenbank** | Externe PostgreSQL | Eingebettete SQLite |
 | **Sprache** | PHP / Laravel | Rust |
-| **Frontend JS** | ~300 KB+ | ~30 KB (HTMX + Alpine.js) |
+| **Frontend JS** | ~300 KB+ | ~30 KB (Alpine.js) |
 
 ## Funktionen
 
@@ -142,7 +142,7 @@ Den Einzeiler erneut auszuführen ist immer sicher — es ist dasselbe Update, n
 - 🗄 Integrierter **Daten-Editor** — Tabellen/Collections durchsuchen und SQL/Mongo/Redis-Abfragen direkt im Dashboard ausführen (PostgreSQL, MySQL/MariaDB, MongoDB, Redis)
 
 **Entwickler-Erfahrung**
-- ⚡ Web-UI mit HTMX + Alpine.js — Dark Mode, Echtzeit, responsiv
+- ⚡ Web-UI mit Alpine.js — Dark Mode, Echtzeit, responsiv
 - 🔑 JWT-Authentifizierung mit bcrypt-Passwort-Hashing
 - 🗃 Eingebettete SQLite — keine externe Datenbank erforderlich
 - ⚙️ Server-Einrichtung mit einem Befehl
@@ -313,7 +313,7 @@ Für Projekte, die Overrides brauchen, legen Sie eine [`railpack.json`](https://
                     │                                    │
   Browser ───────►  │  Axum ──► API routes (100+)        │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Remote Agents    │

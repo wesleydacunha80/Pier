@@ -115,7 +115,7 @@ Volver a ejecutar el comando de una línea siempre es seguro: es la misma actual
 | **VPS mínimo** | 2 GB RAM, 2 vCPU | 512 MB RAM, 1 vCPU |
 | **Base de datos** | PostgreSQL externo | SQLite integrado |
 | **Lenguaje** | PHP / Laravel | Rust |
-| **JS del frontend** | ~300 KB+ | ~30 KB (HTMX + Alpine.js) |
+| **JS del frontend** | ~300 KB+ | ~30 KB (Alpine.js) |
 
 ## Características
 
@@ -142,7 +142,7 @@ Volver a ejecutar el comando de una línea siempre es seguro: es la misma actual
 - 🗄 **Editor de datos** integrado — explora tablas/colecciones y ejecuta consultas SQL/Mongo/Redis desde el panel (PostgreSQL, MySQL/MariaDB, MongoDB, Redis)
 
 **Experiencia de desarrollo**
-- ⚡ Interfaz web construida con HTMX + Alpine.js — modo oscuro, tiempo real, responsive
+- ⚡ Interfaz web construida con Alpine.js — modo oscuro, tiempo real, responsive
 - 🔑 Autenticación JWT con hash de contraseñas bcrypt
 - 🗃 SQLite integrado — sin base de datos externa requerida
 - ⚙️ Configuración del servidor con un solo comando
@@ -313,7 +313,7 @@ Si tu proyecto necesita anular el comportamiento por defecto, deja un [`railpack
                     │                                    │
   Navegador ─────►  │  Axum ──► Rutas API (100+)         │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Agentes remotos  │

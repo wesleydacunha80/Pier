@@ -115,7 +115,7 @@ journalctl -u pier-updater -n 50 --no-pager
 | **Минимальный VPS** | 2 GB RAM, 2 vCPU | 512 MB RAM, 1 vCPU |
 | **База данных** | External PostgreSQL | Embedded SQLite |
 | **Язык** | PHP / Laravel | Rust |
-| **JS фронтенда** | ~300 KB+ | ~30 KB (HTMX + Alpine.js) |
+| **JS фронтенда** | ~300 KB+ | ~30 KB (Alpine.js) |
 
 ## Возможности
 
@@ -142,7 +142,7 @@ journalctl -u pier-updater -n 50 --no-pager
 - 🗄 Встроенный **редактор данных** — просмотр таблиц/коллекций и выполнение SQL/Mongo/Redis-запросов прямо из панели (PostgreSQL, MySQL/MariaDB, MongoDB, Redis)
 
 **Удобство для разработчиков**
-- ⚡ Веб-интерфейс на HTMX + Alpine.js — тёмная тема, реальное время, адаптивность
+- ⚡ Веб-интерфейс на Alpine.js — тёмная тема, реальное время, адаптивность
 - 🔑 JWT-аутентификация с хешированием паролей bcrypt
 - 🗃 Встроенная SQLite — внешняя база данных не требуется
 - ⚙️ Настройка сервера одной командой
@@ -313,7 +313,7 @@ npm install left-pad         # проксируется с npmjs.org + кеши�
                     │                                    │
   Browser ───────►  │  Axum ──► API routes (100+)        │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Remote Agents    │

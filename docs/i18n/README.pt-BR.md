@@ -115,7 +115,7 @@ O [Coolify](https://coolify.io) é ótimo, mas roda **6+ contêineres** e consom
 | **VPS mínimo** | 2 GB RAM, 2 vCPU | 512 MB RAM, 1 vCPU |
 | **Banco de dados** | PostgreSQL externo | SQLite embutido |
 | **Linguagem** | PHP / Laravel | Rust |
-| **JS do frontend** | ~300 KB+ | ~30 KB (HTMX + Alpine.js) |
+| **JS do frontend** | ~300 KB+ | ~30 KB (Alpine.js) |
 
 ## Funcionalidades
 
@@ -142,7 +142,7 @@ O [Coolify](https://coolify.io) é ótimo, mas roda **6+ contêineres** e consom
 - 🗄 **Editor de dados** integrado — navegue por tabelas/coleções e execute consultas SQL/Mongo/Redis pelo painel (PostgreSQL, MySQL/MariaDB, MongoDB, Redis)
 
 **Experiência do Desenvolvedor**
-- ⚡ Interface web construída com HTMX + Alpine.js — modo escuro, tempo real, responsiva
+- ⚡ Interface web construída com Alpine.js — modo escuro, tempo real, responsiva
 - 🔑 Autenticação JWT com hash de senha bcrypt
 - 🗃 SQLite embutido — sem necessidade de banco de dados externo
 - ⚙️ Configuração do servidor com um único comando
@@ -313,7 +313,7 @@ Para projetos que precisam de overrides, coloque um [`railpack.json`](https://ra
                     │                                    │
   Navegador ─────►  │  Axum ──► Rotas da API (100+)      │
                     │    │                                │
-                    │    ├──► MiniJinja ──► HTML (HTMX)   │
+                    │    ├──► MiniJinja ──► HTML          │
                     │    ├──► Bollard ──► Docker Engine    │
                     │    ├──► rusqlite ──► SQLite          │
                     │    └──► reqwest ──► Agentes Remotos  │
