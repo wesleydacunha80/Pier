@@ -812,6 +812,7 @@ resources_detail:
   auto_sleep_fast: "Despertar rápido"
   auto_sleep_fast_desc: "Congela el contenedor inactivo en lugar de detenerlo. Conserva su memoria, no usa CPU y vuelve a funcionar en milisegundos: la visita que lo despierta la responde la app, sin página de espera. No sirve para apps que mantienen conexiones abiertas (WebSocket, SSE): quedan congeladas hasta otra visita."
   auto_sleep_blocked_remote: "No disponible: el servicio se ejecuta en otro servidor."
+  auto_sleep_blocked_agent_old: "Aún no disponible: el agente del servidor de este servicio es una versión antigua. Actualícelo en Ajustes → Actualizaciones."
   auto_sleep_blocked_database: "No disponible para bases de datos."
   auto_sleep_blocked_cluster: "No disponible para clústeres."
   auto_sleep_blocked_scaled: "No disponible mientras el servicio tenga varias réplicas."
@@ -1922,6 +1923,7 @@ settings_index:
   tab_auto_healing: "Autorreparación"
   healing_title: "Autorreparación"
   healing_desc: "Problemas que Pier resuelve por sí solo."
+  healing_servers_note: "Los servicios caídos y el disco lleno también se atienden en los servidores conectados, una vez actualizado su agente."
   healing_crash: "Reiniciar servicios caídos"
   healing_crash_desc: "Docker reinicia un contenedor que simplemente falla. Pier interviene cuando se queda en un bucle de reinicios, nunca arrancó o ha desaparecido: hasta 5 intentos y después una alerta. Un contenedor que usted detuvo no se toca."
   healing_unhealthy: "Reiniciar también los contenedores cuyo health check falla (nunca bases de datos)"
@@ -1960,6 +1962,9 @@ settings_index:
   timezone_desc: Se usa para las notificaciones y las marcas de tiempo.
   timezone_now: 'Ahora: '
   cleanup_title: Limpieza del sistema
+  cleanup_server: "Servidor"
+  cleanup_this_server: "Este servidor"
+  cleanup_only_here: "Solo se ejecuta en este servidor."
   build_cache: Caché de compilación
   build_cache_desc: Capas de compilación de Docker sin usar
   clean: Limpiar
@@ -2713,6 +2718,7 @@ healing_events:
   sleep_paused: "Sin tráfico. Se congeló el contenedor."
   sleep_refused_port: "No se durmió: tiene un puerto abierto a otras máquinas o usa la red del servidor, y una conexión por ahí no podría despertarlo."
   sleep_refused_traefik: "No se durmió: Traefik no puede alcanzar Pier, así que una visita no podría despertarlo."
+  sleep_refused_agent: "No se durmió: el Traefik de ese servidor no puede alcanzar su agente, así que una visita no podría despertarlo. Puede que un cortafuegos bloquee allí el puerto del agente."
   wake_done: "Iniciado en %{seconds} s."
   wake_failed: "No se pudo iniciar: %{error}"
   wake_silent: "Iniciado, pero nada responde en el puerto %{port}."
@@ -2724,6 +2730,8 @@ errors:
     invalid_minutes: "Tiempo de inactividad no admitido"
     sleep_busy: "El servicio no se puede dormir ahora: no está en ejecución, se está desplegando o está despertando."
     sleep_off: "Activa primero Dormir cuando esté inactivo en este servicio."
+    not_an_agent: "No es un servidor conectado con agente"
+    agent_updating: "El agente de este servidor se está actualizando. Inténtelo de nuevo en un minuto."
   unauthorized: No autorizado
   docker: Error de Docker
   database: Error de base de datos

@@ -822,6 +822,7 @@ resources_detail:
   auto_sleep_fast: "Fast wake"
   auto_sleep_fast_desc: "Freezes the idle container where it would be stopped. It keeps its memory, uses no CPU and runs again in milliseconds: the visit that wakes it is answered by the app, with no waiting page. Not for apps that keep connections open (WebSocket, SSE): those stay frozen until another visit."
   auto_sleep_blocked_remote: "Not available: the service runs on another server."
+  auto_sleep_blocked_agent_old: "Not available yet: the agent on this service's server is an older version. Update it in Settings → Updates."
   auto_sleep_blocked_database: "Not available for databases."
   auto_sleep_blocked_cluster: "Not available for clusters."
   auto_sleep_blocked_scaled: "Not available while the service has several replicas."
@@ -1936,6 +1937,7 @@ settings_index:
   tab_auto_healing: "Auto-healing"
   healing_title: "Auto-healing"
   healing_desc: "Problems Pier fixes on its own."
+  healing_servers_note: "Crashed services and a full disk are also looked after on connected servers, once their agent is updated."
   healing_crash: "Restart crashed services"
   healing_crash_desc: "Docker restarts a container that simply crashes. Pier takes over when it stays in a restart loop, never started or is gone: up to 5 attempts, then one alert. A container you stopped is left alone."
   healing_unhealthy: "Also restart containers whose health check fails (never databases)"
@@ -1974,6 +1976,9 @@ settings_index:
   timezone_desc: Used for notifications and timestamps.
   timezone_now: 'Now: '
   cleanup_title: System Cleanup
+  cleanup_server: "Server"
+  cleanup_this_server: "This server"
+  cleanup_only_here: "Runs on this server only."
   build_cache: Build Cache
   build_cache_desc: Unused Docker build layers
   clean: Clean
@@ -2731,6 +2736,7 @@ healing_events:
   sleep_paused: "No traffic. The container was frozen."
   sleep_refused_port: "Not put to sleep: it has a port open to other machines or uses the server's network, and a connection there could not wake it."
   sleep_refused_traefik: "Not put to sleep: Traefik cannot reach Pier, so a visit could not wake it."
+  sleep_refused_agent: "Not put to sleep: Traefik on that server cannot reach its agent, so a visit could not wake it. A firewall there may be blocking the agent's port."
   wake_done: "Started in %{seconds} s."
   wake_failed: "Could not be started: %{error}"
   wake_silent: "Started, but nothing answers on port %{port}."
@@ -2742,6 +2748,8 @@ errors:
     invalid_minutes: "Unsupported idle time"
     sleep_busy: "The service cannot be put to sleep right now: it is not running, is being deployed or is waking up."
     sleep_off: "Turn on Sleep when idle for this service first."
+    not_an_agent: "This is not a connected server with an agent"
+    agent_updating: "The agent of this server is being updated. Try again in a minute."
   unauthorized: Unauthorized
   docker: Docker error
   database: Database error

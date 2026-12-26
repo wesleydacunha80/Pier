@@ -59,8 +59,20 @@ Update a running panel from **Settings → Updates**.
     name, and the service is only deleted from Pier when that is asked for.
   - Owners, permissions, links and file capabilities are kept. POSIX ACLs and
     other extended attributes are not: Docker does not copy them.
-- Not yet on another server: scaling your own apps, public ports, sleep when
-  idle, the data browser, rolling back a docker-compose app, renaming, and
+- **Auto-healing works on the other servers too**, with the settings and limits
+  of Pier's own server:
+  - A service that crashed there is brought back, with the same attempts and
+    alerts. A server that does not answer is not taken for a crash.
+  - Each server's own disk is watched and Docker's leftovers are removed when it
+    passes the limit, never volumes. *Settings → Cleanup* and *Settings →
+    Auto-healing* clean a chosen server by hand. The daily scheduled cleanup
+    stays on Pier's own server.
+  - *Sleep when idle*, stopped or frozen, can be turned on for a service there.
+    The agent on that server answers the visit and wakes the service, even while
+    Pier is down or cannot be reached from there. While the agent itself restarts,
+    a few seconds, a visit to a sleeping service gets an error.
+- Not yet on another server: scaling your own apps, public ports,
+  the data browser, rolling back a docker-compose app, renaming, and
   choosing the network.
 - **Agents have to be updated for these**, as the panel's *Update* button covers
   only the server it runs on: see

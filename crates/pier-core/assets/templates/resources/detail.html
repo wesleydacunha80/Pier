@@ -4459,6 +4459,7 @@ function resourceDetail(id) {
             } catch(e) { toast(e.message, 'error'); }
         },
         autoSleepBlocked: {
+            agent_old: '{{ t('resources_detail.auto_sleep_blocked_agent_old') }}',
             remote: '{{ t('resources_detail.auto_sleep_blocked_remote') }}',
             database: '{{ t('resources_detail.auto_sleep_blocked_database') }}',
             cluster: '{{ t('resources_detail.auto_sleep_blocked_cluster') }}',

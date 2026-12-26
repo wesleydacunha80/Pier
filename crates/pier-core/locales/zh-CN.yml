@@ -799,6 +799,7 @@ resources_detail:
   auto_sleep_fast: "快速唤醒"
   auto_sleep_fast_desc: "冻结空闲的容器，而不是停止它。容器保留内存、不占用 CPU，并在几毫秒内恢复运行：唤醒它的那次访问由应用直接响应，不显示等待页面。不适用于保持长连接的应用（WebSocket、SSE）：这些连接会一直冻结到下一次访问。"
   auto_sleep_blocked_remote: "不可用：该服务运行在另一台服务器上。"
+  auto_sleep_blocked_agent_old: "暂不可用：该服务所在服务器的 agent 版本过旧。请在「设置 → 更新」中更新。"
   auto_sleep_blocked_database: "数据库不支持此功能。"
   auto_sleep_blocked_cluster: "集群不支持此功能。"
   auto_sleep_blocked_scaled: "服务有多个副本时不可用。"
@@ -1892,6 +1893,7 @@ settings_index:
   tab_auto_healing: "自动修复"
   healing_title: "自动修复"
   healing_desc: "Pier 会自行解决的问题。"
+  healing_servers_note: "已连接的服务器在 agent 更新后，也会自动恢复崩溃的服务并清理已满的磁盘。"
   healing_crash: "重启崩溃的服务"
   healing_crash_desc: "单纯崩溃的容器由 Docker 重启。当容器陷入重启循环、从未启动或已经消失时，由 Pier 接手：最多尝试 5 次，然后发送一次告警。您手动停止的容器不会被改动。"
   healing_unhealthy: "同时重启健康检查失败的容器（数据库除外）"
@@ -1930,6 +1932,9 @@ settings_index:
   timezone_desc: 用于通知和时间戳。
   timezone_now: '当前： '
   cleanup_title: 系统清理
+  cleanup_server: "服务器"
+  cleanup_this_server: "本服务器"
+  cleanup_only_here: "仅在本服务器上运行。"
   build_cache: 构建缓存
   build_cache_desc: 未使用的 Docker 构建层
   clean: 清理
@@ -2677,6 +2682,7 @@ healing_events:
   sleep_paused: "没有流量。容器已冻结。"
   sleep_refused_port: "未休眠：该服务有对其他机器开放的端口或使用服务器网络，通过那里的连接无法唤醒它。"
   sleep_refused_traefik: "未休眠：Traefik 无法访问 Pier，因此访问无法唤醒它。"
+  sleep_refused_agent: "未休眠：该服务器上的 Traefik 无法访问其 agent，因此访问无法唤醒它。那里的防火墙可能阻止了 agent 的端口。"
   wake_done: "已在 %{seconds} 秒内启动。"
   wake_failed: "无法启动：%{error}"
   wake_silent: "已启动，但端口 %{port} 上没有任何响应。"
@@ -2688,6 +2694,8 @@ errors:
     invalid_minutes: "不支持的空闲时长"
     sleep_busy: "现在无法让服务休眠：它未在运行、正在部署或正在唤醒。"
     sleep_off: "请先为此服务开启空闲时休眠。"
+    not_an_agent: "这不是带有 agent 的已连接服务器"
+    agent_updating: "该服务器的 agent 正在更新，请一分钟后重试。"
   unauthorized: 未授权
   docker: Docker 错误
   database: 数据库错误
