@@ -33,6 +33,7 @@ pub async fn rollback_service(state: Arc<AppState>, service_id: String) -> Resul
         .ok_or_else(|| "No previous image tag available for rollback".to_string())?;
 
     let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    let elsewhere = super::placement::app_server(&state, &service_id);
 
     let deploy_id = uuid::Uuid::new_v4().to_string();
 
@@ -48,6 +49,42 @@ pub async fn rollback_service(state: Arc<AppState>, service_id: String) -> Resul
             "UPDATE services SET status = 'deploying', updated_at = datetime('now') WHERE id = ?1",
             [&service_id],
         );
+    }
+
+    if let Some(server_id) = elsewhere {
+        let mut log = super::remote_build::Log::new(&state, &deploy_id, String::new());
+        let result = match crate::api::servers::get_server_info(&state, &server_id) {
+            Ok(conn) => {
+                super::remote_build::roll_back(
+                    &state,
+                    &conn,
+                    &service_id,
+                    &stack_name,
+                    &previous_image,
+                    &mut log,
+                )
+                .await
+            }
+            Err(e) => Err(anyhow::anyhow!("{e}")),
+        };
+        let mut log = log.into_text();
+        return match result {
+            Ok(yaml) => {
+                if let Ok(db) = state.db.lock() {
+                    let _ = db.execute(
+                        "UPDATE services SET image = ?1, previous_image_tag = ?2, compose_content = ?3, updated_at = datetime('now') WHERE id = ?4",
+                        rusqlite::params![previous_image, current_image.unwrap_or_default(), yaml, service_id],
+                    );
+                }
+                finish_deployment(&state, &deploy_id, &service_id, "success", &log, start);
+                Ok(deploy_id)
+            }
+            Err(e) => {
+                log.push_str(&format!("Rollback failed: {e}\n"));
+                finish_deployment(&state, &deploy_id, &service_id, "failed", &log, start);
+                Err(format!("Rollback failed: {e}"))
+            }
+        };
     }
 
     let host_port = port.unwrap_or(3000) as u16;

@@ -377,7 +377,7 @@ pub async fn activate(
         )?;
     }
 
-    regenerate_for_service(&state, &service_id)?;
+    regenerate_for_service_routed(&state, &service_id).await?;
 
     // Same staggered notify pattern as create — gives Traefik a moment to
     // pick up the new dynamic config before we ask the SSL monitor to

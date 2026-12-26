@@ -394,6 +394,7 @@ fn spawn_compose_deploy(
     yaml: &str,
     project_id: Option<String>,
     host_port: Option<u16>,
+    remote: Option<crate::api::servers::AgentConn>,
 ) {
     let state = state.clone();
     let service_id = service_id.to_string();
@@ -428,18 +429,45 @@ fn spawn_compose_deploy(
             buf
         });
 
-        let deploy_result = crate::docker::deploy_service_stack_with_progress(
-            &state,
-            &service_id,
-            &stack_name,
-            &yaml,
-            None,
-            tx,
-        )
-        .await;
+        let deploy_result = match &remote {
+            Some(conn) => {
+                let mut watch = crate::deploy::remote::Kept {
+                    text: String::new(),
+                    listener: Some(tx),
+                };
+                let up = crate::deploy::remote::Up {
+                    host_port,
+                    ..Default::default()
+                };
+                // Records the container and the ports itself.
+                crate::deploy::remote::app_up(
+                    &state,
+                    conn,
+                    &service_id,
+                    &stack_name,
+                    &yaml,
+                    &up,
+                    &mut watch,
+                )
+                .await
+                .map(|_| String::new())
+                .map_err(|e| crate::deploy::remote::with_tail(e, &watch.text))
+            }
+            None => {
+                crate::docker::deploy_service_stack_with_progress(
+                    &state,
+                    &service_id,
+                    &stack_name,
+                    &yaml,
+                    None,
+                    tx,
+                )
+                .await
+            }
+        };
         let streamed = pump.await.unwrap_or_default();
 
-        if deploy_result.is_ok() {
+        if deploy_result.is_ok() && remote.is_none() {
             // Record the real docker-compose container name (pier-{slug}-{svc}-1)
             // so the Logs tab resolves it instead of the bare project name.
             crate::deploy::persist_container_name(&state, &service_id, &stack_name).await;
@@ -565,7 +593,8 @@ async fn deploy_to_target(
                 .map_err(AppError::Internal),
         };
     }
-    crate::deploy::placement::agent_up(state, conn, stack_name, yaml, false).await
+    crate::deploy::placement::agent_up(state, conn, service_id, stack_name, yaml, false, progress)
+        .await
 }
 
 #[derive(Deserialize)]
@@ -696,6 +725,141 @@ pub(crate) fn create_resource(
     Box::pin(create_resource_inner(state, user, body))
 }
 
+/// The other server an app is to run on, or `None` for this one.
+struct AppTarget {
+    server_id: String,
+    conn: crate::api::servers::AgentConn,
+}
+
+/// Look up and check the server chosen for an app of the user's own. Nothing
+/// is written before this says yes.
+async fn app_target(
+    state: &SharedState,
+    user: &AuthUser,
+    server_id: Option<&str>,
+) -> AppResult<Option<AppTarget>> {
+    let server_id = server_id.map(str::trim).unwrap_or_default();
+    if server_id.is_empty() {
+        return Ok(None);
+    }
+    let conn = crate::api::servers::get_server_info(state, server_id)?;
+    if conn.is_local {
+        return Ok(None);
+    }
+    check_app_target(user, &conn).await?;
+    Ok(Some(AppTarget {
+        server_id: server_id.to_string(),
+        conn,
+    }))
+}
+
+/// Whether the user's own stack may go to this server.
+async fn check_app_target(user: &AuthUser, conn: &crate::api::servers::AgentConn) -> AppResult<()> {
+    // The agent runs what it is told as root.
+    if !user.global_role.at_least(GlobalRole::Admin) {
+        return Err(AppError::Forbidden(crate::i18n::te(
+            "errors.resources.remote_requires_admin",
+        )));
+    }
+    if conn.kind != "agent" {
+        return Err(AppError::BadRequest(crate::i18n::te(
+            "errors.resources.server_not_an_agent",
+        )));
+    }
+    crate::deploy::remote::require_jobs(conn)
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))
+}
+
+/// Refuse a stack name that would share its files with another service. Names
+/// are only unique in a project, and the stack's folder goes by the name: on
+/// each server, and on this one, which keeps the Dockerfile and the deploy key
+/// of the apps on others.
+fn check_stack_name(
+    state: &SharedState,
+    service_id: &str,
+    stack_name: &str,
+    servers: &[&str],
+    remote_app: bool,
+) -> AppResult<()> {
+    let taken = with_db(state, |db| {
+        let same: Vec<String> = db
+            .prepare("SELECT id, name FROM services WHERE id <> ?1")?
+            .query_map([service_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|(_, n)| format!("pier-{}", n.to_lowercase().replace(' ', "-")) == stack_name)
+            .map(|(id, _)| id)
+            .collect();
+        Ok(same.iter().any(|id| {
+            if remote_app {
+                return true;
+            }
+            let theirs = crate::deploy::placement::remote_servers_in(db, id);
+            servers.iter().any(|s| theirs.iter().any(|t| t == s))
+                || (!theirs.is_empty() && crate::deploy::remote::is_app_in(db, id))
+        }))
+    })?;
+    if taken {
+        return Err(AppError::Conflict(crate::i18n::te_args(
+            "errors.resources.remote_name_taken",
+            &[("name", stack_name)],
+        )));
+    }
+    Ok(())
+}
+
+/// Refuse to have an app on another server run something else: its agent does
+/// what it is told as root.
+fn require_admin_elsewhere(db: &rusqlite::Connection, user: &AuthUser, id: &str) -> AppResult<()> {
+    if !user.global_role.at_least(GlobalRole::Admin)
+        && !crate::deploy::placement::remote_servers_in(db, id).is_empty()
+    {
+        return Err(AppError::Forbidden(crate::i18n::te(
+            "errors.resources.remote_requires_admin",
+        )));
+    }
+    Ok(())
+}
+
+/// The same for the variables of an app with a compose file of the user's own:
+/// the file can take anything from them, also an image or a mount.
+pub(crate) fn require_admin_for_compose(
+    state: &SharedState,
+    user: &AuthUser,
+    id: &str,
+) -> AppResult<()> {
+    with_db(state, |db| {
+        let own_compose = db
+            .query_row(
+                "SELECT COALESCE(catalog_id, '') = 'docker-compose'
+                     OR (COALESCE(git_repo_url, '') <> ''
+                         AND COALESCE(build_strategy, 'docker-compose') = 'docker-compose')
+                 FROM services WHERE id = ?1",
+                [id],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(false);
+        if own_compose {
+            require_admin_elsewhere(db, user, id)?;
+        }
+        Ok(())
+    })
+}
+
+/// Record where a service just inserted runs.
+fn place(db: &rusqlite::Connection, service_id: &str, target: Option<&AppTarget>) -> AppResult<()> {
+    if let Some(target) = target {
+        db.execute(
+            "UPDATE services SET server_id = ?1 WHERE id = ?2",
+            [target.server_id.as_str(), service_id],
+        )?;
+    }
+    Ok(())
+}
+
 async fn create_resource_inner(
     state: SharedState,
     user: AuthUser,
@@ -751,34 +915,48 @@ async fn create_resource_inner(
         })?
         .clone();
 
+    let target = if crate::deploy::remote::is_app_kind(&body.catalog_id) {
+        app_target(&state, &user, body.server_id.as_deref()).await?
+    } else {
+        None
+    };
+    let mut servers: Vec<&str> = body
+        .server_id
+        .as_deref()
+        .map(str::trim)
+        .into_iter()
+        .collect();
+    servers.extend(body.node_distribution.iter().map(|n| n.server_id.as_str()));
+    check_stack_name(&state, "", &stack_name, &servers, target.is_some())?;
+
     // ── Docker-compose (raw YAML) ────────────────────────────
     if body.catalog_id == "docker-compose" {
-        return create_compose(&state, &body, &name, &stack_name, &item).await;
+        return create_compose(&state, &body, &name, &stack_name, &item, target).await;
     }
 
     // ── Dockerfile build + deploy ────────────────────────────
     if body.catalog_id == "dockerfile" {
-        return create_dockerfile(&state, &body, &name, &stack_name, &item).await;
+        return create_dockerfile(&state, &body, &name, &stack_name, &item, target).await;
     }
 
     // ── Git-based deploy (public repo) ────────────────────────
     if body.catalog_id == "git-public" {
-        return create_git_deploy(&state, &body, &name, &stack_name, &item, false).await;
+        return create_git_deploy(&state, &body, &name, &stack_name, &item, false, target).await;
     }
 
     // ── Git-based deploy (private repo with deploy key) ───────
     if body.catalog_id == "git-private-key" {
-        return create_git_deploy(&state, &body, &name, &stack_name, &item, true).await;
+        return create_git_deploy(&state, &body, &name, &stack_name, &item, true, target).await;
     }
 
     // ── Git-based deploy (GitHub App) ──────────────────────────
     if body.catalog_id == "git-github-app" {
-        return create_git_deploy_github_app(&state, &body, &name, &stack_name, &item).await;
+        return create_git_deploy_github_app(&state, &body, &name, &item, target).await;
     }
 
     // ── Railpack auto-build (zero-config builder, public git) ──
     if body.catalog_id == "railpack" {
-        return create_railpack_app(&state, &body, &name, &stack_name, &item).await;
+        return create_railpack_app(&state, &body, &name, &item, target).await;
     }
 
     // ── Standard catalog deploy ──────────────────────────────
@@ -1629,12 +1807,23 @@ async fn create_compose(
     name: &str,
     stack_name: &str,
     item: &catalog::CatalogItem,
+    target: Option<AppTarget>,
 ) -> AppResult<Json<serde_json::Value>> {
     let yaml = body.config.get("yaml").cloned().unwrap_or_default();
     if yaml.trim().is_empty() {
         return Err(AppError::BadRequest(crate::i18n::te(
             "errors.resources.compose_yaml_required",
         )));
+    }
+
+    // Only the text is here to send, not the files a build needs.
+    if target.is_some() {
+        if let Some(service) = crate::deploy::remote::service_that_builds(&yaml) {
+            return Err(AppError::BadRequest(crate::i18n::te_args(
+                "errors.resources.remote_compose_build",
+                &[("service", &service)],
+            )));
+        }
     }
 
     let service_id = uuid::Uuid::new_v4().to_string();
@@ -1673,6 +1862,7 @@ async fn create_compose(
                 first_image,
             ],
         )?;
+        place(db, &service_id, target.as_ref())?;
         Ok(())
     })?;
 
@@ -1685,6 +1875,7 @@ async fn create_compose(
         &yaml,
         body.project_id.clone(),
         body.host_port,
+        target.map(|t| t.conn),
     );
 
     Ok(Json(serde_json::json!({
@@ -1702,6 +1893,7 @@ async fn create_dockerfile(
     name: &str,
     stack_name: &str,
     item: &catalog::CatalogItem,
+    target: Option<AppTarget>,
 ) -> AppResult<Json<serde_json::Value>> {
     let dockerfile_content = body.config.get("dockerfile").cloned().unwrap_or_default();
     if dockerfile_content.trim().is_empty() {
@@ -1734,6 +1926,7 @@ async fn create_dockerfile(
                 item.meta.category,
             ],
         )?;
+        place(db, &service_id, target.as_ref())?;
         let port_specs = vec![("primary".to_string(), container_port)];
         let (port_start, port_end) = resolve_port_range(state, db, body.project_id.as_deref());
         // Built and published on this host, so the port has to be free *here* —
@@ -1748,7 +1941,7 @@ async fn create_dockerfile(
             port_end,
             &[],
             false,
-            Some(ports::HostProbe { exempt: &[] }),
+            target.is_none().then_some(ports::HostProbe { exempt: &[] }),
         )
         .map_err(|e| abort_create(db, &service_id, e))
     })?;
@@ -1823,10 +2016,13 @@ async fn create_dockerfile(
 
     // Deploy in the background — a client that walks away mid-build must not
     // strand the row at 'deploying'.
-    let local_conn = crate::api::servers::get_server_info(state, "local")?;
+    let conn = match target {
+        Some(target) => target.conn,
+        None => crate::api::servers::get_server_info(state, "local")?,
+    };
     spawn_catalog_deploy(
         state,
-        &local_conn,
+        &conn,
         &service_id,
         stack_name,
         &yaml,
@@ -1858,6 +2054,23 @@ async fn create_dockerfile(
     })))
 }
 
+/// The folder the pipeline builds in for a Dockerfile at this path. It always
+/// builds a file called `Dockerfile`.
+fn dockerfile_root(build_path: &str) -> AppResult<Option<String>> {
+    let path = build_path.trim();
+    let path = path.trim_start_matches("./").trim_matches('/');
+    if path.is_empty() {
+        return Ok(None);
+    }
+    match path.rsplit_once('/') {
+        None if path == "Dockerfile" => Ok(None),
+        Some((folder, "Dockerfile")) => Ok(Some(folder.to_string())),
+        _ => Err(AppError::BadRequest(crate::i18n::te(
+            "errors.resources.remote_dockerfile_name",
+        ))),
+    }
+}
+
 /// Clone a git repo and deploy via docker build.
 async fn create_git_deploy(
     state: &SharedState,
@@ -1866,6 +2079,7 @@ async fn create_git_deploy(
     stack_name: &str,
     item: &catalog::CatalogItem,
     use_deploy_key: bool,
+    target: Option<AppTarget>,
 ) -> AppResult<Json<serde_json::Value>> {
     let git_url = body.config.get("git_url").cloned().unwrap_or_default();
     if git_url.trim().is_empty() {
@@ -1910,7 +2124,12 @@ async fn create_git_deploy(
     // Pipeline does the clone + build later; we just register the service.
     // For Deploy Key flows we persist the SSH key to disk first so
     // pipeline's clone_repo can find it via deploy_key_path_for.
-    if build_pack != "dockerfile" {
+    // Another server gets every build from the pipeline, the first one too.
+    let dockerfile_root = match &target {
+        Some(_) if build_pack == "dockerfile" => Some(dockerfile_root(&build_path)?),
+        _ => None,
+    };
+    if build_pack != "dockerfile" || target.is_some() {
         if use_deploy_key {
             let deploy_key = body.config.get("deploy_key").cloned().unwrap_or_default();
             if deploy_key.trim().is_empty() {
@@ -1935,7 +2154,7 @@ async fn create_git_deploy(
                     .map_err(|e| AppError::Internal(anyhow::anyhow!("chmod deploy key: {e}")))?;
             }
         }
-        return create_git_deploy_deferred(
+        let mut created = create_git_deploy_deferred(
             state,
             body,
             name,
@@ -1945,8 +2164,32 @@ async fn create_git_deploy(
             &build_pack,
             &compose_path,
             container_port,
+            target.as_ref(),
         )
-        .await;
+        .await?;
+        if let Some(root_path) = dockerfile_root {
+            let service_id = created["id"].as_str().unwrap_or_default().to_string();
+            with_db(state, |db| {
+                db.execute(
+                    "UPDATE services SET root_path = ?1, status = 'deploying' WHERE id = ?2",
+                    rusqlite::params![root_path, service_id],
+                )?;
+                Ok(())
+            })?;
+            let commit = crate::deploy::CommitInfo {
+                sha: format!("manual-{}", &uuid::Uuid::new_v4().to_string()[..8]),
+                message: "Initial deployment".to_string(),
+                branch: branch.clone(),
+            };
+            tokio::spawn(crate::deploy::run_pipeline(
+                state.clone(),
+                service_id,
+                commit,
+                "manual",
+            ));
+            created["status"] = "deploying".into();
+        }
+        return Ok(created);
     }
 
     let service_id = uuid::Uuid::new_v4().to_string();
@@ -1982,7 +2225,7 @@ async fn create_git_deploy(
             port_end,
             &[],
             false,
-            Some(ports::HostProbe { exempt: &[] }),
+            target.is_none().then_some(ports::HostProbe { exempt: &[] }),
         )
         .map_err(|e| abort_create(db, &service_id, e))
     })?;
@@ -2256,6 +2499,7 @@ async fn create_git_deploy_deferred(
     build_pack: &str,
     compose_path: &str,
     container_port: u16,
+    target: Option<&AppTarget>,
 ) -> AppResult<Json<serde_json::Value>> {
     let build_strategy = match build_pack {
         "docker-compose" => "docker-compose",
@@ -2295,6 +2539,7 @@ async fn create_git_deploy_deferred(
                 compose_path,
             ],
         )?;
+        place(db, &service_id, target)?;
         // A compose stack states its own ports — in the file, or failing that
         // through what its images expose. The wizard hides the Port field for
         // this build pack precisely because there is nothing to ask; handing
@@ -2318,7 +2563,7 @@ async fn create_git_deploy_deferred(
             port_end,
             &[],
             false,
-            Some(ports::HostProbe { exempt: &[] }),
+            target.is_none().then_some(ports::HostProbe { exempt: &[] }),
         )
         .map_err(|e| abort_create(db, &service_id, e))
     })?;
@@ -2361,8 +2606,8 @@ async fn create_git_deploy_github_app(
     state: &SharedState,
     body: &CreateResourceRequest,
     name: &str,
-    _stack_name: &str,
     item: &catalog::CatalogItem,
+    target: Option<AppTarget>,
 ) -> AppResult<Json<serde_json::Value>> {
     let source_id = body.source_id.as_deref().ok_or_else(|| {
         AppError::BadRequest(crate::i18n::te(
@@ -2481,6 +2726,7 @@ async fn create_git_deploy_github_app(
                 if build_strategy == "docker-compose" { Some(compose_path) } else { None::<String> }
             ],
         )?;
+        place(db, &service_id, target.as_ref())?;
         // A compose stack states its own ports — in the file, or failing that
         // through what its images expose. The wizard hides the Port field for
         // this build pack precisely because there is nothing to ask; handing
@@ -2503,7 +2749,7 @@ async fn create_git_deploy_github_app(
             port_end,
             &[],
             false,
-            Some(ports::HostProbe { exempt: &[] }),
+            target.is_none().then_some(ports::HostProbe { exempt: &[] }),
         )
         .map_err(|e| abort_create(db, &service_id, e))
     })?;
@@ -2547,8 +2793,8 @@ async fn create_railpack_app(
     state: &SharedState,
     body: &CreateResourceRequest,
     name: &str,
-    _stack_name: &str,
     item: &catalog::CatalogItem,
+    target: Option<AppTarget>,
 ) -> AppResult<Json<serde_json::Value>> {
     let git_url = body.config.get("git_url").cloned().unwrap_or_default();
     if git_url.trim().is_empty() {
@@ -2615,6 +2861,7 @@ async fn create_railpack_app(
                 build_env_vars,
             ],
         )?;
+        place(db, &service_id, target.as_ref())?;
         let port_specs = vec![("primary".to_string(), container_port)];
         let (port_start, port_end) = resolve_port_range(state, db, body.project_id.as_deref());
         // Built and published on this host, so the port has to be free *here* —
@@ -2629,7 +2876,7 @@ async fn create_railpack_app(
             port_end,
             &[],
             false,
-            Some(ports::HostProbe { exempt: &[] }),
+            target.is_none().then_some(ports::HostProbe { exempt: &[] }),
         )
         .map_err(|e| abort_create(db, &service_id, e))
     })?;
@@ -3062,6 +3309,8 @@ pub async fn get(
     // The protocol switch and pgvector act on the core's own Docker, so a
     // service on a remote server gets neither.
     let on_remote = service_on_remote_server(&db, &id);
+    // Its replicas can all be here again.
+    let only_elsewhere = crate::deploy::placement::only_elsewhere(&db, &id);
     let ports_json: Vec<serde_json::Value> = port_allocs
         .iter()
         .map(|pa| {
@@ -3165,6 +3414,40 @@ pub async fn get(
     // `null` when the containers match the stored status; otherwise
     // "restarting" / "exited" — see `live_container_problems`.
     result["live_problem"] = serde_json::json!(live_problem);
+    // Where the service runs, for what the page offers.
+    let server: Option<String> = db
+        .query_row(
+            "SELECT v.id FROM services s JOIN servers v ON v.id = s.server_id
+             WHERE s.id = ?1 AND v.is_local = 0",
+            [&id],
+            |row| row.get(0),
+        )
+        .ok();
+    result["remote"] = serde_json::json!(only_elsewhere);
+    result["remote_app"] = serde_json::json!(
+        on_remote
+            && (result["git_repo_url"]
+                .as_str()
+                .is_some_and(|u| !u.is_empty())
+                || result["catalog_id"]
+                    .as_str()
+                    .is_some_and(crate::deploy::remote::is_app_kind))
+    );
+    result["server_id"] = serde_json::json!(server);
+    // Scaled services have left the server they were created on.
+    let there = crate::deploy::placement::remote_servers_in(&db, &id);
+    let names: Vec<String> = there
+        .iter()
+        .filter_map(|sid| {
+            db.query_row("SELECT name FROM servers WHERE id = ?1", [sid], |row| {
+                row.get(0)
+            })
+            .ok()
+        })
+        .collect();
+    result["server_name"] =
+        serde_json::json!((only_elsewhere && !names.is_empty()).then(|| names.join(", ")));
+    result["elsewhere"] = serde_json::json!(!there.is_empty());
     Ok(Json(result))
 }
 
@@ -3238,27 +3521,20 @@ pub(crate) async fn purge_backup_blobs(state: &SharedState, blobs: &[(String, St
 
 /// Tear down a service's stack on a remote agent: `docker compose down`
 /// (stops + removes containers and the stack network) plus removal of the
-/// agent's Traefik dynamic config for this service. Best-effort — failures are
-/// logged, not fatal, so a partially-reachable agent can't block deletion of
-/// the core's DB record.
+/// agent's Traefik dynamic config for this service. An error means its
+/// containers may still be there.
 async fn agent_teardown(
     conn: &crate::api::servers::AgentConn,
     stack_name: &str,
     service_id: &str,
     delete_volumes: bool,
-) {
+) -> anyhow::Result<()> {
     let base = crate::network::address::authority(&conn.host, conn.port);
-    let client = match crate::network::agent_client::build_agent_client(
+    let client = crate::network::agent_client::build_agent_client(
         conn.tls_fingerprint.as_deref(),
-        std::time::Duration::from_secs(60),
-    ) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!("agent_teardown {stack_name}: client build failed: {e}");
-            return;
-        }
-    };
-    match client
+        crate::deploy::placement::DOWN_TIMEOUT,
+    )?;
+    let answer = client
         .post(format!("https://{base}/api/v1/agent/stop"))
         .header("Authorization", format!("Bearer {}", conn.token))
         // The service is being deleted: remove the agent's stack dir too, and
@@ -3269,12 +3545,15 @@ async fn agent_teardown(
             "remove_dir": true,
         }))
         .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => tracing::info!("agent stack {stack_name} down"),
-        Ok(r) => tracing::warn!("agent stop {stack_name}: HTTP {}", r.status()),
-        Err(e) => tracing::warn!("agent stop {stack_name} unreachable: {e}"),
+        .await?;
+    let status = answer.status();
+    if !status.is_success() {
+        let text = answer.text().await.unwrap_or_default();
+        if !crate::deploy::placement::nothing_to_stop(&text) {
+            anyhow::bail!("{status}: {}", crate::deploy::placement::agent_error(&text));
+        }
     }
+    tracing::info!("agent stack {stack_name} down");
     let _ = client
         .post(format!("https://{base}/api/v1/agent/files"))
         .header("Authorization", format!("Bearer {}", conn.token))
@@ -3284,6 +3563,7 @@ async fn agent_teardown(
         }))
         .send()
         .await;
+    Ok(())
 }
 
 /// Whether a deploy of the service is running. Same two hours as the updates
@@ -3492,30 +3772,63 @@ pub async fn remove(
     // Tear down the stack on every server the service occupies. Remote agents
     // get agent_teardown (compose down [-v] + stack dir + Traefik file); a local
     // node gets the in-process docker teardown.
+    // Asked for when that server is gone for good.
+    let force = params.get("force").is_some_and(|v| v == "true");
     let mut had_local = false;
     for sid in &server_ids {
         let conn: Option<crate::api::servers::AgentConn> = if sid == "local" || sid.is_empty() {
             None
         } else {
-            let is_remote = {
+            let (is_remote, known) = {
                 let db = state
                     .db
                     .lock()
                     .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-                db.query_row("SELECT is_local FROM servers WHERE id = ?1", [sid], |r| {
-                    r.get::<_, bool>(0)
-                })
-                .map(|local| !local)
-                .unwrap_or(false)
+                let known =
+                    db.query_row("SELECT COUNT(*) FROM servers WHERE id = ?1", [sid], |r| {
+                        r.get::<_, i64>(0)
+                    })? > 0;
+                (crate::deploy::placement::is_remote(&db, sid), known)
             };
+            // Never on to this server instead: its stack of that name is
+            // another service's.
+            if is_remote && !known {
+                tracing::warn!("{stack_name} was on server {sid}, which Pier no longer has");
+                continue;
+            }
             if is_remote {
-                crate::api::servers::get_server_info(&state, sid).ok()
+                Some(crate::api::servers::get_server_info(&state, sid)?)
             } else {
                 None
             }
         };
         match conn {
-            Some(c) => agent_teardown(&c, &stack_name, &id, delete_volumes).await,
+            Some(c) => {
+                if let Err(e) = agent_teardown(&c, &stack_name, &id, delete_volumes).await {
+                    if !force {
+                        return Err(AppError::OperationFailed(crate::i18n::te_args(
+                            "errors.resources.not_removed_there",
+                            &[("error", &e.to_string())],
+                        )));
+                    }
+                    tracing::warn!("{stack_name} stays on {}: {e}", c.host);
+                    continue;
+                }
+                // The images built there have no other use. An agent that
+                // knows no jobs built none.
+                if let Err(e) = crate::deploy::remote::run_quietly(
+                    &c,
+                    serde_json::json!({
+                        "kind": "prune_images",
+                        "repository": stack_name,
+                        "keep": [],
+                    }),
+                )
+                .await
+                {
+                    tracing::info!("Images of {stack_name} on {}: {e}", c.host);
+                }
+            }
             None => {
                 had_local = true;
                 // Before `down`, which only knows the containers in the
@@ -3546,7 +3859,19 @@ pub async fn remove(
 
     // Remove the local stack directory if a local node existed (agents drop
     // their own dirs inside agent_teardown).
-    if had_local {
+    // Of an app on another server, this one keeps the Dockerfile, the `.env`
+    // and the deploy key. The folder may be shared with a service of the same
+    // name in another project.
+    let shares_name = with_db(&state, |db| {
+        let mut stmt = db.prepare("SELECT name FROM services WHERE id <> ?1")?;
+        let names = stmt
+            .query_map([&id], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(names
+            .iter()
+            .any(|n| format!("pier-{}", n.to_lowercase().replace(' ', "-")) == stack_name))
+    })?;
+    if had_local || !shares_name {
         match docker::compose::remove_stack(&stack_name, &state.config).await {
             Ok(()) => tracing::info!("Stack {stack_name} directory removed"),
             Err(e) => tracing::warn!("Stack {stack_name} dir remove failed: {e}"),
@@ -3684,6 +4009,10 @@ pub async fn start(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    crate::i18n::to_the_end(start_service(state, id)).await?
+}
+
+async fn start_service(state: SharedState, id: String) -> AppResult<Json<serde_json::Value>> {
     let _guard = crate::healing::guard::lock(&id).await;
     let (name, yaml) = {
         let db = state
@@ -3784,6 +4113,10 @@ pub async fn restart(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    crate::i18n::to_the_end(restart_service(state, id)).await?
+}
+
+async fn restart_service(state: SharedState, id: String) -> AppResult<Json<serde_json::Value>> {
     let _guard = crate::healing::guard::lock(&id).await;
     let (name, yaml) = {
         let db = state
@@ -4472,6 +4805,9 @@ pub async fn load_balance(
     Json(body): Json<LoadBalanceRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    if crate::deploy::placement::app_server(&state, &id).is_some() {
+        crate::deploy::placement::require_here(&state, &id)?;
+    }
     // ── Step 1. Read service row ──────────────────────────────────
     #[allow(clippy::type_complexity)]
     let (
@@ -4706,6 +5042,10 @@ pub async fn load_balance(
         )));
     }
 
+    let targets: Vec<&str> = distribution.iter().map(|s| s.server_id.as_str()).collect();
+    let stack = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    check_stack_name(&state, &id, &stack, &targets, false)?;
+
     // Resolve server info once per unique server_id
     let mut server_info: std::collections::HashMap<
         String,
@@ -4747,7 +5087,11 @@ pub async fn load_balance(
 
     // A built image exists only on the main server, where the pipeline built
     // it; another server could not start a replica of it.
-    if matches!(source, ScaleSource::Built(_)) && server_info.values().any(|info| !info.3) {
+    let from_git = git_repo_url
+        .as_deref()
+        .is_some_and(|u| !u.trim().is_empty());
+    let elsewhere = server_info.values().any(|info| !info.3);
+    if (from_git || matches!(source, ScaleSource::Built(_))) && elsewhere {
         return Err(AppError::BadRequest(crate::i18n::te(
             "errors.resources.built_scale_local_only",
         )));
@@ -4985,6 +5329,14 @@ pub async fn load_balance(
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        // A repository set while the replicas were starting would now be an app
+        // on another server, put there without an administrator.
+        if elsewhere {
+            db.execute(
+                "UPDATE services SET git_repo_url = NULL WHERE id = ?1",
+                [&id],
+            )?;
+        }
         db.execute(
             "UPDATE services SET replicas = ?1, lb_strategy = ?2, lb_sticky_cookie = ?3,
                                  updated_at = datetime('now')
@@ -5544,6 +5896,8 @@ pub async fn update_git_config(
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+
+    require_admin_elsewhere(&db, &user, &id)?;
 
     // Normalize blank → NULL so an empty root/watch means "repo root" and
     // "watch everything" (the back-compat defaults), not a literal empty path.
@@ -6821,6 +7175,7 @@ pub async fn rename(
 
     let old_stack = format!("pier-{}", old_name.to_lowercase().replace(' ', "-"));
     let new_stack = format!("pier-{new_name}");
+    check_stack_name(&state, &id, &new_stack, &[], false)?;
 
     tracing::info!(
         "Renaming resource '{old_name}' → '{new_name}' (stack: {old_stack} → {new_stack})"

@@ -4,7 +4,8 @@ use std::io::Write;
 use anyhow::Result;
 use flate2::write::GzEncoder;
 use flate2::Compression;
-use tokio::process::Command;
+
+use crate::docker::container_on::Container;
 
 /// Identity of one logical database inside a DB instance, sourced from the
 /// `database_credentials` SQLite table.
@@ -182,17 +183,6 @@ pub fn supports_per_db_backup(catalog_id: &str) -> bool {
     )
 }
 
-async fn docker_exec(container: &str, argv: &[String]) -> Result<Vec<u8>> {
-    let mut args = vec!["exec".to_string(), container.to_string()];
-    args.extend(argv.iter().cloned());
-    let output = Command::new("docker").args(&args).output().await?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        anyhow::bail!("docker exec failed: {stderr}");
-    }
-    Ok(output.stdout)
-}
-
 fn gzip_bytes(input: &[u8]) -> Result<Vec<u8>> {
     let mut enc = GzEncoder::new(Vec::new(), Compression::default());
     enc.write_all(input)?;
@@ -204,7 +194,7 @@ fn gzip_bytes(input: &[u8]) -> Result<Vec<u8>> {
 /// archives, where entries stay uncompressed because the whole tar is
 /// wrapped in a single GzEncoder.
 async fn execute_db_dump_raw(
-    container_name: &str,
+    container: &Container,
     catalog_id: &str,
     env_vars: &HashMap<String, String>,
     cred: Option<&DbCredential>,
@@ -212,7 +202,7 @@ async fn execute_db_dump_raw(
 ) -> Result<Vec<u8>> {
     let argv = per_db_dump_args(catalog_id, env_vars, cred, db_name)
         .ok_or_else(|| anyhow::anyhow!("per-DB backup not supported for {catalog_id}"))?;
-    docker_exec(container_name, &argv).await
+    container.output(&argv).await
 }
 
 /// Execute a backup for a single logical database inside the container.
@@ -221,13 +211,13 @@ async fn execute_db_dump_raw(
 /// - MySQL/MariaDB: plain SQL gzipped in Rust via `flate2`.
 /// - MongoDB: raw mongodump archive (already gzipped via `--gzip`).
 pub async fn execute_db_backup(
-    container_name: &str,
+    container: &Container,
     catalog_id: &str,
     env_vars: &HashMap<String, String>,
     cred: Option<&DbCredential>,
     db_name: &str,
 ) -> Result<Vec<u8>> {
-    let raw = execute_db_dump_raw(container_name, catalog_id, env_vars, cred, db_name).await?;
+    let raw = execute_db_dump_raw(container, catalog_id, env_vars, cred, db_name).await?;
     match per_db_dump_format(catalog_id) {
         Some(PerDbDumpFormat::PgCustom) | Some(PerDbDumpFormat::MongoArchive) => Ok(raw),
         Some(PerDbDumpFormat::SqlGzipped) => gzip_bytes(&raw),
@@ -247,13 +237,13 @@ pub async fn execute_db_backup(
 /// For MongoDB: runs a single `mongodump --gzip --archive` over the whole
 /// instance (credentials list is ignored).
 pub async fn execute_cluster_backup(
-    container_name: &str,
+    container: &Container,
     catalog_id: &str,
     env_vars: &HashMap<String, String>,
     credentials: &[DbCredential],
 ) -> Result<Vec<u8>> {
     if catalog_id == "mongodb" {
-        return docker_exec(container_name, &mongo_dump_args(env_vars)).await;
+        return container.output(&mongo_dump_args(env_vars)).await;
     }
 
     if !supports_per_db_backup(catalog_id) {
@@ -271,14 +261,8 @@ pub async fn execute_cluster_backup(
     let mut builder = tar::Builder::new(gz);
 
     for cred in credentials {
-        let dump = execute_db_dump_raw(
-            container_name,
-            catalog_id,
-            env_vars,
-            Some(cred),
-            &cred.db_name,
-        )
-        .await?;
+        let dump =
+            execute_db_dump_raw(container, catalog_id, env_vars, Some(cred), &cred.db_name).await?;
         let mut header = tar::Header::new_gnu();
         header.set_size(dump.len() as u64);
         header.set_mode(0o644);

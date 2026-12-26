@@ -584,6 +584,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
+  target_server_app_hint: "O app é compilado e roda no servidor escolhido. As chaves do Git ficam no principal. Só administradores podem escolher outro servidor."
   page_title: Implantar recurso
   deploy_heading: Implantar
   loading_template: Carregando template...
@@ -644,7 +645,6 @@ resources_create:
   local_dash_suffix: "— local"
   offline_suffix: "[offline]"
   target_server_hint: Servidor onde o recurso será implantado
-  target_server_local_only: "Este tipo de serviço é compilado e executado no servidor principal. A implantação em outro servidor ainda não é suportada."
   host_port_label: Porta do host (opcional)
   host_port_auto_placeholder: auto
   host_port_hint: "Deixe vazio para automático: o Pier tenta a porta padrão (por exemplo, 5432 para Postgres) e, se estiver ocupada, usa uma do seu pool."
@@ -673,6 +673,10 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  delete_only_here: "Excluir do Pier mesmo que o outro servidor não responda. Os contêineres e volumes ficam lá."
+  runs_on: "Roda em %{server}"
+  remote_containers: "Contêineres"
+  remote_no_containers: "Nenhum contêiner neste servidor"
   sleeping_hint: "Parado por falta de uso. A próxima visita o inicia."
   auto_sleep: "Dormir quando ocioso"
   auto_sleep_desc: "Para o contêiner após esse tempo sem tráfego; a próxima visita o inicia e espera por ele. Robôs e monitores de disponibilidade o acordam, e um formulário enviado enquanto ele dorme precisa ser reenviado. Não use em apps que trabalham em segundo plano."
@@ -2635,6 +2639,16 @@ errors:
     setup_already_completed: A configuração inicial já foi concluída
     invalid_credentials: Credenciais inválidas
   resources:
+    not_removed_there: "O outro servidor não removeu o serviço, então ele continua no Pier: %{error}"
+    agent_too_old: "O agente em %{host} é de uma versão antiga que não faz isso. Atualize o agente nesse servidor e tente de novo."
+    agent_restarted: "O agente em %{host} reiniciou antes de terminar o trabalho. Tente de novo."
+    remote_compose_build: "O serviço %{service} tem uma seção build, e um compose colado vem sem os arquivos para compilar. Use uma imagem ou implante a partir de um repositório Git."
+    remote_port_taken: "Outro serviço deste painel já usa estas portas do host: %{ports}. Escolha outras no arquivo compose."
+    remote_compose_rollback: "Um serviço compose em outro servidor não tem versão anterior para voltar. Implante o commit antigo."
+    remote_requires_admin: "Só um administrador pode colocar um app em outro servidor ou mudar o que ele roda lá"
+    server_not_an_agent: "Esse servidor é outro painel Pier, não um agente. Crie o app naquele painel."
+    remote_name_taken: "Esse servidor já tem um serviço que usa o nome %{name}. Escolha outro nome."
+    remote_dockerfile_name: "Em outro servidor, o arquivo precisa se chamar Dockerfile. Ele pode estar em qualquer pasta do repositório."
     name_required: Informe o nome
     name_unsafe_chars: "O nome não pode conter / ou \\, caracteres de controle nem começar com ponto"
     linked_db_invalid: Opção de banco de dados desconhecida
@@ -2706,6 +2720,7 @@ errors:
     port_range_narrow_conflict: "Não é possível reduzir o intervalo de portas para %{start}-%{end}: há serviços usando portas fora do novo intervalo [%{services}]"
     has_services: "Serviços neste projeto: %{count}. Exclua-os primeiro."
   servers:
+    server_in_use: "Este servidor ainda tem serviços: %{names}. Exclua-os primeiro."
     name_required: Informe o nome
     host_required_for_agent: Informe o host do agente
     url_required_for_peer: Informe a URL do peer

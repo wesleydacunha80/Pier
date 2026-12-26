@@ -162,24 +162,20 @@ async fn run_single_backup(state: &SharedState, due: &DueSchedule) -> anyhow::Re
         )?;
     }
 
-    // 4. Execute dump (per-DB or cluster-wide)
-    let container_name = format!("pier-{name}");
-    let dump_result = match &due.database_name {
-        Some(db_name) => {
+    // 4. Execute dump (per-DB or cluster-wide), where the service runs. A
+    // server that cannot be looked up fails this backup, not just this run.
+    let container = crate::docker::container_on::Container::of(state, &due.service_id, &name);
+    let dump_result = match (&due.database_name, container) {
+        (_, Err(e)) => Err(anyhow::anyhow!("{e}")),
+        (Some(db_name), Ok(container)) => {
             let creds = load_db_credentials(state, &due.service_id)?;
             let cred = creds.iter().find(|c| &c.db_name == db_name);
-            super::executor::execute_db_backup(
-                &container_name,
-                &catalog_id,
-                &env_vars,
-                cred,
-                db_name,
-            )
-            .await
+            super::executor::execute_db_backup(&container, &catalog_id, &env_vars, cred, db_name)
+                .await
         }
-        None => {
+        (None, Ok(container)) => {
             let creds = load_db_credentials(state, &due.service_id)?;
-            super::executor::execute_cluster_backup(&container_name, &catalog_id, &env_vars, &creds)
+            super::executor::execute_cluster_backup(&container, &catalog_id, &env_vars, &creds)
                 .await
         }
     };

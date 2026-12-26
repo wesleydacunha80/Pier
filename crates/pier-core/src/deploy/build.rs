@@ -280,19 +280,7 @@ pub fn generate_compose_for_image(
 /// The Docker network a service is attached to: its project network, or
 /// `pier-net` when it has none.
 pub(crate) fn service_network_name(state: &AppState, service_id: &str) -> String {
-    state
-        .db
-        .lock()
-        .ok()
-        .and_then(|db| {
-            db.query_row(
-                "SELECT n.name FROM networks n JOIN services s ON s.network_id = n.id WHERE s.id = ?1",
-                [service_id],
-                |row| row.get::<_, String>(0),
-            )
-            .ok()
-        })
-        .unwrap_or_else(|| "pier-net".to_string())
+    super::project_network_for(state, service_id)
 }
 
 /// The replica plan of a service scaled through the load balancer, read back
