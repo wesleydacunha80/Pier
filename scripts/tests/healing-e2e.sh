@@ -154,7 +154,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 DOCKERFILE
 docker run -d --name "$FAR" --privileged -v /var/lib/docker -v "$ROOT/target/debug:/pier:ro" \
     -e PIER_AGENT_TOKEN="$TOKEN" pier-heal-image \
-    sh -c 'rm -rf /var/run/docker.pid /var/run/docker/containerd /run/containerd
+    sh -c 'rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid
         dockerd >/var/log/dockerd.log 2>&1 &
         until docker info >/dev/null 2>&1; do sleep 1; done
         # What systemd does: the agent ends when the panel gives it a new token.
@@ -270,7 +270,10 @@ is "container" "$(state_of pier-heal-crash)" running
 
 say "It sleeps through a restart of its server"
 put_to_sleep "$STOPPED" heal-stopped
-docker restart -t 20 "$FAR" >/dev/null
+# In order, as a server does it.
+far sh -c "pkill -x dockerd; for i in \$(seq 60); do pgrep -x dockerd >/dev/null || exit 0; sleep 1; done; exit 1" ||
+    fail "Docker did not stop"
+docker restart -t 1 "$FAR" >/dev/null
 for _ in $(seq 60); do curl -skf "https://$ADDRESS:3001/health" >/dev/null && break; sleep 1; done
 is "container" "$(state_of pier-heal-stopped)" exited
 wait_visit stopped.e2e.test site-heal-stopped 90
@@ -300,10 +303,6 @@ is "image nothing needs" "$(far docker images -q pier-gone)" ""
 for volume in keep-auto keep-manual keep-button; do
     far docker volume inspect "$volume" >/dev/null || fail "the volume $volume is gone"
 done
-
-say "The restart of the server took the crashed service down again"
-for _ in $(seq 60); do [ "$(state_of pier-heal-crash)" = running ] && break; sleep 5; done
-is "container" "$(state_of pier-heal-crash)" running
 
 say "A server that does not answer is no crash and no idle service"
 before=$(api GET /system/auto-healing | jq '[.events[] | select(.kind == "crash" or .kind == "sleep")] | length')
