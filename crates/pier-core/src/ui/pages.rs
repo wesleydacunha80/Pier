@@ -407,7 +407,7 @@ pub async fn updates_page(
             page => "updates",
             version => env!("CARGO_PKG_VERSION"),
             self_update_disabled => crate::api::system::self_update_disabled(),
-            pier_run => pier_run,
+            pier_run => minijinja::Value::from_serialize(&pier_run),
         },
     )
 }
