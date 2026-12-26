@@ -157,10 +157,10 @@
         <button x-show="resource.category === 'database'" @click="tab = 'databases'; loadDatabases()"
                 :class="tab === 'databases' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
                 class="px-4 py-2 text-sm font-medium border-b-2 transition-colors">{{ t('resources_detail.tab_databases') }}</button>
-        <button x-show="resource.category === 'database'" @click="tab = 'data'; loadDataTab()"
+        <button x-show="resource.category === 'database' && !resource.remote" @click="tab = 'data'; loadDataTab()"
                 :class="tab === 'data' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
                 class="px-4 py-2 text-sm font-medium border-b-2 transition-colors">{{ t('resources_detail.tab_data') }}</button>
-        <button x-show="['redis','valkey'].includes((resource.catalog_id||'').toLowerCase())" @click="tab = 'monitor'"
+        <button x-show="['redis','valkey'].includes((resource.catalog_id||'').toLowerCase()) && !resource.remote" @click="tab = 'monitor'"
                 :class="tab === 'monitor' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
                 class="px-4 py-2 text-sm font-medium border-b-2 transition-colors">{{ t('resources_detail.tab_monitor') }}</button>
         <button @click="tab = 'env'" :class="tab === 'env' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
@@ -1798,7 +1798,7 @@ NODE_ENV=production"></textarea>
                     <span class="text-xs text-gray-400" x-text="'(' + ciDeployments.length + ')'"></span>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button @click="rollbackDeploy()" x-show="ciDeployments.some(d => d.status === 'success')"
+                    <button @click="rollbackDeploy()" x-show="ciDeployments.some(d => d.status === 'success') && !(resource.remote && gitConfig.build_strategy === 'docker-compose')"
                             class="px-3 py-1 text-xs font-medium rounded-lg bg-yellow-100 dark:bg-yellow-600/20 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-200 dark:hover:bg-yellow-600/30 transition-colors">
                         {{ t('resources_detail.rollback') }}
                     </button>

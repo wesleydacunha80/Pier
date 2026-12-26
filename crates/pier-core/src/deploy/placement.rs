@@ -70,16 +70,16 @@ pub(crate) fn remote_servers(state: &SharedState, service_id: &str) -> Vec<Strin
         .collect()
 }
 
-/// The remote server of a service that is a user's own stack or build, whole
-/// on that one server.
+/// The other server a service is on, when all of it is there.
+pub(crate) fn single_remote(state: &SharedState, service_id: &str) -> Option<String> {
+    let mut nodes = of(state, service_id)?.nodes;
+    let node = nodes.pop()?;
+    (nodes.is_empty() && node.remote).then_some(node.server_id)
+}
+
+/// The remote server of a service that is a user's own stack or build.
 pub(crate) fn app_server(state: &SharedState, service_id: &str) -> Option<String> {
-    let placement = of(state, service_id)?;
-    match placement.nodes.as_slice() {
-        [node] if node.remote && super::remote::is_app(state, service_id) => {
-            Some(node.server_id.clone())
-        }
-        _ => None,
-    }
+    single_remote(state, service_id).filter(|_| super::remote::is_app(state, service_id))
 }
 
 /// Refuse what is only done with this server's Docker.

@@ -2,6 +2,7 @@ pub mod auth;
 pub mod cleanup;
 pub mod compose;
 pub mod compose_service;
+pub(crate) mod container_on;
 pub mod containers;
 pub mod deploy_reconcile;
 pub mod events;

@@ -220,7 +220,6 @@ pub async fn run_pipeline_with_id(
                     state: &state,
                     conn: &conn,
                     service_id: &service_id,
-                    deploy_id: &deploy_id,
                     svc: &svc,
                     stack_name: &stack_name,
                     image_tag: &image_tag,

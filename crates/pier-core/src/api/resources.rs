@@ -785,8 +785,6 @@ pub(crate) async fn check_app_target(
              WHERE s.id <> ?2 AND (s.server_id = ?1
                 OR EXISTS (SELECT 1 FROM service_replicas r
                            WHERE r.service_id = s.id AND r.server_id = ?1)
-                OR EXISTS (SELECT 1 FROM service_moves m
-                           WHERE m.service_id = s.id AND m.source_id = ?1)
                 OR instr(COALESCE(s.cluster_config_json, ''), ?1) > 0)",
         )?;
         let names = stmt

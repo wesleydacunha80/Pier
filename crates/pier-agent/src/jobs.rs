@@ -1,5 +1,5 @@
 //! Long and large work for the panel: image builds, compose stacks with their
-//! source, commands with input and output, volume copies.
+//! source, and commands with input and output.
 //!
 //! Protocol (all under `/api/v1/agent/jobs/{id}`, `id` chosen by the panel):
 //!
@@ -39,9 +39,6 @@ const KEEP: Duration = Duration::from_secs(60 * 60);
 const MAX_RUN: Duration = Duration::from_secs(6 * 60 * 60);
 /// Space an upload has to leave on the disk.
 const DISK_RESERVE: u64 = 1024 * 1024 * 1024;
-/// Has GNU tar; the panel uses the same one, so both sides write the same
-/// bytes for the same files.
-const VOLUME_IMAGE: &str = "debian:bookworm-slim";
 
 pub type Jobs = Mutex<HashMap<String, Arc<Job>>>;
 
@@ -117,20 +114,6 @@ pub enum Spec {
         container: String,
         argv: Vec<String>,
     },
-    /// Write a volume to the output, as a tar. `size` is what `VolumeHash`
-    /// measured, to know beforehand whether it fits on the disk.
-    VolumeExport { volume: String, size: u64 },
-    /// Fill a new volume from the input. Refused when it already holds files.
-    VolumeImport {
-        volume: String,
-        #[serde(default)]
-        labels: HashMap<String, String>,
-    },
-    /// Size and SHA-256 of what `VolumeExport` would write.
-    VolumeHash { volume: String },
-    /// Remove these volumes. One that a container still uses stays, and fails
-    /// the job.
-    RemoveVolumes { volumes: Vec<String> },
     /// Remove the images of a repository, but the tags in `keep`.
     PruneImages { repository: String, keep: Vec<String> },
 }
@@ -146,11 +129,6 @@ impl Job {
             inner.log.push_str(line);
             inner.log.push('\n');
         }
-    }
-
-    /// Name of the container a volume copy runs in, to stop it by.
-    fn helper(&self) -> String {
-        format!("pier-job-{}", self.id)
     }
 
     fn input(&self) -> Option<PathBuf> {
@@ -424,49 +402,6 @@ pub async fn unpack(job: &Job, archive: &FsPath, into: &FsPath) -> Result<(), St
     .map_err(|e| format!("unpack: {e}"))
 }
 
-fn volume_name_ok(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-}
-
-async fn volume_exists(name: &str) -> Result<bool, String> {
-    Command::new("docker")
-        .args(["volume", "inspect", name])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await
-        .map(|s| s.success())
-        .map_err(|e| format!("docker: {e}"))
-}
-
-/// `tar` over a volume, writing the same bytes every time for the same files.
-fn volume_tar(job: &Job, volume: &str) -> Command {
-    let mut cmd = Command::new("docker");
-    cmd.args(["run", "--rm", "--name", &job.helper()])
-        .args(["--network", "none", "-v"])
-        .arg(format!("{volume}:/v:ro"))
-        .args([
-            VOLUME_IMAGE,
-            "tar",
-            "--sort=name",
-            "--numeric-owner",
-            "--format=posix",
-            "--pax-option=exthdr.name=%d/PaxHeaders/%f,delete=atime,delete=ctime",
-            "--xattrs",
-            "--xattrs-include=user.*",
-            "-C",
-            "/v",
-            "-cf",
-            "-",
-            ".",
-        ]);
-    cmd
-}
-
 async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
     match spec {
         Spec::Build {
@@ -544,74 +479,6 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
             job.pipe(&mut cmd, input.as_deref(), Some(&job.dir.join("output")))
                 .await
         }
-        Spec::VolumeExport { volume, size } => {
-            existing_volume(&volume).await?;
-            if !has_room(&state.data_dir, size) {
-                return Err("not enough free disk space on the server".into());
-            }
-            job.pipe(
-                &mut volume_tar(job, &volume),
-                None,
-                Some(&job.dir.join("output")),
-            )
-            .await
-        }
-        Spec::VolumeHash { volume } => {
-            existing_volume(&volume).await?;
-            job.pipe(&mut volume_tar(job, &volume), None, None).await
-        }
-        Spec::VolumeImport { volume, labels } => {
-            if !volume_name_ok(&volume) {
-                return Err("invalid volume name".into());
-            }
-            let input = job.input().ok_or("no volume contents were sent")?;
-            // Never on top of data: whoever wants this name back removes the
-            // old volume first.
-            if volume_exists(&volume).await? {
-                return Err(format!("the volume {volume} already exists on this server"));
-            }
-            let mut create = Command::new("docker");
-            create.args(["volume", "create"]);
-            for (key, value) in &labels {
-                create.arg("--label").arg(format!("{key}={value}"));
-            }
-            job.step(create.arg(&volume)).await?;
-            let mut cmd = Command::new("docker");
-            cmd.args(["run", "--rm", "-i", "--name", &job.helper()])
-                .args(["--network", "none", "-v"])
-                .arg(format!("{volume}:/v"))
-                .args([
-                    VOLUME_IMAGE,
-                    "tar",
-                    "--numeric-owner",
-                    "--same-owner",
-                    "--xattrs",
-                    "--xattrs-include=user.*",
-                    "-p",
-                    "-C",
-                    "/v",
-                    "-xf",
-                    "-",
-                ]);
-            let filled = job.pipe(&mut cmd, Some(&input), None).await;
-            if filled.is_err() {
-                // Made just above, so there is nothing of anybody in it.
-                remove_volume(&volume).await;
-            }
-            filled
-        }
-        Spec::RemoveVolumes { volumes } => {
-            for volume in &volumes {
-                if !volume_name_ok(volume) {
-                    return Err("invalid volume name".into());
-                }
-                if volume_exists(volume).await? {
-                    job.step(Command::new("docker").args(["volume", "rm", volume]))
-                        .await?;
-                }
-            }
-            Ok(())
-        }
         Spec::PruneImages { repository, keep } => {
             if !repository.starts_with("pier-") {
                 return Err("not an image of a Pier service".into());
@@ -635,24 +502,6 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
             Ok(())
         }
     }
-}
-
-async fn existing_volume(volume: &str) -> Result<(), String> {
-    // `docker run -v` would create it, and the copy would be of nothing.
-    if volume_name_ok(volume) && volume_exists(volume).await? {
-        Ok(())
-    } else {
-        Err(format!("the volume {volume} does not exist on this server"))
-    }
-}
-
-async fn remove_volume(volume: &str) {
-    let _ = Command::new("docker")
-        .args(["volume", "rm", volume])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await;
 }
 
 // ---------------------------------------------------------------------------
@@ -949,13 +798,6 @@ pub fn busy(state: &SharedState) -> bool {
 /// TERM to the whole group, so compose's and buildx's children end too, and
 /// KILL when that was not enough.
 async fn stop_process(job: &Job) {
-    // Ending `docker run` leaves its container.
-    let _ = Command::new("docker")
-        .args(["rm", "-f", &job.helper()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .await;
     for (signal, wait) in [("-TERM", 10u32), ("-KILL", 3)] {
         let Some(pid) = job.lock().pid else { return };
         let _ = Command::new("kill")
@@ -1027,14 +869,6 @@ mod tests {
     }
 
     #[test]
-    fn volume_names_are_not_options_or_paths() {
-        assert!(volume_name_ok("pier-db_data"));
-        for bad in ["", "-v", "/etc", "a/b", "a:b"] {
-            assert!(!volume_name_ok(bad), "{bad}");
-        }
-    }
-
-    #[test]
     fn specs_are_read_by_kind() {
         let spec: Spec = serde_json::from_str(
             r#"{"kind":"compose","stack_name":"pier-web","compose_yaml":"services:\n"}"#,
@@ -1042,8 +876,9 @@ mod tests {
         .unwrap();
         assert!(matches!(spec, Spec::Compose(d) if d.stack_name == "pier-web"));
         let spec: Spec =
-            serde_json::from_str(r#"{"kind":"volume_hash","volume":"pier-db_data"}"#).unwrap();
-        assert!(matches!(spec, Spec::VolumeHash { .. }));
+            serde_json::from_str(r#"{"kind":"exec","container":"pier-db","argv":["psql"]}"#)
+                .unwrap();
+        assert!(matches!(spec, Spec::Exec { container, .. } if container == "pier-db"));
         assert!(serde_json::from_str::<Spec>(r#"{"kind":"anything"}"#).is_err());
     }
 }

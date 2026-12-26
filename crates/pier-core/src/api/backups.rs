@@ -7,6 +7,7 @@ use serde::Deserialize;
 use crate::auth::middleware::AuthUser;
 use crate::auth::rbac::{enforce_resource_role, ProjectRole};
 use crate::backup::executor::DbCredential;
+use crate::docker::container_on::Container;
 use crate::backup::scheduler::{build_s3_key, load_db_credentials};
 use crate::error::{AppError, AppResult};
 use crate::scheduler::cron_utils;
@@ -605,7 +606,13 @@ pub async fn trigger_backup(
     let ran_schedule = q.schedule_id.clone();
 
     tokio::spawn(async move {
-        let container_name = format!("pier-{name}");
+        let container = match Container::of(&state2, &service_id_for_creds, &name) {
+            Ok(c) => c,
+            Err(e) => {
+                mark_failed(&state2, &bid, &e.to_string());
+                return;
+            }
+        };
         let dump_result = match &db_name_opt {
             Some(db_name) => {
                 let creds = match load_db_credentials(&state2, &service_id_for_creds) {
@@ -617,7 +624,7 @@ pub async fn trigger_backup(
                 };
                 let cred = creds.iter().find(|c| &c.db_name == db_name);
                 crate::backup::executor::execute_db_backup(
-                    &container_name,
+                    &container,
                     &catalog_id_str,
                     &env_vars,
                     cred,
@@ -634,7 +641,7 @@ pub async fn trigger_backup(
                     }
                 };
                 crate::backup::executor::execute_cluster_backup(
-                    &container_name,
+                    &container,
                     &catalog_id_str,
                     &env_vars,
                     &creds,
@@ -889,7 +896,7 @@ pub async fn restore_backup(
     let decrypted_env = crate::crypto::decrypt_env_json(env_json.as_deref());
     let env_vars: std::collections::HashMap<String, String> =
         serde_json::from_str(&decrypted_env).unwrap_or_default();
-    let container_name = format!("pier-{name}");
+    let container = Container::of(&state, &service_id, &name)?;
     let fmt = UploadFormat {
         is_gzipped: crate::backup::restore::is_gzipped(&s3_key),
         is_cluster_archive: crate::backup::restore::is_cluster_archive(&s3_key),
@@ -897,7 +904,7 @@ pub async fn restore_backup(
     };
 
     apply_restore(
-        &container_name,
+        &container,
         &catalog_id,
         &env_vars,
         &body.target_database_name,
@@ -997,10 +1004,10 @@ pub async fn restore_database_from_upload(
     let decrypted_env = crate::crypto::decrypt_env_json(env_json.as_deref());
     let env_vars: std::collections::HashMap<String, String> =
         serde_json::from_str(&decrypted_env).unwrap_or_default();
-    let container_name = format!("pier-{name}");
+    let container = Container::of(&state, &id, &name)?;
 
     apply_restore(
-        &container_name,
+        &container,
         &catalog_id,
         &env_vars,
         &dbname,
@@ -1142,7 +1149,7 @@ fn detect_format(filename: &str, catalog_id: &str) -> AppResult<UploadFormat> {
 /// `execute_restore`). Used by both `restore_backup` (S3 source) and
 /// `restore_database_from_upload` (multipart source).
 async fn apply_restore(
-    container_name: &str,
+    container: &Container,
     catalog_id: &str,
     env_vars: &std::collections::HashMap<String, String>,
     target_db: &str,
@@ -1156,7 +1163,7 @@ async fn apply_restore(
         // per-DB. Gzipped archives are handed to mongorestore with `--gzip`
         // so it decompresses on the fly.
         return crate::backup::restore::execute_mongo_restore(
-            container_name,
+            container,
             env_vars,
             target_db,
             fmt.is_gzipped,
@@ -1183,7 +1190,7 @@ async fn apply_restore(
         (fmt.is_pg_custom, unpacked)
     };
     crate::backup::restore::execute_restore(
-        container_name,
+        container,
         catalog_id,
         env_vars,
         target_db,

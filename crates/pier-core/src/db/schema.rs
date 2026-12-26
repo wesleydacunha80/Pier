@@ -1731,28 +1731,6 @@ const MIGRATIONS: &[&str] = &[
         tx_bytes  INTEGER NOT NULL
     );
     "#,
-    // Migration 78: services moved to another server with their data (see
-    // `moves.rs`). A row outlives the move: the old copy stays on `source_id`
-    // until somebody removes it, and what it takes to put the service back is
-    // stored before anything is touched. Server ids have no foreign key: a
-    // removed server must not take the record with it.
-    r#"
-    CREATE TABLE IF NOT EXISTS service_moves (
-        id           TEXT PRIMARY KEY NOT NULL,
-        service_id   TEXT NOT NULL REFERENCES services(id) ON DELETE CASCADE,
-        source_id    TEXT NOT NULL,
-        target_id    TEXT NOT NULL,
-        phase        TEXT NOT NULL,
-        volumes      TEXT NOT NULL DEFAULT '[]',
-        made         TEXT NOT NULL DEFAULT '[]',
-        before       TEXT NOT NULL DEFAULT '{}',
-        log          TEXT NOT NULL DEFAULT '',
-        error        TEXT,
-        created_at   TEXT NOT NULL DEFAULT (datetime('now')),
-        finished_at  TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_service_moves_service ON service_moves(service_id);
-    "#,
 ];
 
 /// One-time cleanup of `port_allocations` rows that repeat a container port.

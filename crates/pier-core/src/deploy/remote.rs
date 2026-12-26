@@ -215,6 +215,7 @@ impl Job {
         .json(spec);
         answer(&self.conn, start).await?;
 
+        let mut pause = Duration::from_millis(150);
         let mut offset = 0u64;
         let mut heard = Instant::now();
         let mut told = false;
@@ -272,7 +273,9 @@ impl Job {
                 Some("cancelled") => bail!("cancelled"),
                 _ => {}
             }
-            tokio::time::sleep(POLL).await;
+            // Many jobs are over at once.
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(POLL);
         }
     }
 
@@ -767,7 +770,11 @@ fn add_dir<W: std::io::Write>(
 
 /// A path for a file on its way to or from an agent.
 pub(crate) fn temp_file(state: &AppState, suffix: &str) -> Result<PathBuf> {
-    let dir = state.config.data_dir.join("tmp");
+    temp_in(&state.config.data_dir, suffix)
+}
+
+pub(crate) fn temp_in(data_dir: &Path, suffix: &str) -> Result<PathBuf> {
+    let dir = data_dir.join("tmp");
     std::fs::create_dir_all(&dir)?;
     Ok(dir.join(format!("{}{suffix}", uuid::Uuid::new_v4())))
 }
