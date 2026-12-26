@@ -1736,7 +1736,7 @@ const MIGRATIONS: &[&str] = &[
     // `containers` are those stopped on the old server, to start again when it
     // fails; `dirty` says the new server may hold a part of a failed copy (2: in
     // a folder that was there before); `old_copy` that the old one still has the
-    // data. No foreign keys: what is left on a server outlives the service.
+    // data, `old_up` its stopped containers. No foreign keys: what is left on a server outlives the service.
     r#"
     CREATE TABLE IF NOT EXISTS service_moves (
         id          TEXT PRIMARY KEY NOT NULL,
@@ -1749,6 +1749,7 @@ const MIGRATIONS: &[&str] = &[
         volumes     TEXT NOT NULL DEFAULT '[]',
         dirty       INTEGER NOT NULL DEFAULT 0,
         old_copy    INTEGER NOT NULL DEFAULT 0,
+        old_up      INTEGER NOT NULL DEFAULT 0,
         log         TEXT NOT NULL DEFAULT '',
         error       TEXT,
         started_at  TEXT NOT NULL DEFAULT (datetime('now')),

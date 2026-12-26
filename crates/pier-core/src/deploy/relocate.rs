@@ -54,6 +54,8 @@ pub(crate) struct Live {
     cancel: AtomicBool,
     /// Decided: it cannot be cancelled any more.
     settled: AtomicBool,
+    /// Only looks or cleans up: the service goes on as usual.
+    aside: AtomicBool,
     log: Mutex<String>,
     servers: [String; 2],
 }
@@ -63,6 +65,7 @@ impl Live {
         Arc::new(Self {
             cancel: AtomicBool::new(false),
             settled: AtomicBool::new(false),
+            aside: AtomicBool::new(false),
             log: Mutex::new(String::new()),
             servers: [from.to_string(), to.to_string()],
         })
@@ -109,7 +112,9 @@ fn under_way() -> MutexGuard<'static, HashMap<String, Arc<Live>>> {
 }
 
 pub(crate) fn is_moving(service_id: &str) -> bool {
-    under_way().contains_key(service_id)
+    under_way()
+        .get(service_id)
+        .is_some_and(|live| !live.aside.load(Ordering::SeqCst))
 }
 
 /// Whether a server is one end of a move.
@@ -132,6 +137,12 @@ impl Entry {
         }
         map.insert(service_id.to_string(), live.clone());
         Some(Self(service_id.to_string()))
+    }
+
+    /// The same for work that leaves the running service alone.
+    fn aside(service_id: &str, live: &Arc<Live>) -> Option<Self> {
+        live.aside.store(true, Ordering::SeqCst);
+        Self::first(service_id, live)
     }
 
     fn left_over(service_id: &str, live: &Arc<Live>) -> Self {
@@ -281,6 +292,10 @@ struct Facts {
     domains: Vec<String>,
 }
 
+fn stack_of(name: &str) -> String {
+    format!("pier-{}", name.to_lowercase().replace(' ', "-"))
+}
+
 fn facts(state: &SharedState, service_id: &str) -> AppResult<Facts> {
     let db = lock(state)?;
     let missing = || {
@@ -397,7 +412,7 @@ impl Move {
             id: uuid::Uuid::new_v4().to_string(),
             state: state.clone(),
             service_id: service_id.to_string(),
-            stack: format!("pier-{}", facts.name.to_lowercase().replace(' ', "-")),
+            stack: stack_of(&facts.name),
             live: Live::new(&from.id, &to.id),
             facts,
             from,
@@ -1228,8 +1243,11 @@ impl Move {
         }
         if let Err(e) = down {
             self.say(&format!(
-                "The old containers are stopped, but were not removed: {e}"
+                "The old containers are stopped, but were not removed: {e}. Pier tries again later."
             ));
+            if let Err(e) = self.note("old_up", &1) {
+                tracing::error!("Old containers of {} stay: {e}", self.stack);
+            }
         }
         if self.to.agent.is_none() {
             super::persist_container_name(&self.state, &self.service_id, &self.stack).await;
@@ -1325,11 +1343,15 @@ impl Move {
 
     /// Wait until the old server answers: without it nothing can be started.
     async fn reach_source(&self) {
-        for turn in 0..360 {
-            if self.containers(&self.from).await.is_ok() {
+        let begun = Instant::now();
+        let mut told = false;
+        while begun.elapsed() < Duration::from_secs(60 * 60) {
+            let asked = tokio::time::timeout(LOOK * 10, self.containers(&self.from)).await;
+            if matches!(asked, Ok(Ok(_))) {
                 return;
             }
-            if turn == 0 {
+            if !told {
+                told = true;
                 self.say("The old server does not answer. Waiting for it, up to an hour...");
             }
             tokio::time::sleep(Duration::from_secs(10)).await;
@@ -1379,8 +1401,8 @@ impl Move {
         if dirty == 0 {
             return Ok(());
         }
-        if !own && self.lives_there().await? {
-            bail!("the old server has no containers of it, so what runs there may be the only one");
+        if !own && !self.lives_here().await? {
+            bail!("the old server has no containers of it, so what is there may be the only one");
         }
         match &self.to.agent {
             // Its folder may hold more than this move put there.
@@ -1410,10 +1432,28 @@ impl Move {
         self.note("dirty", &0)
     }
 
-    /// Only the new server has containers of the service.
-    async fn lives_there(&self) -> Result<bool> {
-        Ok(self.containers(&self.from).await?.is_empty()
-            && !self.containers(&self.to).await?.is_empty())
+    /// Whether the old server has the service's containers. A move that was not
+    /// finished only stops them: without them, its record is not the last word.
+    async fn lives_here(&self) -> Result<bool> {
+        let recorded: String = lock(&self.state)?.query_row(
+            "SELECT CASE phase WHEN 'working' THEN containers ELSE '[]' END
+             FROM service_moves WHERE id = ?1",
+            [&self.id],
+            |row| row.get(0),
+        )?;
+        let recorded: Vec<String> = serde_json::from_str(&recorded)?;
+        // The service can have got another name since.
+        let now = facts(&self.state, &self.service_id).map_err(|e| anyhow!("{e}"))?;
+        let ask = Ask {
+            project: stack_copy::project_of(&stack_of(&now.name)),
+            ..Default::default()
+        };
+        let found = self.survey(&self.from, &ask).await?.containers;
+        Ok(if recorded.is_empty() {
+            !found.is_empty()
+        } else {
+            found.iter().any(|c| recorded.contains(&c.id))
+        })
     }
 
     async fn start_original(&self) -> Result<()> {
@@ -1482,40 +1522,78 @@ impl Move {
             let db = lock(&self.state)?;
             let mut stmt = db.prepare(
                 "SELECT id FROM service_moves WHERE service_id = ?1 AND to_server = ?2
-                 AND stack_name = ?3 AND phase = 'failed' AND dirty <> 0",
+                 AND phase = 'failed' AND dirty <> 0",
             )?;
-            let rows = stmt.query_map(params![self.service_id, self.to.id, self.stack], |row| {
-                row.get(0)
-            })?;
+            let rows = stmt.query_map(params![self.service_id, self.to.id], |row| row.get(0))?;
             rows.collect::<Result<_, _>>()?
         };
-        if failed.is_empty() {
-            return Ok(());
-        }
-        // Its containers would be taken for a part of the copy.
-        crate::api::resources::check_stack_name(
-            &self.state,
-            &self.service_id,
-            &self.stack,
-            &[self.to.id.as_str()],
-            true,
-        )
-        .map_err(|e| anyhow!("{e}"))?;
         for id in failed {
-            let earlier = Move {
-                id,
-                state: self.state.clone(),
-                service_id: self.service_id.clone(),
-                stack: self.stack.clone(),
-                facts: self.facts.clone(),
-                from: self.from.clone(),
-                to: self.to.clone(),
-                live: self.live.clone(),
-            };
-            earlier.clean_target(false).await?;
+            settle(&self.state, &id, self.live.clone()).await?;
         }
         Ok(())
     }
+}
+
+/// What a move that is over could not do then: remove the part of a failed copy
+/// from the new server, or the stopped containers from the old one.
+async fn settle(state: &SharedState, id: &str, live: Arc<Live>) -> Result<()> {
+    let (service_id, stack, from, to, failed, home) = {
+        let db = lock(state)?;
+        let row: (String, String, String, String, bool, String) = db.query_row(
+            "SELECT m.service_id, m.stack_name, m.from_server, m.to_server, m.phase = 'failed',
+                    COALESCE(s.server_id, '')
+             FROM service_moves m JOIN services s ON s.id = m.service_id WHERE m.id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )?;
+        let place = if row.4 { &row.3 } else { &row.2 };
+        // Replicas went there meanwhile.
+        if placement::remote_servers_in(&db, &row.0).contains(place) {
+            bail!("the service runs on that server now");
+        }
+        row
+    };
+    let end = |id: &str| end_of(state, id).map_err(|e| anyhow!("{e}"));
+    let home = end(&home)?;
+    let place = end(if failed { &to } else { &from })?;
+    if home.id == place.id {
+        bail!("the service lives on that server now");
+    }
+    // Its containers would be taken for those of the move.
+    crate::api::resources::check_stack_name(
+        state,
+        &service_id,
+        &stack,
+        &[place.id.as_str()],
+        true,
+    )
+    .map_err(|e| anyhow!("{e}"))?;
+    let (from, to) = if failed { (home, place) } else { (place, home) };
+    let this = Move {
+        id: id.to_string(),
+        state: state.clone(),
+        facts: facts(state, &service_id).map_err(|e| anyhow!("{e}"))?,
+        service_id,
+        stack,
+        from,
+        to,
+        live,
+    };
+    if failed {
+        return this.clean_target(false).await;
+    }
+    this.old_route_gone().await?;
+    this.down_old().await?;
+    this.note("old_up", &0)
 }
 
 /// A folder that goes away with this value.
@@ -1788,7 +1866,7 @@ fn busy() -> AppError {
 /// Say what moving the service to `to` takes, and what is in the way.
 pub(crate) async fn check(state: &SharedState, service_id: &str, to: &str) -> AppResult<Plan> {
     let this = Move::new(state, service_id, to)?;
-    let _entry = Entry::first(service_id, &this.live).ok_or_else(busy)?;
+    let _entry = Entry::aside(service_id, &this.live).ok_or_else(busy)?;
     this.clean_failed().await.map_err(failed)?;
     this.plan().await.map_err(failed)
 }
@@ -1972,7 +2050,7 @@ pub(crate) fn holds_name(db: &Connection, stack: &str, service_id: &str) -> rusq
     db.query_row(
         "SELECT COUNT(*) FROM service_moves m JOIN services s ON s.id = m.service_id
          WHERE m.stack_name = ?1 AND m.service_id <> ?2
-           AND ((m.old_copy = 1 AND m.from_server IN (SELECT id FROM servers))
+           AND (((m.old_copy = 1 OR m.old_up = 1) AND m.from_server IN (SELECT id FROM servers))
                 OR m.phase IN ('working', 'moved')
                 OR (m.phase = 'failed' AND m.dirty <> 0
                     AND m.to_server IN (SELECT id FROM servers)))",
@@ -2024,7 +2102,7 @@ pub(crate) async fn remove_old_copy(
         from,
         to,
     };
-    let _entry = Entry::first(service_id, &this.live).ok_or_else(busy)?;
+    let _entry = Entry::aside(service_id, &this.live).ok_or_else(busy)?;
     // By now the name, and with it the volumes, can be another service's.
     crate::api::resources::check_stack_name(
         state,
@@ -2159,14 +2237,17 @@ pub(crate) fn run_on_boot(state: SharedState) {
             }
             // Its server may be starting too.
             this.reach_source().await;
-            let bare = this.containers(&this.from).await;
-            if bare.is_ok_and(|c| c.is_empty()) && this.lives_there().await.unwrap_or(true) {
+            if !this.lives_here().await.unwrap_or(false) {
                 // As after restoring a backup of Pier made during a move that
-                // was finished: undoing it would remove the live service.
+                // was finished: undoing it would remove the live service, and
+                // so would cleaning up later.
                 this.say(
-                    "The old server has no containers of the service, and the new one may run \
-                     it. Nothing was changed on either: look at both.",
+                    "The old server does not have the containers this move stopped, so the new \
+                     one may have the only copy. Nothing was changed on either: look at both.",
                 );
+                if let Err(e) = this.note("dirty", &0) {
+                    tracing::error!("Move of {}: {e}", this.stack);
+                }
                 if let Ok(db) = this.state.db.lock() {
                     let _ = db.execute(
                         "UPDATE services SET status = 'stopped' WHERE id = ?1",
@@ -2204,36 +2285,35 @@ fn clear_files(data_dir: &Path) {
     }
 }
 
-/// Remove the parts of failed moves from servers that did not answer then.
+/// Finish what servers that did not answer then left open: see [`settle`].
 async fn clean_leftovers(state: &SharedState) {
-    let rows: Vec<(String, String)> = {
+    let rows: Vec<(String, String, String, String)> = {
         let Ok(db) = state.db.lock() else { return };
         db.prepare(
-            "SELECT DISTINCT m.service_id, m.to_server FROM service_moves m
+            "SELECT m.id, m.service_id, m.from_server, m.to_server FROM service_moves m
              JOIN services s ON s.id = m.service_id
-             JOIN servers v ON v.id = m.to_server
-             WHERE m.phase = 'failed' AND m.dirty <> 0
-               AND COALESCE(s.server_id, '') <> m.to_server",
+             JOIN servers v ON v.id = CASE m.phase WHEN 'failed' THEN m.to_server
+                                                   ELSE m.from_server END
+             WHERE (m.phase = 'failed' AND m.dirty <> 0) OR (m.phase = 'done' AND m.old_up <> 0)",
         )
         .and_then(|mut stmt| {
-            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?;
             rows.collect()
         })
         .unwrap_or_default()
     };
-    for (service_id, to) in rows {
-        // Not one that lives there: both ends would be the same.
-        let Ok(this) = Move::new(state, &service_id, &to) else {
-            continue;
-        };
+    for (id, service_id, from, to) in rows {
+        let live = Live::new(&from, &to);
         let Some(_guard) = crate::healing::guard::try_lock(&service_id) else {
             continue;
         };
-        let Some(_entry) = Entry::first(&service_id, &this.live) else {
+        let Some(_entry) = Entry::aside(&service_id, &live) else {
             continue;
         };
-        if let Err(e) = this.clean_failed().await {
-            tracing::warn!("A failed move of {} left something behind: {e}", this.stack);
+        if let Err(e) = settle(state, &id, live).await {
+            tracing::warn!("Move {id} of {service_id} left something behind: {e}");
         }
     }
 }
@@ -2358,10 +2438,12 @@ mod tests {
         db.execute_batch(
             "CREATE TABLE services (id TEXT); CREATE TABLE servers (id TEXT);
              CREATE TABLE service_moves (service_id TEXT, stack_name TEXT, from_server TEXT,
-                 to_server TEXT, phase TEXT, dirty INTEGER, old_copy INTEGER);
+                 to_server TEXT, phase TEXT, dirty INTEGER, old_copy INTEGER,
+                 old_up INTEGER DEFAULT 0);
              INSERT INTO services VALUES ('a'), ('b'), ('c');
              INSERT INTO servers VALUES ('here'), ('there');
-             INSERT INTO service_moves VALUES
+             INSERT INTO service_moves
+                 (service_id, stack_name, from_server, to_server, phase, dirty, old_copy) VALUES
                  ('a', 'pier-a', 'here', 'there', 'done', 0, 1),
                  ('b', 'pier-b', 'here', 'there', 'failed', 1, 0),
                  ('c', 'pier-c', 'here', 'there', 'done', 0, 0),

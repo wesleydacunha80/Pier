@@ -3468,7 +3468,7 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
         // before any docker work. Each redeploy can take seconds, so
         // holding the lock across the loop would block every other
         // request.
-        let candidates: Vec<(String, String, String)> = {
+        let candidates: Vec<String> = {
             let db = match state.db.lock() {
                 Ok(d) => d,
                 Err(e) => {
@@ -3477,7 +3477,7 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
                 }
             };
             let mut stmt = match db.prepare(
-                "SELECT id, name, compose_content \
+                "SELECT id \
                  FROM services \
                  WHERE service_type = 'compose' \
                    AND compose_content IS NOT NULL \
@@ -3491,13 +3491,7 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
                     return;
                 }
             };
-            let rows = match stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            }) {
+            let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
                 Ok(r) => r,
                 Err(e) => {
                     tracing::warn!("redeploy_all_compose: query: {e}");
@@ -3516,12 +3510,23 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
             candidates.len()
         );
 
-        for (id, name, yaml) in candidates {
+        for id in candidates {
             // It gets the names where it arrives.
             if relocate::is_moving(&id) {
                 continue;
             }
             let _guard = crate::healing::guard::lock(&id).await;
+            // What was waited for can have deleted, stopped or moved it.
+            let now = state.db.lock().ok().and_then(|db| {
+                db.query_row(
+                    "SELECT name, compose_content FROM services
+                     WHERE id = ?1 AND status = 'running' AND compose_content <> ''",
+                    [&id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .ok()
+            });
+            let Some((name, yaml)) = now else { continue };
             if let Some(placement) = placement::of(&state, &id) {
                 let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
                 match placement.up(&state, &id, &stack_name, false).await {
