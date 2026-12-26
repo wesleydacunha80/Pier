@@ -10,6 +10,8 @@ Update a running panel from **Settings → Updates**.
 ## [Unreleased]
 
 ### Added
+- **Vaultwarden** in the catalog: a password manager for the Bitwarden apps, with
+  its data in a named volume. It can be created on a remote server.
 - The dashboard and each server's page show the server's network traffic over
   the last 30 days: in, out and total, with a bar per day. Every server is
   counted: the one Pier runs on, those with an agent, and other Pier panels
