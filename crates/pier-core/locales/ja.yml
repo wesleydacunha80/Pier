@@ -573,7 +573,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "アプリは選択したサーバーでビルド・実行されます。Git の鍵はメインサーバーに残ります。"
+  target_server_app_hint: "アプリは選択したサーバーでビルド・実行されます。Git の鍵はメインサーバーに残ります。 別のサーバーを選べるのは管理者だけです。"
   page_title: リソースをデプロイ
   deploy_heading: デプロイ
   loading_template: テンプレートを読み込み中…
@@ -2681,6 +2681,7 @@ errors:
     port_range_narrow_conflict: "ポート範囲を%{start}-%{end}に狭めることはできません。新しい範囲外のポートを使用しているサービスがあります：[%{services}]"
     has_services: このプロジェクトには%{count}個のサービスがあります。先に削除してください。
   servers:
+    server_in_use: "このサーバーにはまだサービスがあります: %{names}。先に削除してください。"
     name_required: 名前を入力してください
     host_required_for_agent: エージェントにはhostが必要です
     url_required_for_peer: ピアにはurlが必要です

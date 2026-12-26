@@ -28,7 +28,7 @@ const DOWN_TIMEOUT: Duration = Duration::from_secs(120);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Where a node's compose file comes from.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Compose {
     Stored(String),
     /// Generated again on every server, so all replicas get the same settings:
@@ -37,7 +37,7 @@ enum Compose {
     Missing,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Node {
     server_id: String,
     remote: bool,
@@ -45,7 +45,7 @@ struct Node {
 }
 
 /// The servers of a service that does not run on this one alone.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Placement {
     nodes: Vec<Node>,
     /// The service's own server when its replicas are all on others. It may
@@ -62,8 +62,17 @@ pub(crate) fn of(state: &SharedState, service_id: &str) -> Option<Placement> {
 
 /// The other servers a service has something on.
 pub(crate) fn remote_servers(state: &SharedState, service_id: &str) -> Vec<String> {
-    let nodes = of(state, service_id).map(|p| p.nodes).unwrap_or_default();
+    state
+        .db
+        .lock()
+        .map(|db| remote_servers_in(&db, service_id))
+        .unwrap_or_default()
+}
+
+pub(crate) fn remote_servers_in(db: &Connection, service_id: &str) -> Vec<String> {
+    let nodes = placement(db, service_id).map(|p| p.nodes);
     nodes
+        .unwrap_or_default()
         .into_iter()
         .filter(|node| node.remote)
         .map(|node| node.server_id)
@@ -101,8 +110,20 @@ pub(crate) fn is_split(yaml: &str) -> bool {
 /// its status still says what it is doing.
 pub(crate) async fn require_ready(state: &SharedState, service_id: &str) -> AppResult<()> {
     if let Some(placement) = of(state, service_id) {
+        let name: String = {
+            let db = state
+                .db
+                .lock()
+                .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+            db.query_row(
+                "SELECT name FROM services WHERE id = ?1",
+                [service_id],
+                |row| row.get(0),
+            )?
+        };
+        let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
         placement
-            .check(state, service_id)
+            .check(state, service_id, &stack_name)
             .await
             .map_err(|e| AppError::OperationFailed(e.to_string()))?;
     }
@@ -255,7 +276,23 @@ fn replica_nodes(db: &Connection, service_id: &str) -> Vec<Node> {
 impl Placement {
     /// Bring the service up on each of its servers. `fresh` pulls the images
     /// again and replaces the containers even when nothing changed.
+    ///
+    /// Goes on when whoever asked goes away, like `restart`: a closed tab must
+    /// not leave the service halfway.
     pub(crate) async fn up(
+        &self,
+        state: &SharedState,
+        service_id: &str,
+        stack_name: &str,
+        fresh: bool,
+    ) -> anyhow::Result<String> {
+        let (this, state) = (self.clone(), state.clone());
+        let (service_id, stack_name) = (service_id.to_string(), stack_name.to_string());
+        tokio::spawn(async move { this.bring_up(&state, &service_id, &stack_name, fresh).await })
+            .await?
+    }
+
+    async fn bring_up(
         &self,
         state: &SharedState,
         service_id: &str,
@@ -298,18 +335,36 @@ impl Placement {
         stack_name: &str,
         fresh: bool,
     ) -> anyhow::Result<String> {
-        self.check(state, service_id).await?;
-        self.down(state, stack_name).await?;
-        self.up(state, service_id, stack_name, fresh).await
+        self.check(state, service_id, stack_name).await?;
+        let (this, state) = (self.clone(), state.clone());
+        let (service_id, stack_name) = (service_id.to_string(), stack_name.to_string());
+        tokio::spawn(async move {
+            this.down(&state, &stack_name).await?;
+            this.bring_up(&state, &service_id, &stack_name, fresh).await
+        })
+        .await?
     }
 
     /// Whether each server can start its part again.
-    async fn check(&self, state: &SharedState, service_id: &str) -> anyhow::Result<String> {
+    async fn check(
+        &self,
+        state: &SharedState,
+        service_id: &str,
+        stack_name: &str,
+    ) -> anyhow::Result<String> {
         let mut report = Report::default();
         for node in &self.nodes {
             let mut result = node.yaml(state, service_id).map(|_| String::new());
             if result.is_ok() && node.remote {
                 result = agent_answers(state, &node.server_id).await;
+            }
+            // Its Dockerfile, for one that was pasted.
+            if let (Ok(_), Some(file)) = (&result, pasted_file(state, service_id, stack_name)) {
+                if node.remote && !file.exists() {
+                    result = Err(AppError::OperationFailed(crate::i18n::te(
+                        "errors.resources.server_compose_missing",
+                    )));
+                }
             }
             report.add(state, &node.server_id, result);
         }
@@ -509,6 +564,20 @@ fn pasted_source(
     service_id: &str,
     stack_name: &str,
 ) -> anyhow::Result<Option<std::path::PathBuf>> {
+    let Some(file) = pasted_file(state, service_id, stack_name) else {
+        return Ok(None);
+    };
+    let empty = tempfile::tempdir()?;
+    let archive = super::remote::temp_file(state, ".tgz")?;
+    super::remote::pack(empty.path(), &[(file, "Dockerfile".to_string())], &archive)?;
+    Ok(Some(archive))
+}
+
+fn pasted_file(
+    state: &SharedState,
+    service_id: &str,
+    stack_name: &str,
+) -> Option<std::path::PathBuf> {
     let pasted = state.db.lock().is_ok_and(|db| {
         db.query_row(
             "SELECT catalog_id FROM services WHERE id = ?1",
@@ -517,19 +586,14 @@ fn pasted_source(
         )
         .is_ok_and(|kind| kind.as_deref() == Some("dockerfile"))
     });
-    if !pasted {
-        return Ok(None);
-    }
-    let file = state
-        .config
-        .data_dir
-        .join("stacks")
-        .join(stack_name)
-        .join("Dockerfile");
-    let empty = tempfile::tempdir()?;
-    let archive = super::remote::temp_file(state, ".tgz")?;
-    super::remote::pack(empty.path(), &[(file, "Dockerfile".to_string())], &archive)?;
-    Ok(Some(archive))
+    pasted.then(|| {
+        state
+            .config
+            .data_dir
+            .join("stacks")
+            .join(stack_name)
+            .join("Dockerfile")
+    })
 }
 
 /// The agent's own `deploy`: a compose file and nothing else.

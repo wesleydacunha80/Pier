@@ -281,12 +281,7 @@ pub async fn create_database(
             );
 
             // Each command must run separately — CREATE DATABASE cannot run inside a transaction
-            exec_checked(
-                on,
-                &container,
-                &["psql", "-U", "postgres", "-c", &role_sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &role_sql]).await?;
 
             let create_db = format!("CREATE DATABASE {db_name} OWNER {username}");
             exec_checked(
@@ -297,12 +292,7 @@ pub async fn create_database(
             .await?;
 
             let grant = format!("GRANT ALL PRIVILEGES ON DATABASE {db_name} TO {username}");
-            exec_checked(
-                on,
-                &container,
-                &["psql", "-U", "postgres", "-c", &grant],
-            )
-            .await?;
+            exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &grant]).await?;
 
             if !extensions.is_empty() {
                 install_postgis_extensions(on, &container, db_name, &extensions).await?;
@@ -312,12 +302,7 @@ pub async fn create_database(
             let sql = format!(
                 "CREATE DATABASE IF NOT EXISTS {db_name}; CREATE USER IF NOT EXISTS '{username}'@'%' IDENTIFIED BY '{password}'; GRANT ALL PRIVILEGES ON {db_name}.* TO '{username}'@'%'; FLUSH PRIVILEGES;"
             );
-            exec_checked(
-                on,
-                &container,
-                &["mysql", "-u", "root", "-e", &sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["mysql", "-u", "root", "-e", &sql]).await?;
         }
         "mongodb" => {
             let env = fetch_env_vars(&state, &id)?;
@@ -817,23 +802,13 @@ pub async fn change_password(
                 "ALTER USER {username} WITH PASSWORD {}",
                 pg_literal(password)
             );
-            exec_checked(
-                on,
-                &container,
-                &["psql", "-U", "postgres", "-c", &sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &sql]).await?;
         }
         "mysql" | "mariadb" => {
             let sql = format!(
                 "ALTER USER '{username}'@'%' IDENTIFIED BY '{password}'; FLUSH PRIVILEGES;"
             );
-            exec_checked(
-                on,
-                &container,
-                &["mysql", "-u", "root", "-e", &sql],
-            )
-            .await?;
+            exec_checked(on, &container, &["mysql", "-u", "root", "-e", &sql]).await?;
         }
         "mongodb" => {
             let env = fetch_env_vars(&state, &id)?;
@@ -977,12 +952,7 @@ pub async fn set_privileges(
         pg_ident(&owner),
         pg_role_flags(body.createrole, body.createdb)
     );
-    exec_checked(
-        on,
-        &container,
-        &["psql", "-U", "postgres", "-c", &sql],
-    )
-    .await?;
+    exec_checked(on, &container, &["psql", "-U", "postgres", "-c", &sql]).await?;
 
     tracing::info!(
         "Set privileges for role {owner} (db: {dbname}) in {container}: createrole={} createdb={}",

@@ -584,7 +584,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "L’application est construite et exécutée sur le serveur choisi. Les clés Git restent sur le serveur principal."
+  target_server_app_hint: "L’application est construite et exécutée sur le serveur choisi. Les clés Git restent sur le serveur principal. Seuls les administrateurs peuvent choisir un autre serveur."
   page_title: Déployer une ressource
   deploy_heading: Déployer
   loading_template: Chargement du modèle...
@@ -2718,6 +2718,7 @@ errors:
     port_range_narrow_conflict: "Impossible de réduire la plage de ports à %{start}-%{end} : des services utilisent des ports hors de la nouvelle plage [%{services}]"
     has_services: Le projet a encore %{count} service(s). Supprimez-les d’abord.
   servers:
+    server_in_use: "Ce serveur a encore des services : %{names}. Supprimez-les d’abord."
     name_required: Le nom est requis
     host_required_for_agent: host est requis pour un agent
     url_required_for_peer: L’URL est requise pour un pair

@@ -584,7 +584,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "O app é compilado e roda no servidor escolhido. As chaves do Git ficam no principal."
+  target_server_app_hint: "O app é compilado e roda no servidor escolhido. As chaves do Git ficam no principal. Só administradores podem escolher outro servidor."
   page_title: Implantar recurso
   deploy_heading: Implantar
   loading_template: Carregando template...
@@ -2718,6 +2718,7 @@ errors:
     port_range_narrow_conflict: "Não é possível reduzir o intervalo de portas para %{start}-%{end}: há serviços usando portas fora do novo intervalo [%{services}]"
     has_services: "Serviços neste projeto: %{count}. Exclua-os primeiro."
   servers:
+    server_in_use: "Este servidor ainda tem serviços: %{names}. Exclua-os primeiro."
     name_required: Informe o nome
     host_required_for_agent: Informe o host do agente
     url_required_for_peer: Informe a URL do peer

@@ -737,7 +737,6 @@ async fn app_target(
     state: &SharedState,
     user: &AuthUser,
     server_id: Option<&str>,
-    stack_name: &str,
 ) -> AppResult<Option<AppTarget>> {
     let server_id = server_id.map(str::trim).unwrap_or_default();
     if server_id.is_empty() {
@@ -747,22 +746,17 @@ async fn app_target(
     if conn.is_local {
         return Ok(None);
     }
-    check_app_target(state, user, server_id, &conn, stack_name, None).await?;
+    check_app_target(user, &conn).await?;
     Ok(Some(AppTarget {
         server_id: server_id.to_string(),
         conn,
     }))
 }
 
-/// Whether the user's own stack may go to this server. `service_id` is the
-/// service itself when it exists already.
-pub(crate) async fn check_app_target(
-    state: &SharedState,
+/// Whether the user's own stack may go to this server.
+async fn check_app_target(
     user: &AuthUser,
-    server_id: &str,
     conn: &crate::api::servers::AgentConn,
-    stack_name: &str,
-    service_id: Option<&str>,
 ) -> AppResult<()> {
     // The agent runs what it is told as root.
     if !user.global_role.at_least(GlobalRole::Admin) {
@@ -775,25 +769,41 @@ pub(crate) async fn check_app_target(
             "errors.resources.server_not_an_agent",
         )));
     }
-    // Two projects may each have a service of this name. On this server the
-    // second would be noticed; there it would replace the first one's files.
+    crate::deploy::remote::require_jobs(conn)
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))
+}
+
+/// Refuse a stack name that would share its files with another service. Names
+/// are only unique in a project, and the stack's folder goes by the name: on
+/// each server, and on this one, which keeps the Dockerfile and the deploy key
+/// of the apps on others.
+fn check_stack_name(
+    state: &SharedState,
+    service_id: &str,
+    stack_name: &str,
+    servers: &[&str],
+    remote_app: bool,
+) -> AppResult<()> {
     let taken = with_db(state, |db| {
-        let mut stmt = db.prepare(
-            "SELECT s.name FROM services s
-             WHERE s.id <> ?2 AND (s.server_id = ?1
-                OR EXISTS (SELECT 1 FROM service_replicas r
-                           WHERE r.service_id = s.id AND r.server_id = ?1)
-                OR instr(COALESCE(s.cluster_config_json, ''), ?1) > 0)",
-        )?;
-        let names = stmt
-            .query_map(
-                rusqlite::params![server_id, service_id.unwrap_or_default()],
-                |row| row.get::<_, String>(0),
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(names
-            .iter()
-            .any(|n| format!("pier-{}", n.to_lowercase().replace(' ', "-")) == stack_name))
+        let same: Vec<String> = db
+            .prepare("SELECT id, name FROM services WHERE id <> ?1")?
+            .query_map([service_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|(_, n)| format!("pier-{}", n.to_lowercase().replace(' ', "-")) == stack_name)
+            .map(|(id, _)| id)
+            .collect();
+        Ok(same.iter().any(|id| {
+            if remote_app {
+                return true;
+            }
+            let theirs = crate::deploy::placement::remote_servers_in(db, id);
+            servers.iter().any(|s| theirs.iter().any(|t| t == s))
+                || (!theirs.is_empty() && crate::deploy::remote::is_app_in(db, id))
+        }))
     })?;
     if taken {
         return Err(AppError::Conflict(crate::i18n::te_args(
@@ -801,9 +811,20 @@ pub(crate) async fn check_app_target(
             &[("name", stack_name)],
         )));
     }
-    crate::deploy::remote::require_jobs(conn)
-        .await
-        .map_err(|e| AppError::BadRequest(e.to_string()))
+    Ok(())
+}
+
+/// Refuse to have an app on another server run something else: its agent does
+/// what it is told as root.
+fn require_admin_elsewhere(state: &SharedState, user: &AuthUser, id: &str) -> AppResult<()> {
+    if !user.global_role.at_least(GlobalRole::Admin)
+        && !crate::deploy::placement::remote_servers(state, id).is_empty()
+    {
+        return Err(AppError::Forbidden(crate::i18n::te(
+            "errors.resources.remote_requires_admin",
+        )));
+    }
+    Ok(())
 }
 
 /// Record where a service just inserted runs.
@@ -873,10 +894,13 @@ async fn create_resource_inner(
         .clone();
 
     let target = if crate::deploy::remote::is_app_kind(&body.catalog_id) {
-        app_target(&state, &user, body.server_id.as_deref(), &stack_name).await?
+        app_target(&state, &user, body.server_id.as_deref()).await?
     } else {
         None
     };
+    let mut servers: Vec<&str> = body.server_id.as_deref().map(str::trim).into_iter().collect();
+    servers.extend(body.node_distribution.iter().map(|n| n.server_id.as_str()));
+    check_stack_name(&state, "", &stack_name, &servers, target.is_some())?;
 
     // ── Docker-compose (raw YAML) ────────────────────────────
     if body.catalog_id == "docker-compose" {
@@ -2006,7 +2030,8 @@ async fn create_dockerfile(
 /// The folder the pipeline builds in for a Dockerfile at this path. It always
 /// builds a file called `Dockerfile`.
 fn dockerfile_root(build_path: &str) -> AppResult<Option<String>> {
-    let path = build_path.trim().trim_matches('/');
+    let path = build_path.trim();
+    let path = path.trim_start_matches("./").trim_matches('/');
     if path.is_empty() {
         return Ok(None);
     }
@@ -3257,6 +3282,8 @@ pub async fn get(
     // The protocol switch and pgvector act on the core's own Docker, so a
     // service on a remote server gets neither.
     let on_remote = service_on_remote_server(&db, &id);
+    // Its replicas can all be here again.
+    let only_elsewhere = crate::deploy::placement::only_elsewhere(&db, &id);
     let ports_json: Vec<serde_json::Value> = port_allocs
         .iter()
         .map(|pa| {
@@ -3369,7 +3396,7 @@ pub async fn get(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .ok();
-    result["remote"] = serde_json::json!(on_remote);
+    result["remote"] = serde_json::json!(only_elsewhere);
     result["remote_app"] = serde_json::json!(
         on_remote
             && (result["git_repo_url"]
@@ -3725,7 +3752,9 @@ pub async fn remove(
                 .unwrap_or(false)
             };
             if is_remote {
-                crate::api::servers::get_server_info(&state, sid).ok()
+                // Never on to this server instead: its stack of that name is
+                // another service's.
+                Some(crate::api::servers::get_server_info(&state, sid)?)
             } else {
                 None
             }
@@ -4953,6 +4982,10 @@ pub async fn load_balance(
         )));
     }
 
+    let targets: Vec<&str> = distribution.iter().map(|s| s.server_id.as_str()).collect();
+    let stack = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
+    check_stack_name(&state, &id, &stack, &targets, false)?;
+
     // Resolve server info once per unique server_id
     let mut server_info: std::collections::HashMap<
         String,
@@ -5764,6 +5797,7 @@ pub async fn update_git_config(
     Json(body): Json<UpdateGitConfigRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    require_admin_elsewhere(&state, &user, &id)?;
     // Webhook secret. A blank value means "not provided" — writing `Some("")`
     // here would land an empty secret in the DB, which the webhook handler
     // treats as "no secret configured" and stops verifying pushes entirely.
@@ -7068,6 +7102,7 @@ pub async fn rename(
 
     let old_stack = format!("pier-{}", old_name.to_lowercase().replace(' ', "-"));
     let new_stack = format!("pier-{new_name}");
+    check_stack_name(&state, &id, &new_stack, &[], false)?;
 
     tracing::info!(
         "Renaming resource '{old_name}' → '{new_name}' (stack: {old_stack} → {new_stack})"

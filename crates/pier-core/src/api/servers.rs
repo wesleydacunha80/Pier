@@ -611,6 +611,25 @@ pub async fn remove(
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    // Without their server they would count as services of this one, where a
+    // stack of the same name may be another service's.
+    let names = db
+        .prepare(
+            "SELECT s.name FROM services s
+             WHERE s.server_id = ?1
+                OR EXISTS (SELECT 1 FROM service_replicas r
+                           WHERE r.service_id = s.id AND r.server_id = ?1)
+                OR instr(COALESCE(s.cluster_config_json, ''), '\"' || ?1 || '\"') > 0
+             ORDER BY s.name",
+        )?
+        .query_map([&id], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if !names.is_empty() {
+        return Err(AppError::Conflict(crate::i18n::te_args(
+            "errors.servers.server_in_use",
+            &[("names", &names.join(", "))],
+        )));
+    }
     let rows = db.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
     if rows == 0 {
         return Err(AppError::BadRequest(crate::i18n::te(

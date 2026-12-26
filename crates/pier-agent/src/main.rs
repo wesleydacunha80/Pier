@@ -293,7 +293,9 @@ async fn deploy(
     }
 
     let output = tokio::process::Command::new("docker")
-        .args(["compose", "-f", &compose_path, "up", "-d"])
+        .arg("compose")
+        .args(stack::project_args(&body.stack_name, &body.compose_yaml))
+        .args(["-f", &compose_path, "up", "-d"])
         .args(orphan_args(&body.compose_yaml))
         .args(if body.fresh {
             &["--force-recreate", "--pull", "always"][..]
@@ -417,13 +419,24 @@ async fn stop(
 ) -> impl IntoResponse {
     require_auth!(headers, state);
 
+    jobs::end_for_stack(&state, &body.stack_name).await;
     let _guard = stack::lock(&state, &body.stack_name).await;
     let stack_dir = format!("{}/stacks/{}", state.data_dir, body.stack_name);
     let compose_path = format!("{stack_dir}/docker-compose.yml");
 
-    let mut args = vec!["compose", "-f", &compose_path, "down"];
+    let yaml = tokio::fs::read_to_string(&compose_path)
+        .await
+        .unwrap_or_default();
+    let project = stack::project_args(&body.stack_name, &yaml);
+    let mut args = vec!["compose"];
+    args.extend(project.iter().map(String::as_str));
+    args.extend(["-f", compose_path.as_str(), "down"]);
     if body.delete_volumes {
         args.push("-v");
+    }
+    if body.remove_dir {
+        // Those compose built, which nobody else has.
+        args.extend(["--rmi", "local"]);
     }
     let output = tokio::process::Command::new("docker")
         .args(&args)
@@ -435,6 +448,8 @@ async fn stop(
             if body.remove_dir {
                 // Best-effort: the stack is gone; drop its compose dir too.
                 let _ = tokio::fs::remove_dir_all(&stack_dir).await;
+                let list = stack::source_list(&state.data_dir, &body.stack_name);
+                let _ = tokio::fs::remove_file(list).await;
             }
             Json(serde_json::json!({"ok": true})).into_response()
         }
@@ -777,8 +792,13 @@ async fn stack_status(
         state.data_dir, q.stack_name
     );
 
+    let yaml = tokio::fs::read_to_string(&compose_path)
+        .await
+        .unwrap_or_default();
     let output = tokio::process::Command::new("docker")
-        .args(["compose", "-f", &compose_path, "ps", "--format", "json"])
+        .arg("compose")
+        .args(stack::project_args(&q.stack_name, &yaml))
+        .args(["-f", &compose_path, "ps", "--format", "json"])
         .output()
         .await;
 

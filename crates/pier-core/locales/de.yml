@@ -583,7 +583,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "Die App wird auf dem gewählten Server gebaut und ausgeführt. Git-Schlüssel bleiben auf dem Hauptserver."
+  target_server_app_hint: "Die App wird auf dem gewählten Server gebaut und ausgeführt. Git-Schlüssel bleiben auf dem Hauptserver. Nur Administratoren können einen anderen Server wählen."
   page_title: Ressource deployen
   deploy_heading: Deployen
   loading_template: Vorlage wird geladen...
@@ -2763,6 +2763,7 @@ errors:
     port_range_narrow_conflict: "Portbereich kann nicht auf %{start}-%{end} verkleinert werden: Services nutzen Ports außerhalb des neuen Bereichs [%{services}]"
     has_services: Das Projekt hat %{count} Service(s). Lösche sie zuerst.
   servers:
+    server_in_use: "Auf diesem Server gibt es noch Dienste: %{names}. Löschen Sie sie zuerst."
     name_required: Name ist erforderlich
     host_required_for_agent: host ist für einen Agent erforderlich
     url_required_for_peer: url ist für einen Peer erforderlich

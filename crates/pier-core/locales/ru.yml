@@ -605,7 +605,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "Приложение собирается и работает на выбранном сервере. Ключи Git остаются на основном."
+  target_server_app_hint: "Приложение собирается и работает на выбранном сервере. Ключи Git остаются на основном. Другой сервер могут выбирать только администраторы."
   page_title: Развернуть ресурс
   deploy_heading: Развернуть
   loading_template: Загрузка шаблона…
@@ -2791,6 +2791,7 @@ errors:
     port_range_narrow_conflict: "Нельзя сузить диапазон портов до %{start}-%{end}: сервисы используют порты вне нового диапазона [%{services}]"
     has_services: "Сервисов в проекте: %{count}. Сначала удалите их."
   servers:
+    server_in_use: "На этом сервере ещё есть сервисы: %{names}. Сначала удалите их."
     name_required: Укажите имя
     host_required_for_agent: Для агента нужен host
     url_required_for_peer: Для пира нужен url

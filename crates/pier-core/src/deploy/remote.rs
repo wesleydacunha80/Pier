@@ -143,6 +143,8 @@ impl Watch for Kept {
 pub(crate) struct Job {
     conn: AgentConn,
     id: String,
+    /// SHA-256 of the input, once it was sent.
+    sent: std::sync::OnceLock<String>,
 }
 
 impl Drop for Job {
@@ -150,8 +152,17 @@ impl Drop for Job {
         let (conn, path) = (self.conn.clone(), format!("jobs/{}", self.id));
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(async move {
-                if let Ok(request) = request(&conn, reqwest::Method::DELETE, &path, ASK * 2) {
-                    let _ = request.send().await;
+                // Asked again while there is no answer: a job given up because
+                // the server was out of reach still runs there.
+                for _ in 0..20 {
+                    let Ok(request) = request(&conn, reqwest::Method::DELETE, &path, ASK * 2)
+                    else {
+                        return;
+                    };
+                    if request.send().await.is_ok() {
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_secs(30)).await;
                 }
             });
         }
@@ -163,6 +174,7 @@ impl Job {
         Self {
             conn: conn.clone(),
             id: uuid::Uuid::new_v4().to_string(),
+            sent: std::sync::OnceLock::new(),
         }
     }
 
@@ -199,17 +211,26 @@ impl Job {
         if got["sha256"].as_str() != Some(sha256.as_str()) {
             bail!("the file arrived damaged on {}", self.conn.host);
         }
+        let _ = self.sent.set(sha256.clone());
         Ok(Outcome { size, sha256 })
     }
 
     /// Start the job and follow it to its end.
     pub(crate) async fn run(&self, spec: &Value, watch: &mut dyn Watch) -> Result<Outcome> {
+        // The agent refuses when it no longer has it.
+        let sent: Vec<(&str, &str)> = self
+            .sent
+            .get()
+            .map(|sha256| ("input", sha256.as_str()))
+            .into_iter()
+            .collect();
         let start = request(
             &self.conn,
             reqwest::Method::POST,
             &self.path("/start"),
             ASK * 4,
         )?
+        .query(&sent)
         .json(spec);
         answer(&self.conn, start).await?;
 
@@ -398,14 +419,16 @@ pub(crate) fn is_app_kind(catalog_id: &str) -> bool {
 }
 
 pub(crate) fn is_app(state: &AppState, service_id: &str) -> bool {
-    state.db.lock().is_ok_and(|db| {
-        db.query_row(
-            "SELECT COALESCE(catalog_id, ''), COALESCE(git_repo_url, '') FROM services WHERE id = ?1",
-            [service_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )
-        .is_ok_and(|(kind, repo)| is_app_kind(&kind) || !repo.is_empty())
-    })
+    state.db.lock().is_ok_and(|db| is_app_in(&db, service_id))
+}
+
+pub(crate) fn is_app_in(db: &rusqlite::Connection, service_id: &str) -> bool {
+    db.query_row(
+        "SELECT COALESCE(catalog_id, ''), COALESCE(git_repo_url, '') FROM services WHERE id = ?1",
+        [service_id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )
+    .is_ok_and(|(kind, repo)| is_app_kind(&kind) || !repo.is_empty())
 }
 
 /// How to bring a stack up.
@@ -596,7 +619,9 @@ pub(crate) async fn app_up(
     }
 
     let env = env_file(state, service_id);
-    let logins = logins_for(state, service_id, &login_text(yaml, up).await);
+    // The host of an image can come from a variable.
+    let named = format!("{}\n{env}", login_text(yaml, up).await);
+    let logins = logins_for(state, service_id, &named);
     let mut ready = prepare(state, service_id, yaml);
     compose(
         conn,
@@ -630,24 +655,31 @@ pub(crate) async fn app_up(
 async fn login_text(yaml: &str, up: &Up) -> String {
     let mut text = yaml.to_string();
     if let Some(archive) = up.source.clone() {
-        let named = tokio::task::spawn_blocking(move || dockerfiles_in(&archive)).await;
+        let others: Vec<String> = yaml
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("dockerfile:"))
+            .filter_map(|path| path.trim().trim_matches(['"', '\'']).rsplit('/').next())
+            .map(str::to_lowercase)
+            .collect();
+        let named = tokio::task::spawn_blocking(move || dockerfiles_in(&archive, &others)).await;
         text.push_str(&named.ok().and_then(Result::ok).unwrap_or_default());
     }
     text
 }
 
-/// The text of every Dockerfile in a gzipped tar.
-pub(crate) fn dockerfiles_in(archive: &Path) -> Result<String> {
+/// The text of every Dockerfile in a gzipped tar, and of the files called like
+/// one of `others`.
+pub(crate) fn dockerfiles_in(archive: &Path, others: &[String]) -> Result<String> {
     use std::io::Read;
     let file = std::fs::File::open(archive)?;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
     let mut text = String::new();
     for entry in tar.entries()? {
         let entry = entry?;
-        let named = entry
-            .path()?
-            .file_name()
-            .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("dockerfile"));
+        let named = entry.path()?.file_name().is_some_and(|n| {
+            let name = n.to_string_lossy().to_lowercase();
+            name.contains("dockerfile") || others.contains(&name)
+        });
         if named && entry.header().entry_type().is_file() {
             let mut raw = Vec::new();
             entry.take(256 * 1024).read_to_end(&mut raw)?;
@@ -850,6 +882,6 @@ mod tests {
             }
         }
         assert_eq!(seen, 2);
-        assert!(dockerfiles_in(&archive).unwrap().contains("ghcr.io/a/b"));
+        assert!(dockerfiles_in(&archive, &[]).unwrap().contains("ghcr.io/a/b"));
     }
 }

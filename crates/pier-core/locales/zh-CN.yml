@@ -569,7 +569,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "应用在所选服务器上构建并运行。Git 密钥保留在主服务器上。"
+  target_server_app_hint: "应用在所选服务器上构建并运行。Git 密钥保留在主服务器上。 只有管理员可以选择其他服务器。"
   page_title: 部署资源
   deploy_heading: 部署
   loading_template: 正在加载模板…
@@ -2656,6 +2656,7 @@ errors:
     port_range_narrow_conflict: "无法将端口范围收窄为 %{start}-%{end}：有服务正在使用新范围之外的端口 [%{services}]"
     has_services: 项目有 %{count} 个服务。请先删除它们。
   servers:
+    server_in_use: "此服务器上仍有服务：%{names}。请先删除它们。"
     name_required: 名称为必填项
     host_required_for_agent: agent 需要 host
     url_required_for_peer: peer 需要 url

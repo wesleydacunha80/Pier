@@ -25,14 +25,18 @@ Update a running panel from **Settings → Updates**.
   (Dockerfile, Railpack or docker-compose with `build:`). Choose the server when
   creating the service. Pier clones the repository and sends the source; the
   chosen server builds it for its own processor. Git keys never leave Pier.
-  Registry logins and the `.env` go along. Global admins only.
+  Registry logins and the `.env` go along. Only global admins can put an app
+  there or change its repository; project editors can redeploy it.
+- A server that still has services can no longer be removed from Pier: they
+  would have counted as services of Pier's own server.
 - The service page lists the containers of a service on another server and shows
   their logs.
 - Databases on another server can be backed up and restored, by hand and on
   schedule, to the same storages as before, and their databases, users and
   passwords are managed from the Databases tab.
 - Not yet on another server: scaling your own apps, public ports, sleep when
-  idle, the data browser, rolling back a docker-compose app, and moving an existing service there with its data.
+  idle, the data browser, rolling back a docker-compose app, renaming,
+  choosing the network, and moving an existing service there with its data.
 - **Agents have to be updated for these**, by hand on each server, as the panel's
   *Update* button covers only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as

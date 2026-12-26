@@ -59,12 +59,18 @@ pub(crate) async fn exec_there(
     if made.size == 0 {
         return Ok(Vec::new());
     }
-    let file = remote::temp_in(state_dir, ".out")?;
-    let fetched = job.fetch(&made, &file).await;
-    let bytes = tokio::fs::read(&file).await;
-    let _ = tokio::fs::remove_file(&file).await;
-    fetched?;
-    Ok(bytes?)
+    let file = Temp(remote::temp_in(state_dir, ".out")?);
+    job.fetch(&made, &file.0).await?;
+    Ok(tokio::fs::read(&file.0).await?)
+}
+
+/// A dump on its way: gone with this value, also when the request is dropped.
+struct Temp(std::path::PathBuf);
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// What a command reads.
@@ -82,8 +88,8 @@ impl From<Vec<u8>> for Input {
 
 pub(crate) struct Container {
     name: String,
-    agent: Option<AgentConn>,
-    data_dir: std::path::PathBuf,
+    /// With where to put what comes from it on the way.
+    agent: Option<(AgentConn, std::path::PathBuf)>,
 }
 
 impl fmt::Display for Container {
@@ -93,6 +99,11 @@ impl fmt::Display for Container {
 }
 
 impl Container {
+    /// A container of this server.
+    pub(crate) fn here(name: String) -> Self {
+        Self { name, agent: None }
+    }
+
     /// The database container of a service called `service_name`.
     pub(crate) fn of(
         state: &SharedState,
@@ -106,15 +117,14 @@ impl Container {
         };
         Ok(Self {
             name,
-            agent,
-            data_dir: state.config.data_dir.clone(),
+            agent: agent.map(|conn| (conn, state.config.data_dir.clone())),
         })
     }
 
     /// Run a command and return its output.
     pub(crate) async fn output(&self, argv: &[String]) -> Result<Vec<u8>> {
-        if let Some(agent) = &self.agent {
-            return exec_there(agent, &self.name, argv, None, &self.data_dir).await;
+        if let Some((agent, dir)) = &self.agent {
+            return exec_there(agent, &self.name, argv, None, dir).await;
         }
         let output = Command::new("docker")
             .args(["exec", &self.name])
@@ -131,7 +141,7 @@ impl Container {
     /// Bring a command's input to where the container is. Done before anything
     /// is dropped: a transfer that fails must leave the database as it was.
     pub(crate) async fn bring(&self, bytes: Vec<u8>) -> Result<Input> {
-        let Some(agent) = &self.agent else {
+        let Some((agent, _)) = &self.agent else {
             return Ok(Input::Bytes(bytes));
         };
         let job = remote::Job::new(agent);
@@ -146,8 +156,8 @@ impl Container {
             input = self.bring(std::mem::take(bytes)).await?;
         }
         let bytes = match (input, &self.agent) {
-            (Input::Sent(job), Some(agent)) => {
-                return exec_there(agent, &self.name, argv, Some(job), &self.data_dir)
+            (Input::Sent(job), Some((agent, dir))) => {
+                return exec_there(agent, &self.name, argv, Some(job), dir)
                     .await
                     .map(drop)
                     .map_err(|e| anyhow::anyhow!("restore command failed: {e}"));

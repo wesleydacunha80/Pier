@@ -13,8 +13,8 @@
             </a>
             <div>
                 <div class="flex items-center gap-2">
-                    <h2 x-show="!editingName" @dblclick="editingName = true; editName = resource.name"
-                        class="text-xl font-semibold text-gray-900 dark:text-white cursor-pointer hover:underline hover:decoration-dotted" x-text="resource.name || '{{ t('common.loading') }}'" title="{{ t('resources_detail.rename_hint') }}"></h2>
+                    <h2 x-show="!editingName" @dblclick="if (!resource.remote) { editingName = true; editName = resource.name; }"
+                        class="text-xl font-semibold text-gray-900 dark:text-white" :class="resource.remote ? '' : 'cursor-pointer hover:underline hover:decoration-dotted'" x-text="resource.name || '{{ t('common.loading') }}'" :title="resource.remote ? '' : '{{ t('resources_detail.rename_hint') }}'"></h2>
                     <div x-show="editingName" x-cloak class="flex items-center gap-2">
                         <input x-model="editName" type="text" x-ref="renameInput"
                                @keydown.enter="renameResource()" @keydown.escape="editingName = false"
@@ -288,7 +288,7 @@
                 <p x-show="logicalPorts.length === 0" class="text-sm text-gray-400">{{ t('resources_detail.no_ports') }}</p>
 
                 <!-- Public access (via Traefik TCP proxy) -->
-                <div x-show="(resource.ports || []).length > 0" class="mt-4 pt-3 border-t border-gray-200 dark:border-gray-800">
+                <div x-show="(resource.ports || []).length > 0 && !resource.remote" class="mt-4 pt-3 border-t border-gray-200 dark:border-gray-800">
                     <!-- Public port input (always visible) -->
                     <div class="mb-3">
                         <label class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">{{ t('resources_detail.public_port') }}</label>
@@ -326,7 +326,7 @@
                     <div x-show="resource.project_id" class="flex justify-between gap-3"><span class="text-gray-500 shrink-0">{{ t('resources_detail.project') }}</span><span class="text-gray-900 dark:text-gray-100 text-xs min-w-0 break-all text-right" x-text="resource.project_id"></span></div>
                     <div class="flex justify-between items-center">
                         <span class="text-gray-500">{{ t('resources_detail.network') }}</span>
-                        <select @change="changeNetwork($event.target.value)" :disabled="changingNetwork"
+                        <select @change="changeNetwork($event.target.value)" :disabled="changingNetwork || resource.remote"
                                 class="text-xs bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded px-2 py-1 text-gray-900 dark:text-gray-100">
                             <template x-for="n in availableNetworks" :key="n.id">
                                 <option :value="n.id" :selected="n.id === resource.network_id" x-text="n.name"></option>
@@ -3322,7 +3322,7 @@ function resourceDetail(id) {
             }
         },
         async init() {
-            await this.refresh(); await this.loadRemote(); this.loadEnv(); if(this.supportsBackup){this.loadSchedules();this.loadBackups();this.loadDatabases();} this.loadCluster(); this.loadScaleInfo(); this.loadDomains(); this.loadComposeServices(); this.loadGitConfig(); this.loadSecuritySettings(); this.loadPgdataStatus();
+            await this.refresh(); this.loadRemote(); this.loadEnv(); if(this.supportsBackup){this.loadSchedules();this.loadBackups();this.loadDatabases();} this.loadCluster(); this.loadScaleInfo(); this.loadDomains(); this.loadComposeServices(); this.loadGitConfig(); this.loadSecuritySettings(); this.loadPgdataStatus();
             // Logs tab opened by link, bookmark or page reload: only the tab
             // BUTTON loads them, so fill the panel here — first, before the
             // slower lookups below, so the log is not kept waiting on them.
@@ -3393,21 +3393,39 @@ function resourceDetail(id) {
         get remoteContainers() {
             return this.remoteServers.flatMap(s => s.containers.map(c => ({ ...c, key: s.server_id + '/' + c.name, server_id: s.server_id, server_name: s.server_name })));
         },
-        async loadRemote() {
-            if (!this.resource.remote) return;
+        // Callers share a running one: a server that is away takes long.
+        loadRemote() {
+            if (!this.resource.remote) return Promise.resolve();
+            this._remoteLoad ||= this.askRemote().finally(() => { this._remoteLoad = null; });
+            return this._remoteLoad;
+        },
+        async askRemote() {
             try {
                 const found = await fetch('/api/v1/resources/'+this.id+'/containers').then(r => r.ok ? r.json() : null);
                 if (!found) return;
                 this.remoteServers = found.servers || [];
             } catch { return; }
             const list = this.remoteContainers;
-            if (!list.some(c => c.key === this.remoteContainer)) this.remoteContainer = list[0]?.key || '';
+            if (!list.some(c => c.key === this.remoteContainer)) {
+                // One whose server did not answer may still be there.
+                const away = this.remoteServers.some(s => s.error && this.remoteContainer.startsWith(s.server_id + '/'));
+                if (!away) {
+                    const streaming = this.logStreaming;
+                    if (streaming) this.stopLogStream();
+                    this.remoteContainer = list[0]?.key || '';
+                    if (streaming && this.remoteContainer) { this.containerLogs = ''; this.startLogStream(); }
+                }
+            }
             const failed = list.find(c => c.state === 'restarting') || list.find(c => (c.state === 'exited' && c.exit_code !== 0) || c.state === 'dead');
             this.remoteProblem = failed ? (failed.state === 'restarting' ? 'restarting' : 'exited') : null;
         },
         async fetchRemoteLogs(since) {
             const c = this.remoteContainers.find(c => c.key === this.remoteContainer);
-            if (!c) return [];
+            if (!c) {
+                const failed = this.remoteServers.find(s => s.error);
+                if (failed) throw new Error(failed.error);
+                return [];
+            }
             const query = new URLSearchParams({ server_id: c.server_id, container: c.name, tail: since ? 5000 : this.logLines });
             if (since) query.set('since', since);
             const resp = await fetch('/api/v1/resources/'+this.id+'/containers/logs?'+query);
@@ -3419,14 +3437,19 @@ function resourceDetail(id) {
         // again and again. Each line starts with its time, always equally long.
         startRemoteLogStream() {
             this.logStreaming = true;
-            const chosen = this.remoteContainer;
+            const run = this._remoteLogRun = (this._remoteLogRun || 0) + 1;
             const next = async () => {
-                if (!this.logStreaming || this.tab !== 'logs' || this.remoteContainer !== chosen) return;
+                if (!this.logStreaming || this.tab !== 'logs' || run !== this._remoteLogRun) return;
                 try {
-                    const last = (this.containerLogs || '').split('\n').pop().split(' ')[0];
-                    const since = /^\d{4}-\d\d-\d\dT/.test(last) ? last : '';
-                    const lines = (await this.fetchRemoteLogs(since)).filter(l => !since || l.split(' ')[0] > since);
-                    if (!this.logStreaming || this.remoteContainer !== chosen) return;
+                    const lastShown = () => {
+                        const last = (this.containerLogs || '').split('\n').pop().split(' ')[0];
+                        return /^\d{4}-\d\d-\d\dT/.test(last) ? last : '';
+                    };
+                    const got = await this.fetchRemoteLogs(lastShown());
+                    if (!this.logStreaming || run !== this._remoteLogRun) return;
+                    // Again: the log can have been loaded anew meanwhile.
+                    const since = lastShown();
+                    const lines = got.filter(l => !since || l.split(' ')[0] > since);
                     if (lines.length) {
                         this.containerLogs = (since && this.containerLogs ? this.containerLogs + '\n' : '') + lines.join('\n');
                         if (this.logFollow) this.$nextTick(() => this.scrollLogsToBottom());

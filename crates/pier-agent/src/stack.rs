@@ -17,9 +17,6 @@ use tokio::process::Command;
 use crate::jobs::{self, Job};
 use crate::{orphan_args, require_auth, SharedState};
 
-/// Paths of the source the panel sent last, one per line.
-const SOURCE_LIST: &str = ".pier-source";
-
 /// One lock per stack: two `compose up` at once, or one next to a `down`,
 /// would leave whatever the last of them did.
 pub type Locks = Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>;
@@ -44,6 +41,35 @@ pub fn name_ok(name: &str) -> bool {
 
 fn dir_of(state: &SharedState, stack: &str) -> PathBuf {
     FsPath::new(&state.data_dir).join("stacks").join(stack)
+}
+
+/// Paths of the source the panel sent last, one per line. Not in the stack's
+/// folder: a container may have that one mounted.
+pub fn source_list(data_dir: &str, stack: &str) -> PathBuf {
+    FsPath::new(data_dir).join("sources").join(stack)
+}
+
+/// The Compose project of a stack, said out loud. It is the one its folder
+/// gives anyway, but `COMPOSE_PROJECT_NAME` in the service's `.env` would win
+/// over that and put the stack in another service's project.
+///
+/// Nothing for a file with its own `name:`, which only the older `deploy`
+/// brings up as it is.
+pub fn project_args(stack: &str, yaml: &str) -> Vec<String> {
+    if yaml.lines().any(|line| line.starts_with("name:")) {
+        return Vec::new();
+    }
+    // As Compose makes it out of a folder's name.
+    let project: String = stack
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-'))
+        .collect();
+    let project = project.trim_start_matches(['_', '-']);
+    if project.is_empty() {
+        return Vec::new();
+    }
+    vec!["-p".to_string(), project.to_string()]
 }
 
 #[derive(Deserialize)]
@@ -76,8 +102,19 @@ pub async fn up(
     if !name_ok(&deploy.stack_name) {
         return Err("invalid stack name".into());
     }
+    job.for_stack(&deploy.stack_name);
     let _guard = lock(state, &deploy.stack_name).await;
+    // Waiting can take long, and its files must not describe what never ran.
+    if !job.is_running() {
+        return Err("cancelled".into());
+    }
     let dir = dir_of(state, &deploy.stack_name);
+    let list = source_list(&state.data_dir, &deploy.stack_name);
+    // Sources can be private. Closed one level up: a container that mounts its
+    // stack's folder still has to read it.
+    for parent in [dir.parent(), list.parent()].into_iter().flatten() {
+        jobs::create_private_dir(parent).await?;
+    }
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| format!("mkdir: {e}"))?;
@@ -87,7 +124,7 @@ pub async fn up(
         let fresh = work.join("source");
         jobs::unpack(job, &archive, &fresh).await?;
         let into = dir.clone();
-        tokio::task::spawn_blocking(move || merge_source(&fresh, &into))
+        tokio::task::spawn_blocking(move || merge_source(&fresh, &into, &list))
             .await
             .map_err(|e| format!("source: {e}"))?
             .map_err(|e| format!("source: {e}"))?;
@@ -107,24 +144,36 @@ pub async fn up(
     }
 
     let compose = |mut cmd: Command| {
-        cmd.arg("compose").arg("-f").arg(&file).current_dir(&dir);
+        cmd.arg("compose")
+            .args(project_args(&deploy.stack_name, &yaml))
+            .arg("-f")
+            .arg(&file)
+            .current_dir(&dir);
         cmd
     };
     let docker = || jobs::docker_with_auth(work, &deploy.registry_auth);
-    if deploy.build && deploy.no_cache {
+    if deploy.build {
+        // Apart from `up`: this can be cancelled.
         let mut cmd = compose(docker().await?);
-        job.step(cmd.args(["build", "--no-cache", "--pull"]))
-            .await?;
+        cmd.arg("build");
+        if deploy.no_cache {
+            cmd.args(["--no-cache", "--pull"]);
+        }
+        job.step(&mut cmd).await?;
     }
     let mut cmd = compose(docker().await?);
     cmd.args(["up", "-d"]).args(orphan_args(&yaml));
-    if deploy.build && !deploy.no_cache {
-        cmd.arg("--build");
-    }
     if deploy.fresh && !deploy.build {
         cmd.args(["--force-recreate", "--pull", "always"]);
     }
-    job.step(&mut cmd).await
+    job.no_way_back()?;
+    job.step(&mut cmd).await?;
+    if deploy.build {
+        if let Some(project) = project_args(&deploy.stack_name, &yaml).last() {
+            jobs::drop_untagged(job, "com.docker.compose.project", project).await;
+        }
+    }
+    Ok(())
 }
 
 /// A file must not put itself in another stack's project: the commands that
@@ -143,17 +192,12 @@ fn without_project_name(yaml: &str) -> String {
 ///
 /// Folders that exist are kept, not replaced: a running container may have one
 /// mounted. No link is followed on the way, whoever made it.
-fn merge_source(fresh: &FsPath, dir: &FsPath) -> std::io::Result<()> {
+fn merge_source(fresh: &FsPath, dir: &FsPath, list: &FsPath) -> std::io::Result<()> {
     let mut sent = Vec::new();
     list_files(fresh, FsPath::new(""), &mut sent)?;
     let sent: HashSet<PathBuf> = sent.into_iter().collect();
 
-    let list = dir.join(SOURCE_LIST);
-    let before = std::fs::symlink_metadata(&list)
-        .ok()
-        .filter(|m| m.is_file())
-        .and_then(|_| std::fs::read_to_string(&list).ok())
-        .unwrap_or_default();
+    let before = std::fs::read_to_string(list).unwrap_or_default();
     for gone in before.lines().map(PathBuf::from) {
         let inside = gone.components().all(|c| matches!(c, Component::Normal(_)));
         if inside && !sent.contains(&gone) && real_parents(dir, &gone) {
@@ -173,8 +217,7 @@ fn merge_source(fresh: &FsPath, dir: &FsPath) -> std::io::Result<()> {
         .map(str::to_string)
         .collect();
     names.sort();
-    let _ = std::fs::remove_file(&list);
-    std::fs::write(&list, names.join("\n"))
+    std::fs::write(list, names.join("\n"))
 }
 
 fn list_files(root: &FsPath, rel: &FsPath, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -258,8 +301,11 @@ async fn ids(state: &SharedState, stack: &str) -> Result<Vec<String>, String> {
     if !file.exists() {
         return Ok(Vec::new());
     }
+    let yaml = tokio::fs::read_to_string(&file).await.unwrap_or_default();
     let out = Command::new("docker")
-        .args(["compose", "-f"])
+        .arg("compose")
+        .args(project_args(stack, &yaml))
+        .arg("-f")
         .arg(&file)
         .args(["ps", "-a", "-q"])
         .stdin(Stdio::null())
@@ -436,6 +482,13 @@ mod tests {
     }
 
     #[test]
+    fn the_project_is_the_one_of_the_folder() {
+        assert_eq!(project_args("pier-App.v2", "services:\n"), ["-p", "pier-appv2"]);
+        assert!(project_args("pier-web", "name: other\nservices:\n").is_empty());
+        assert!(project_args("Ç", "services:\n").is_empty());
+    }
+
+    #[test]
     fn a_file_cannot_name_its_project() {
         let yaml = "name: pier-other\nservices:\n  app:\n    container_name: x\n";
         assert_eq!(
@@ -451,13 +504,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         put(&one, "app.js", "1");
         put(&one, "src/old.js", "old");
-        merge_source(&one, &dir).unwrap();
+        merge_source(&one, &dir, &root.join("list")).unwrap();
         put(&dir, "src/upload.bin", "data");
         put(&dir, "data/db", "data");
 
         put(&two, "app.js", "2");
         put(&two, "src/new.js", "new");
-        merge_source(&two, &dir).unwrap();
+        merge_source(&two, &dir, &root.join("list")).unwrap();
 
         assert_eq!(std::fs::read_to_string(dir.join("app.js")).unwrap(), "2");
         assert!(dir.join("src/new.js").exists());
@@ -477,17 +530,17 @@ mod tests {
             std::fs::create_dir_all(d).unwrap();
         }
         put(&one, "conf/a.txt", "a");
-        merge_source(&one, &dir).unwrap();
+        merge_source(&one, &dir, &root.join("list")).unwrap();
         // The app swaps the folder for a link to somewhere else.
         put(&outside, "a.txt", "keep");
         std::fs::remove_dir_all(dir.join("conf")).unwrap();
         std::os::unix::fs::symlink(&outside, dir.join("conf")).unwrap();
 
-        merge_source(&two, &dir).unwrap();
+        merge_source(&two, &dir, &root.join("list")).unwrap();
         assert!(outside.join("a.txt").exists());
 
         put(&two, "conf/b.txt", "b");
-        merge_source(&two, &dir).unwrap();
+        merge_source(&two, &dir, &root.join("list")).unwrap();
         assert!(!outside.join("b.txt").exists());
         assert!(dir.join("conf/b.txt").exists());
         std::fs::remove_dir_all(&root).unwrap();

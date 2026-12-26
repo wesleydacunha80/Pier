@@ -7,8 +7,8 @@ use serde::Deserialize;
 use crate::auth::middleware::AuthUser;
 use crate::auth::rbac::{enforce_resource_role, ProjectRole};
 use crate::backup::executor::DbCredential;
-use crate::docker::container_on::Container;
 use crate::backup::scheduler::{build_s3_key, load_db_credentials};
+use crate::docker::container_on::Container;
 use crate::error::{AppError, AppResult};
 use crate::scheduler::cron_utils;
 use crate::state::SharedState;
@@ -903,12 +903,12 @@ pub async fn restore_backup(
         is_pg_custom: crate::backup::restore::is_pg_custom_format(&s3_key),
     };
 
-    apply_restore(
-        &container,
-        &catalog_id,
-        &env_vars,
-        &body.target_database_name,
-        &owner,
+    restore_to_the_end(
+        container,
+        catalog_id,
+        env_vars,
+        body.target_database_name.clone(),
+        owner,
         fmt,
         blob,
     )
@@ -1006,12 +1006,12 @@ pub async fn restore_database_from_upload(
         serde_json::from_str(&decrypted_env).unwrap_or_default();
     let container = Container::of(&state, &id, &name)?;
 
-    apply_restore(
-        &container,
-        &catalog_id,
-        &env_vars,
-        &dbname,
-        &owner,
+    restore_to_the_end(
+        container,
+        catalog_id,
+        env_vars,
+        dbname.clone(),
+        owner,
         fmt,
         blob,
     )
@@ -1141,6 +1141,33 @@ fn detect_format(filename: &str, catalog_id: &str) -> AppResult<UploadFormat> {
         is_cluster_archive,
         is_pg_custom,
     })
+}
+
+/// [`apply_restore`], also when whoever asked goes away: stopped halfway, the
+/// database is already dropped and not filled yet.
+async fn restore_to_the_end(
+    container: Container,
+    catalog_id: String,
+    env_vars: std::collections::HashMap<String, String>,
+    target_db: String,
+    owner: DbCredential,
+    fmt: UploadFormat,
+    blob: Vec<u8>,
+) -> AppResult<()> {
+    tokio::spawn(async move {
+        apply_restore(
+            &container,
+            &catalog_id,
+            &env_vars,
+            &target_db,
+            &owner,
+            fmt,
+            blob,
+        )
+        .await
+    })
+    .await
+    .map_err(|e| AppError::Internal(anyhow::anyhow!("restore: {e}")))?
 }
 
 /// Shared dispatcher: take a downloaded/uploaded backup blob plus its

@@ -261,14 +261,8 @@ pub async fn execute_cluster_backup(
     let mut builder = tar::Builder::new(gz);
 
     for cred in credentials {
-        let dump = execute_db_dump_raw(
-            container,
-            catalog_id,
-            env_vars,
-            Some(cred),
-            &cred.db_name,
-        )
-        .await?;
+        let dump =
+            execute_db_dump_raw(container, catalog_id, env_vars, Some(cred), &cred.db_name).await?;
         let mut header = tar::Header::new_gnu();
         header.set_size(dump.len() as u64);
         header.set_mode(0o644);

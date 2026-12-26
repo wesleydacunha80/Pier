@@ -106,20 +106,14 @@ pub async fn execute_restore(
     match catalog_id {
         "postgresql" | "postgis" | "timescaledb" => {
             if is_pg_custom {
-                restore_postgres_custom(container, env_vars, target_db, owner, dump_bytes)
-                    .await
+                restore_postgres_custom(container, env_vars, target_db, owner, dump_bytes).await
             } else {
                 restore_postgres(container, env_vars, target_db, owner, dump_bytes).await
             }
         }
         "mysql" | "mariadb" => {
             restore_mysql(
-                container,
-                catalog_id,
-                env_vars,
-                target_db,
-                owner,
-                dump_bytes,
+                container, catalog_id, env_vars, target_db, owner, dump_bytes,
             )
             .await
         }
@@ -395,14 +389,7 @@ async fn restore_postgres(
     // dumped (always under POSTGRES_USER) and bypasses any per-schema ACL
     // surprises (PostGIS `tiger`/`topology` objects owned by `postgres`).
     let (root_user, root_pass) = pg_root_creds(env_vars);
-    run_psql(
-        container,
-        &root_user,
-        &root_pass,
-        Some(target_db),
-        sql,
-    )
-    .await?;
+    run_psql(container, &root_user, &root_pass, Some(target_db), sql).await?;
     fix_object_ownership(container, &root_user, &root_pass, target_db, owner).await?;
     Ok(())
 }

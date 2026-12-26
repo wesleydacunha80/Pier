@@ -81,15 +81,19 @@ impl Watch for Log {
         }
     }
 
-    /// Cancelled by the user, or a newer deployment took over.
+    /// Cancelled by the user, a newer deployment took over, or the service was
+    /// deleted and the deployment with it.
     fn cancelled(&self) -> bool {
         self.state.db.lock().is_ok_and(|db| {
-            db.query_row(
+            let status = db.query_row(
                 "SELECT status FROM deployments WHERE id = ?1",
                 [&self.deploy_id],
                 |row| row.get::<_, String>(0),
-            )
-            .is_ok_and(|status| status != "building" && status != "pending")
+            );
+            match status {
+                Ok(status) => status != "building" && status != "pending",
+                Err(e) => matches!(e, rusqlite::Error::QueryReturnedNoRows),
+            }
         })
     }
 }
@@ -141,8 +145,10 @@ impl Run<'_> {
 
         if let Ok(db) = self.state.db.lock() {
             let _ = db.execute(
-                "UPDATE services SET previous_image_tag = image, image = ?1,
-                     compose_content = ?2, updated_at = datetime('now') WHERE id = ?3",
+                "UPDATE services
+                 SET previous_image_tag = CASE WHEN image = ?1 THEN previous_image_tag
+                                               ELSE image END,
+                     image = ?1, compose_content = ?2, updated_at = datetime('now') WHERE id = ?3",
                 rusqlite::params![self.image_tag, yaml, self.service_id],
             );
         }
@@ -183,7 +189,7 @@ impl Run<'_> {
         let source = Temp(remote::temp_file(self.state, ".tgz")?);
         pack(context, Vec::new(), &source.0).await?;
         let archive = source.0.clone();
-        let named = tokio::task::spawn_blocking(move || remote::dockerfiles_in(&archive)).await??;
+        let named = tokio::task::spawn_blocking(move || remote::dockerfiles_in(&archive, &[])).await??;
         let spec = json!({
             "kind": "build",
             "image": self.image_tag,
@@ -199,6 +205,9 @@ impl Run<'_> {
         log.step(&format!("Sending {} KB of source...", size / 1024 + 1));
         let job = Job::new(self.conn);
         job.send_file(source).await?;
+        if log.cancelled() {
+            bail!("cancelled");
+        }
         job.run(spec, log).await?;
         Ok(())
     }

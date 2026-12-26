@@ -589,7 +589,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "The app is built and runs on the chosen server. Git keys stay on the main one."
+  target_server_app_hint: "The app is built and runs on the chosen server. Git keys stay on the main one. Only administrators can choose another server."
   page_title: Deploy Resource
   deploy_heading: Deploy
   loading_template: Loading template...
@@ -2710,6 +2710,7 @@ errors:
     port_range_narrow_conflict: "Cannot narrow port range to %{start}-%{end}: services using ports outside new range [%{services}]"
     has_services: Project has %{count} service(s). Delete them first.
   servers:
+    server_in_use: "This server still has services: %{names}. Delete them first."
     name_required: Name is required
     host_required_for_agent: host is required for agent
     url_required_for_peer: url is required for peer

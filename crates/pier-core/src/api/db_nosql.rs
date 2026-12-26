@@ -36,6 +36,10 @@ fn service_row(
     state: &SharedState,
     id: &str,
 ) -> AppResult<(String, String, HashMap<String, String>)> {
+    // It would look for the container here, and find another service's.
+    if crate::deploy::placement::single_remote(state, id).is_some() {
+        crate::deploy::placement::require_here(state, id)?;
+    }
     let (catalog, name, env_json): (Option<String>, String, Option<String>) = {
         let db = state
             .db

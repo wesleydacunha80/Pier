@@ -50,7 +50,7 @@ async fn runs_on(state: &crate::state::SharedState, server_id: &str, name: &str)
 
 async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
     // Lock is taken and dropped before any await — the guard is !Send.
-    let stuck: Vec<(String, String)> = {
+    let (stuck, last): (Vec<(String, String)>, i64) = {
         let db = state
             .db
             .lock()
@@ -60,7 +60,11 @@ async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .filter_map(|r| r.ok())
             .collect();
-        rows
+        // Asking the agents takes time, and deploys start meanwhile.
+        let last = db.query_row("SELECT COALESCE(MAX(rowid), 0) FROM deployments", [], |r| {
+            r.get(0)
+        })?;
+        (rows, last)
     };
     if stuck.is_empty() {
         return Ok(0);
@@ -108,6 +112,16 @@ async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
         };
 
         if let Ok(db) = state.db.lock() {
+            let newer = db
+                .query_row(
+                    "SELECT COUNT(*) FROM deployments WHERE service_id = ?1 AND rowid > ?2",
+                    rusqlite::params![service_id, last],
+                    |r| r.get::<_, i64>(0),
+                )
+                .is_ok_and(|n| n > 0);
+            if newer {
+                continue;
+            }
             // Guarded on the old value: a deploy started since the list was
             // read must not be clobbered.
             let _ = db.execute(
@@ -115,11 +129,17 @@ async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
                  WHERE id = ?2 AND status = 'deploying'",
                 rusqlite::params![service_status, service_id],
             );
+            // Failed whatever runs: that can be the version from before.
             let _ = db.execute(
-                "UPDATE deployments SET status = ?1, finished_at = datetime('now'),
-                        build_log = COALESCE(build_log, '') || ?2
-                  WHERE service_id = ?3 AND status IN ('building', 'pending')",
-                rusqlite::params![log_status, format!("\n{note}\n"), service_id],
+                "UPDATE deployments SET status = 'failed', finished_at = datetime('now'),
+                        build_log = COALESCE(build_log, '') || ?1
+                  WHERE service_id = ?2 AND rowid <= ?3
+                    AND status IN ('building', 'pending')",
+                rusqlite::params![
+                    "\nInterrupted by a restart of Pier. Redeploy to retry.\n",
+                    service_id,
+                    last
+                ],
             );
             // Close the log row the dead task opened, so the panel does not
             // show a deploy that is still 'running' hours later.

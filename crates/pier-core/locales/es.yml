@@ -580,7 +580,7 @@ resources_catalog:
 
 # Resource creation wizard (resources/create.html).
 resources_create:
-  target_server_app_hint: "La aplicación se construye y se ejecuta en el servidor elegido. Las claves de Git se quedan en el principal."
+  target_server_app_hint: "La aplicación se construye y se ejecuta en el servidor elegido. Las claves de Git se quedan en el principal. Solo los administradores pueden elegir otro servidor."
   page_title: Desplegar Recurso
   deploy_heading: Desplegar
   loading_template: Cargando plantilla...
@@ -2692,6 +2692,7 @@ errors:
     port_range_narrow_conflict: "No se puede reducir el rango de puertos a %{start}-%{end}: hay servicios usando puertos fuera del nuevo rango [%{services}]"
     has_services: El proyecto tiene %{count} servicio(s). Elimínalos primero.
   servers:
+    server_in_use: "Este servidor todavía tiene servicios: %{names}. Elimínelos primero."
     name_required: El nombre es obligatorio
     host_required_for_agent: host es obligatorio para el agente
     url_required_for_peer: url es obligatorio para el peer

@@ -13,7 +13,7 @@
 //! Everything a job writes sits in `{data}/jobs/{id}`, readable by root only.
 //! Jobs live as long as the agent: the folder is emptied when it starts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path as FsPath, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -35,6 +35,8 @@ use crate::{require_auth, stack, SharedState};
 const MAX_LOG: usize = 5 * 1024 * 1024;
 /// How long a finished or never started job is kept.
 const KEEP: Duration = Duration::from_secs(60 * 60);
+/// Lines kept once the log is full.
+const TAIL: usize = 50;
 /// Longest a job may run.
 const MAX_RUN: Duration = Duration::from_secs(6 * 60 * 60);
 /// Space an upload has to leave on the disk.
@@ -64,7 +66,6 @@ impl Phase {
 }
 
 pub struct Job {
-    id: String,
     dir: PathBuf,
     inner: Mutex<Inner>,
 }
@@ -75,8 +76,17 @@ struct Inner {
     pid: Option<u32>,
     log: String,
     error: Option<String>,
+    /// SHA-256 of the input, once it is all here.
+    input: Option<String>,
     size: u64,
     sha256: String,
+    /// The end of what `log` had no more room for. Errors come last.
+    tail: VecDeque<String>,
+    /// The stack a compose job is for.
+    stack: Option<String>,
+    /// Compose is replacing containers: stopped now, the service would be
+    /// left without any.
+    no_way_back: bool,
     /// When the job was last used, or ended.
     touched: Instant,
 }
@@ -131,7 +141,31 @@ impl Job {
         if inner.log.len() + line.len() < MAX_LOG {
             inner.log.push_str(line);
             inner.log.push('\n');
+        } else {
+            if inner.tail.len() == TAIL {
+                inner.tail.pop_front();
+            }
+            inner.tail.push_back(line.to_string());
         }
+    }
+
+    /// Tell which stack the job is for.
+    pub fn for_stack(&self, stack: &str) {
+        self.lock().stack = Some(stack.to_string());
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.lock().phase == Phase::Running
+    }
+
+    /// From here on the job ends by itself, unless its stack is stopped.
+    pub fn no_way_back(&self) -> Result<(), String> {
+        let mut inner = self.lock();
+        if inner.phase != Phase::Running {
+            return Err("cancelled".into());
+        }
+        inner.no_way_back = true;
+        Ok(())
     }
 
     fn input(&self) -> Option<PathBuf> {
@@ -330,7 +364,7 @@ fn merge_logins(base: serde_json::Value, auth: &HashMap<String, String>) -> serd
     config.into()
 }
 
-async fn create_private_dir(path: &FsPath) -> Result<(), String> {
+pub async fn create_private_dir(path: &FsPath) -> Result<(), String> {
     tokio::fs::create_dir_all(path)
         .await
         .map_err(|e| format!("mkdir: {e}"))?;
@@ -354,6 +388,11 @@ async fn create_private(path: &FsPath) -> Result<tokio::fs::File, String> {
         .await
         .map_err(|e| format!("create file: {e}"))
 }
+
+/// On the images built here, to find those that lost their tag to a newer one.
+const REPOSITORY_LABEL: &str = "pier.repository";
+
+static BUILDER_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The BuildKit container for images the Docker daemon cannot build.
 const BUILDER: &str = "pier";
@@ -432,6 +471,13 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
                 .filter(|f| f.starts_with(&root))
                 .ok_or_else(|| format!("{dockerfile} not found in the repository"))?;
 
+            // They take all the memory they get: one after the other.
+            let _turn = if own_builder {
+                Some(BUILDER_TURN.lock().await)
+            } else {
+                None
+            };
+            let repository = image.rsplit_once(':').map_or(image.as_str(), |(name, _)| name);
             let mut cmd = docker_with_auth(&job.dir, &registry_auth).await?;
             if own_builder {
                 own_builder_ready(job, &state.data_dir).await?;
@@ -445,7 +491,10 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
             } else {
                 cmd.env("BUILDX_BUILDER", "default").arg("build");
             }
-            cmd.args(["-t", &image, "-f"]).arg(file);
+            cmd.arg("--label")
+                .arg(format!("{REPOSITORY_LABEL}={repository}"))
+                .args(["-t", &image, "-f"])
+                .arg(file);
             if no_cache {
                 cmd.args(["--no-cache", "--pull"]);
             }
@@ -498,7 +547,11 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
                 .await
                 .map_err(|e| format!("docker: {e}"))?;
             for image in String::from_utf8_lossy(&listed.stdout).lines() {
-                if image.ends_with(":<none>") || keep.iter().any(|k| k == image) {
+                // `ls` takes a pattern, and a name may look like one.
+                let ours = image
+                    .rsplit_once(':')
+                    .is_some_and(|(name, tag)| name == repository && tag != "<none>");
+                if !ours || keep.iter().any(|k| k == image) {
                     continue;
                 }
                 // Without force: one in use stays.
@@ -506,9 +559,21 @@ async fn run(job: &Job, spec: Spec, state: &SharedState) -> Result<(), String> {
                     .step(Command::new("docker").args(["image", "rm", image]))
                     .await;
             }
+            drop_untagged(job, REPOSITORY_LABEL, &repository).await;
             Ok(())
         }
     }
+}
+
+/// Remove the images with this label that no tag and no container has.
+pub async fn drop_untagged(job: &Job, label: &str, value: &str) {
+    let _ = job
+        .step(
+            Command::new("docker")
+                .args(["image", "prune", "-f", "--filter"])
+                .arg(format!("label={label}={value}")),
+        )
+        .await;
 }
 
 // ---------------------------------------------------------------------------
@@ -542,13 +607,16 @@ async fn open(state: &SharedState, id: &str) -> Result<Arc<Job>, String> {
     let mut jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
     let job = jobs.entry(id.to_string()).or_insert_with(|| {
         Arc::new(Job {
-            id: id.to_string(),
             dir,
             inner: Mutex::new(Inner {
                 phase: Phase::Waiting,
                 pid: None,
                 log: String::new(),
                 error: None,
+                input: None,
+                tail: VecDeque::new(),
+                stack: None,
+                no_way_back: false,
                 size: 0,
                 sha256: String::new(),
                 touched: Instant::now(),
@@ -623,6 +691,7 @@ pub async fn put_input(
     .await;
     match received {
         Ok((size, sha256)) => {
+            job.lock().input = Some(sha256.clone());
             Json(serde_json::json!({ "size": size, "sha256": sha256 })).into_response()
         }
         Err(e) => {
@@ -632,10 +701,18 @@ pub async fn put_input(
     }
 }
 
+#[derive(Deserialize)]
+pub struct Sent {
+    /// SHA-256 of the input the panel sent before.
+    #[serde(default)]
+    input: Option<String>,
+}
+
 pub async fn start(
     State(state): State<SharedState>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    Query(sent): Query<Sent>,
     Json(spec): Json<Spec>,
 ) -> Response {
     require_auth!(headers, state);
@@ -647,6 +724,14 @@ pub async fn start(
         let mut inner = job.lock();
         if inner.phase != Phase::Waiting {
             return failure(StatusCode::CONFLICT, "the job already started");
+        }
+        // Lost in a restart, it would run on nothing: a restore from an empty
+        // dump ends well.
+        if inner.input != sent.input {
+            return failure(
+                StatusCode::CONFLICT,
+                "what was sent for this job is gone: the agent restarted",
+            );
         }
         inner.phase = Phase::Running;
     }
@@ -671,7 +756,11 @@ pub async fn start(
         }
         match result {
             Ok(()) => inner.phase = Phase::Done,
-            Err(e) => {
+            Err(mut e) => {
+                for line in std::mem::take(&mut inner.tail) {
+                    e.push('\n');
+                    e.push_str(&line);
+                }
                 inner.phase = Phase::Failed;
                 inner.error = Some(e);
             }
@@ -770,21 +859,40 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> Response {
     require_auth!(headers, state);
-    let job = {
-        let mut jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
-        jobs.remove(&id)
-    };
-    if let Some(job) = job {
+    if let Some(job) = find(&state, &id) {
         end(&job).await;
-        let _ = tokio::fs::remove_dir_all(&job.dir).await;
+        // One that goes on needs its files; the loop below collects it later.
+        if !job.is_running() {
+            {
+                let mut jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+                jobs.remove(&id);
+            }
+            let _ = tokio::fs::remove_dir_all(&job.dir).await;
+        }
     }
     Json(serde_json::json!({ "ok": true })).into_response()
+}
+
+/// End what is being done to a stack that is to be stopped. The stop would
+/// wait for it, longer than the panel waits for the stop.
+pub async fn end_for_stack(state: &SharedState, stack: &str) {
+    let jobs: Vec<Arc<Job>> = {
+        let jobs = state.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.values()
+            .filter(|job| job.lock().stack.as_deref() == Some(stack))
+            .cloned()
+            .collect()
+    };
+    for job in jobs {
+        job.lock().no_way_back = false;
+        end(&job).await;
+    }
 }
 
 async fn end(job: &Job) {
     {
         let mut inner = job.lock();
-        if !matches!(inner.phase, Phase::Waiting | Phase::Running) {
+        if !matches!(inner.phase, Phase::Waiting | Phase::Running) || inner.no_way_back {
             return;
         }
         inner.phase = Phase::Cancelled;
