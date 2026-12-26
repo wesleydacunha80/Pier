@@ -323,12 +323,15 @@ fn agents(state: &SharedState) -> Vec<String> {
     if let Err(e) = forget_removed(&db) {
         tracing::warn!("Could not clean up the network traffic: {e}");
     }
-    db.prepare("SELECT id FROM servers WHERE kind = 'agent' AND is_local = 0 AND agent_token <> ''")
-        .and_then(|mut stmt| {
-            stmt.query_map([], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .unwrap_or_default()
+    db.prepare(
+        "SELECT id FROM servers
+         WHERE kind = 'agent' AND is_local = 0 AND agent_token <> '' AND detached_at IS NULL",
+    )
+    .and_then(|mut stmt| {
+        stmt.query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()
+    })
+    .unwrap_or_default()
 }
 
 /// Start the background task. Call exactly once at startup.

@@ -77,6 +77,11 @@ pub async fn run_pipeline_with_id(
                 return;
             }
         };
+        // A push or a dependency can still ask for it.
+        if let Ok(Some(server)) = crate::api::detached::server_of(&db, &service_id) {
+            tracing::warn!("Pipeline: {service_id} is on {server}, which left this panel");
+            return;
+        }
         db.query_row(
             "SELECT name, git_repo_url, git_branch, git_source_id, build_strategy, compose_content, image, start_cmd, build_env_vars, compose_path, root_path
              FROM services WHERE id = ?1",

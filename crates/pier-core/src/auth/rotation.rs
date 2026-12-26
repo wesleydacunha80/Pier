@@ -204,6 +204,7 @@ fn collect_due(state: &SharedState, cutoff: i64) -> anyhow::Result<Vec<(String, 
         "SELECT id, name FROM servers \
          WHERE kind = 'agent' \
            AND is_local = 0 \
+           AND detached_at IS NULL \
            AND agent_token IS NOT NULL \
            AND agent_token <> '' \
            AND (token_rotated_at IS NULL OR token_rotated_at < ?1) \

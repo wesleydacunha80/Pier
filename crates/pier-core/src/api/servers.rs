@@ -77,7 +77,8 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
                 memory_total, docker_version, remote_version, last_error, is_local, created_at,
                 country, city, country_code,
                 CASE WHEN federation_token IS NULL OR federation_token = ''
-                     THEN 0 ELSE 1 END AS federation_paired
+                     THEN 0 ELSE 1 END AS federation_paired,
+                detached_at
          FROM servers ORDER BY is_local DESC, kind ASC, created_at ASC",
     )?;
     let items: Vec<serde_json::Value> = stmt
@@ -103,6 +104,7 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
                 "city": row.get::<_, Option<String>>(17)?,
                 "country_code": row.get::<_, Option<String>>(18)?,
                 "federation_paired": row.get::<_, i64>(19)? == 1,
+                "detached_at": row.get::<_, Option<String>>(20)?,
             }))
         })?
         .filter_map(|r| r.ok())
@@ -603,6 +605,9 @@ pub async fn handshake(
 }
 
 /// DELETE /api/v1/servers/{id}
+///
+/// With a server that was promoted to its own panel go the services this panel
+/// kept of it.
 pub async fn remove(
     State(state): State<SharedState>,
     Path(id): Path<String>,
@@ -611,11 +616,20 @@ pub async fn remove(
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-    let rows = db.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
+    let tx = db.unchecked_transaction()?;
+    let services = super::detached::delete_services(&tx, &id)?;
+    let rows = tx.execute("DELETE FROM servers WHERE id = ?1 AND is_local = 0", [&id])?;
     if rows == 0 {
         return Err(AppError::BadRequest(crate::i18n::te(
             "errors.servers.server_not_found_or_local",
         )));
+    }
+    tx.commit()?;
+    let routes = state.config.data_dir.join("traefik").join("dynamic");
+    for service in services {
+        for file in [format!("{service}.yml"), format!("tcp-{service}.yml")] {
+            let _ = std::fs::remove_file(routes.join(file));
+        }
     }
     Ok(Json(serde_json::json!({"ok": true})))
 }
@@ -1295,7 +1309,8 @@ pub async fn get(
                 CASE WHEN bootstrap_token_hash IS NULL THEN 0 ELSE 1 END AS bootstrap_pending,
                 token_rotated_at, token_version,
                 CASE WHEN federation_token IS NULL OR federation_token = ''
-                     THEN 0 ELSE 1 END AS federation_paired
+                     THEN 0 ELSE 1 END AS federation_paired,
+                detached_at
          FROM servers WHERE id = ?1",
             [&id],
             |row| {
@@ -1329,6 +1344,7 @@ pub async fn get(
                     "token_rotated_at": row.get::<_, Option<i64>>(22)?,
                     "token_version": row.get::<_, i64>(23)?,
                     "federation_paired": row.get::<_, i64>(24)? == 1,
+                    "detached_at": row.get::<_, Option<String>>(25)?,
                 }))
             },
         )
@@ -1928,6 +1944,7 @@ pub(crate) fn get_server_info(state: &SharedState, id: &str) -> Result<AgentConn
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    super::detached::require_attached(&db, id)?;
 
     // Prefer the mesh IP when this server's wireguard_peers row is
     // `active` and the global mesh is enabled. This is what flips

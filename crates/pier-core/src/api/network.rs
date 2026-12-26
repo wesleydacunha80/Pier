@@ -190,7 +190,7 @@ pub async fn enable_mesh(State(state): State<SharedState>) -> AppResult<impl Int
     {
         let mut stmt = tx.prepare(
             "SELECT id, host, is_local FROM servers
-             WHERE COALESCE(kind, 'local') != 'peer'
+             WHERE COALESCE(kind, 'local') != 'peer' AND detached_at IS NULL
              ORDER BY is_local DESC, created_at ASC",
         )?;
         let rows = stmt.query_map([], |r| {

@@ -1731,6 +1731,11 @@ const MIGRATIONS: &[&str] = &[
         tx_bytes  INTEGER NOT NULL
     );
     "#,
+    // Migration 78: when a server was promoted to a panel of its own and left
+    // this one (see `api/detached.rs`). Its services stay until it is removed.
+    r#"
+    ALTER TABLE servers ADD COLUMN detached_at TEXT;
+    "#,
 ];
 
 /// One-time cleanup of `port_allocations` rows that repeat a container port.

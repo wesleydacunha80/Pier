@@ -52,6 +52,15 @@ pub async fn run_for_schedule(
             anyhow::anyhow!("backup_schedule '{backup_schedule_id}' not found or inactive")
         })?
     };
+    {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        if let Some(server) = crate::api::detached::server_of(&db, &due.service_id)? {
+            return Ok(format!("skipped: {server} now has its own panel"));
+        }
+    }
 
     let db_name_label = due
         .database_name

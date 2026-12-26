@@ -468,7 +468,7 @@ servers_detail:
   transfer_passwords_no_match: "パスワードが一致しません"
   promote_automatic_title: 自動（推奨）
   promote_automatic_desc: コアがバンドルをエージェントに送信し、エージェントがpier-coreをダウンロードしてバンドルをインポートし、systemdユニットをインストールしたうえで自身を停止して新しいpier-coreを起動します。ログは対象サーバー上で確認できます。
-  promote_detach_label: エージェントが昇格を受け入れたら、このサーバーをパネルから削除する
+  promote_detach_label: "エージェントが昇格を受け入れたら、このパネルでのサーバー管理をやめる（削除するまで一覧に残ります）"
   promoting: 昇格中…
   promote_now: 今すぐ昇格
   log_label: "ログ："
@@ -534,6 +534,13 @@ servers_detail:
   confirm_promote: "%{name}をスタンドアロンpier-coreに昇格しますか？"
   confirm_promote_detail: エージェントは自身を停止し、リモートホストではpier-coreが処理を引き継ぎます。
   toast_promotion_started: 対象サーバーで昇格を開始しました
+  detached: "切り離し済み"
+  detached_title: "このサーバーには専用のパネルがあります"
+  detached_desc: "このパネルはサービスのデプロイ、変更、バックアップを行わず、設定の控えだけを保持します。新しいパネルでセットアップを完了し、すべて揃っていることを確認してから、ここでサーバーを削除してください。昇格に失敗した場合は、再びここから管理できます。"
+  reattach: "再びここから管理する"
+  confirm_reattach: "昇格に失敗した場合だけ実行してください。2つのパネルで同じサーバーを管理してはいけません。続行しますか？"
+  toast_reattached: "このパネルで再びサーバーを管理します"
+  confirm_remove_detached: "サービスの設定、バックアップのスケジュールと一覧がこのパネルから削除されます。コンテナ、ボリューム、バックアップファイルは変更されません。先に新しいパネルにすべて揃っていることを確認してください。"
   err_bundle_export: バンドルのエクスポートに失敗しました
   toast_bundle_downloaded: バンドルをダウンロードしました
   prompt_confirm_removal: "削除するには「%{name}」と入力してください："
@@ -2683,6 +2690,7 @@ errors:
     agent_refused_rotation: "エージェントがローテーションを拒否しました（%{status}）：%{body}"
     bootstrap_token_required: bootstrap_tokenが必要です
     server_not_found_or_local: サーバーが見つからないか、ローカルサーバーです（削除できません）
+    server_detached: "サーバー %{name} は専用のパネルに昇格したため、ここでは管理していません。新しいパネルを使うか、昇格に失敗した場合はサーバーのページで「再びここから管理する」を選んでください。"
     cannot_connect_agent_at: "%{url}のエージェントに接続できません：%{error}"
     agent_responded_status: "エージェントがステータス%{status}を返しました"
     agent_unreachable: "エージェントに接続できません：%{error}"
@@ -2953,6 +2961,7 @@ errors:
     local_server: ローカルサーバーは昇格できません
     agent_unreachable: "エージェントに接続できません：%{v}"
     agent_rejected: "エージェント：%{v}"
+    shared_services: "次のサービスは一部だけがこのサーバーにあるため、切り離せません：%{names}。先にそれぞれを1台のサーバーにまとめるか、切り離さずに昇格してください。"
   transfer:
     password_required: "移行パスワードを入力してください"
     wrong_password: "移行パスワードが正しくありません"

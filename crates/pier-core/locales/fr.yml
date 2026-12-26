@@ -477,7 +477,7 @@ servers_detail:
   transfer_passwords_no_match: "Les mots de passe ne correspondent pas"
   promote_automatic_title: Automatique (recommandé)
   promote_automatic_desc: Le core envoie le bundle à l’agent, qui télécharge pier-core, importe le bundle, installe une unité systemd, s’arrête et démarre le nouveau pier-core. Vous suivez le log sur la cible.
-  promote_detach_label: Retirer ce serveur de mon panneau une fois la promotion acceptée par l’agent
+  promote_detach_label: "Ne plus gérer ce serveur depuis mon panneau une fois la promotion acceptée par l’agent (il reste listé jusqu’à ce que vous le retiriez)"
   promoting: Promotion...
   promote_now: Promouvoir
   log_label: "Log :"
@@ -543,6 +543,13 @@ servers_detail:
   confirm_promote: "Promouvoir %{name} en pier-core autonome ?"
   confirm_promote_detail: L’agent s’arrêtera et pier-core prendra le relais sur l’hôte distant.
   toast_promotion_started: Promotion lancée sur le serveur cible
+  detached: "Détaché"
+  detached_title: "Ce serveur a désormais son propre panneau"
+  detached_desc: "Ce panneau ne déploie, ne modifie et ne sauvegarde plus ses services ; il garde seulement une copie de leur configuration. Terminez la configuration sur le nouveau panneau, vérifiez que tout y est, puis retirez le serveur ici. Si la promotion a échoué, gérez-le de nouveau depuis ici."
+  reattach: "Gérer de nouveau depuis ici"
+  confirm_reattach: "À faire seulement si la promotion a échoué : deux panneaux ne doivent pas gérer le même serveur. Continuer ?"
+  toast_reattached: "Ce panneau gère de nouveau le serveur"
+  confirm_remove_detached: "La configuration, les planifications et la liste des sauvegardes de ses services sont supprimées de ce panneau. Les conteneurs, volumes et fichiers de sauvegarde ne sont pas touchés. Vérifiez d’abord que le nouveau panneau a tout."
   err_bundle_export: Échec de l’export du bundle
   toast_bundle_downloaded: Bundle téléchargé
   prompt_confirm_removal: "Saisissez \"%{name}\" pour confirmer le retrait :"
@@ -2720,6 +2727,7 @@ errors:
     agent_refused_rotation: "l’agent a refusé la rotation (%{status}) : %{body}"
     bootstrap_token_required: bootstrap_token requis
     server_not_found_or_local: Serveur introuvable ou local (suppression impossible)
+    server_detached: "Le serveur %{name} a été promu avec son propre panneau et n’est plus géré ici. Utilisez le nouveau panneau ou, si la promotion a échoué, choisissez « Gérer de nouveau depuis ici » sur la page du serveur."
     cannot_connect_agent_at: "Impossible de se connecter à l’agent à %{url} : %{error}"
     agent_responded_status: "L’agent a répondu avec le statut : %{status}"
     agent_unreachable: "Agent injoignable : %{error}"
@@ -2990,6 +2998,7 @@ errors:
     local_server: Impossible de promouvoir le serveur local
     agent_unreachable: "agent injoignable : %{v}"
     agent_rejected: "agent : %{v}"
+    shared_services: "Ces services ne sont qu’en partie sur ce serveur, il ne peut donc pas quitter ce panneau : %{names}. Placez d’abord chacun sur un seul serveur, ou promouvez sans détacher."
   transfer:
     password_required: "Saisissez le mot de passe de transfert"
     wrong_password: "Mot de passe de transfert incorrect"

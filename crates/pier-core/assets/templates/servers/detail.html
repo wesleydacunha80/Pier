@@ -22,9 +22,9 @@
                         <button @click="editingName = false" class="px-2 py-1 text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400">{{ t('common.cancel') }}</button>
                     </div>
                     <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium"
-                          :class="server.status === 'online' ? 'bg-green-100 dark:bg-green-500/10 text-green-600 dark:text-green-400' : 'bg-gray-100 dark:bg-gray-500/10 text-gray-500 dark:text-gray-400'">
-                        <span class="w-1.5 h-1.5 rounded-full" :class="server.status === 'online' ? 'bg-green-500' : 'bg-gray-400'"></span>
-                        <span x-text="stateLabel(server.status) || '--'"></span>
+                          :class="server.status === 'online' && !server.detached_at ? 'bg-green-100 dark:bg-green-500/10 text-green-600 dark:text-green-400' : 'bg-gray-100 dark:bg-gray-500/10 text-gray-500 dark:text-gray-400'">
+                        <span class="w-1.5 h-1.5 rounded-full" :class="server.status === 'online' && !server.detached_at ? 'bg-green-500' : 'bg-gray-400'"></span>
+                        <span x-text="server.detached_at ? '{{ t('servers_detail.detached') }}' : (stateLabel(server.status) || '--')"></span>
                     </span>
                     <span class="px-2 py-0.5 text-[10px] font-medium rounded-full uppercase tracking-wide"
                           :class="kindBadgeClass(server.kind)"
@@ -42,7 +42,7 @@
             </div>
         </div>
         <div class="flex items-center gap-2">
-            <button @click="testConnection()"
+            <button x-show="!server.detached_at" @click="testConnection()"
                     class="px-3 py-1.5 text-xs font-medium rounded-lg bg-blue-100 dark:bg-blue-600/20 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-600/30 transition-colors flex items-center gap-1.5"
                     :disabled="testing" :class="testing && 'opacity-50 cursor-wait'">
                 <svg class="w-3.5 h-3.5" :class="testing && 'spinner'" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
@@ -52,7 +52,7 @@
                class="px-3 py-1.5 text-xs font-medium rounded-lg bg-purple-100 dark:bg-purple-600/20 text-purple-700 dark:text-purple-400 hover:bg-purple-200 dark:hover:bg-purple-600/30 transition-colors">
                 {{ t('servers_detail.open_panel') }}
             </a>
-            <button x-show="server.kind === 'agent'" @click="showPromote = true"
+            <button x-show="server.kind === 'agent' && !server.detached_at" @click="showPromote = true"
                     class="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-100 dark:bg-amber-600/20 text-amber-700 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-600/30 transition-colors">
                 {{ t('servers_detail.promote_to_standalone') }}
             </button>
@@ -71,6 +71,16 @@
     </div>
 
     {% include "partials/emergency_export_modal.html" %}
+
+    <!-- Promoted to its own panel: kept here until the operator removes it. -->
+    <div x-show="server.detached_at" x-cloak class="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl p-4 text-sm text-amber-800 dark:text-amber-300 space-y-3">
+        <p class="font-medium">{{ t('servers_detail.detached_title') }}</p>
+        <p>{{ t('servers_detail.detached_desc') }}</p>
+        <button @click="reattach()"
+                class="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-100 dark:bg-amber-600/20 text-amber-700 dark:text-amber-400 hover:bg-amber-200 dark:hover:bg-amber-600/30 transition-colors">
+            {{ t('servers_detail.reattach') }}
+        </button>
+    </div>
 
     <!-- Promote Modal -->
     <div x-show="showPromote" x-cloak class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50" style="top:0;left:0" @click.self="showPromote = false">
@@ -428,6 +438,10 @@ function serverDetail(serverId) {
         },
 
         async fetchMetrics() {
+            if (this.server.detached_at) {
+                this.metricsError = '{{ t('servers_detail.err_metrics_unavailable') }}';
+                return;
+            }
             try {
                 let url;
                 if (this.server.kind === 'local') url = '/api/v1/system/metrics';
@@ -517,13 +531,22 @@ function serverDetail(serverId) {
                 });
                 this.promoteResult = res.agent_response || {};
                 toast('{{ t('servers_detail.toast_promotion_started') }}');
-                if (res.detached) {
-                    setTimeout(() => { window.location.href = '/servers'; }, 3000);
-                }
+                if (res.detached) await this.fetchServer();
             } catch (e) {
                 toast(e.message, 'error');
             } finally {
                 this.promoting = false;
+            }
+        },
+
+        async reattach() {
+            if (!confirm('{{ t('servers_detail.confirm_reattach') }}')) return;
+            try {
+                await api('/api/v1/servers/' + this.serverId + '/reattach', { method: 'POST' });
+                toast('{{ t('servers_detail.toast_reattached') }}');
+                await this.fetchServer();
+            } catch (e) {
+                toast(e.message, 'error');
             }
         },
 
@@ -560,7 +583,8 @@ function serverDetail(serverId) {
 
         async removeServer() {
             const name = this.server.name || '';
-            const input = prompt('{{ t('servers_detail.prompt_confirm_removal', name='%{name}') }}'.replace('%{name}', name));
+            const note = this.server.detached_at ? '{{ t('servers_detail.confirm_remove_detached') }}' + '\n\n' : '';
+            const input = prompt(note + '{{ t('servers_detail.prompt_confirm_removal', name='%{name}') }}'.replace('%{name}', name));
             if (input !== name) {
                 if (input !== null) toast('{{ t('servers_detail.toast_name_mismatch') }}', 'error');
                 return;

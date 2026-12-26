@@ -465,7 +465,7 @@ servers_detail:
   transfer_passwords_no_match: "两次输入的密码不一致"
   promote_automatic_title: 自动（推荐）
   promote_automatic_desc: 核心将捆绑包推送给代理，代理下载 pier-core、导入捆绑包、安装 systemd 单元、停止自身并启动新的 pier-core。你可在目标端观察日志。
-  promote_detach_label: 在代理接受升级后，从我的面板中移除此服务器
+  promote_detach_label: "代理接受升级后，不再从我的面板管理此服务器（在你移除之前仍保留在列表中）"
   promoting: 升级中...
   promote_now: 立即升级
   log_label: "日志:"
@@ -531,6 +531,13 @@ servers_detail:
   confirm_promote: "将 %{name} 升级为独立 pier-core？"
   confirm_promote_detail: 代理将停止自身，pier-core 将在远程主机上接管。
   toast_promotion_started: 升级已在目标服务器上启动
+  detached: "已分离"
+  detached_title: "此服务器现在有自己的面板"
+  detached_desc: "本面板不再部署、更改或备份它的服务，只保留其设置的副本。请在新面板上完成设置，确认内容齐全，然后在这里移除该服务器。如果升级失败，可以重新由此处管理。"
+  reattach: "重新由此处管理"
+  confirm_reattach: "仅在升级失败时这样做：两个面板不能管理同一台服务器。要继续吗？"
+  toast_reattached: "本面板已重新管理该服务器"
+  confirm_remove_detached: "其服务的设置、备份计划和备份列表将从本面板删除。容器、卷和备份文件不受影响。请先确认新面板上内容齐全。"
   err_bundle_export: 捆绑包导出失败
   toast_bundle_downloaded: 捆绑包已下载
   prompt_confirm_removal: "输入 \"%{name}\" 以确认移除："
@@ -2658,6 +2665,7 @@ errors:
     agent_refused_rotation: "agent 拒绝轮换（%{status}）：%{body}"
     bootstrap_token_required: bootstrap_token 为必填项
     server_not_found_or_local: 未找到服务器或为本地服务器（无法删除）
+    server_detached: "服务器 %{name} 已升级为独立面板，不再由此处管理。请使用新面板；如果升级失败，请在服务器页面选择“重新由此处管理”。"
     cannot_connect_agent_at: "无法连接到 %{url} 处的 agent：%{error}"
     agent_responded_status: "agent 返回状态：%{status}"
     agent_unreachable: "无法访问 agent：%{error}"
@@ -2928,6 +2936,7 @@ errors:
     local_server: 无法提升本地服务器
     agent_unreachable: "无法访问 agent：%{v}"
     agent_rejected: "agent：%{v}"
+    shared_services: "以下服务只有一部分在此服务器上，因此它不能脱离本面板：%{names}。请先将每个服务放到单台服务器上，或在不分离的情况下升级。"
   transfer:
     password_required: "请输入迁移密码"
     wrong_password: "迁移密码错误"

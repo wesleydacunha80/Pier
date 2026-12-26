@@ -516,7 +516,7 @@ function createResource(catalogId, hostRamGb) {
                 const [tmpl, projs, srvs, nets, srcs, resources] = results;
                 this.template = tmpl;
                 this.projects = projs;
-                this.servers = srvs;
+                this.servers = srvs.filter(s => !s.detached_at);
                 this.networks = nets || [];
                 // Pre-select project from ?project_id=... AFTER this.projects is set,
                 // so the <option> x-for has rendered and <select> can snap to the value.
