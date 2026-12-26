@@ -52,6 +52,11 @@ api() { # METHOD PATH [JSON]
     echo "$out"
 }
 
+refused() { # TEXT METHOD PATH JSON
+    if api "$2" "$3" "$4" >"$WORK/answer" 2>&1; then fail "$2 $3 was not refused"; fi
+    grep -q "409.*$1" "$WORK/answer" || fail "$2 $3: $(cat "$WORK/answer")"
+}
+
 start_panel() {
     PIER_DATA_DIR="$WORK/data" PIER_PORT=18443 PIER_HOST=127.0.0.1 \
         "$ROOT/target/debug/pier" >>"$WORK/panel.log" 2>&1 &
@@ -103,7 +108,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 DOCKERFILE
 docker run -d --name "$FAR" --privileged -v /var/lib/docker -v "$ROOT/target/debug:/pier:ro" \
     -e PIER_AGENT_TOKEN="$TOKEN" pier-e2e-far \
-    sh -c 'dockerd >/var/log/dockerd.log 2>&1 & exec /pier/pier-agent' >/dev/null
+    sh -c 'dockerd >/var/log/dockerd.log 2>&1 &
+        until docker info >/dev/null 2>&1; do sleep 1; done
+        exec /pier/pier-agent' >/dev/null
 for _ in $(seq 60); do far docker info >/dev/null 2>&1 && break; sleep 1; done
 far docker network create pier-net >/dev/null
 for _ in $(seq 30); do
@@ -137,7 +144,7 @@ SUM="SELECT md5(string_agg(v, '' ORDER BY id)) FROM t"
 before=$(docker exec pier-e2e-db psql -tAU "$user" "$base" -c "$SUM")
 volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}' pier-e2e-db)
 move "$DB" far
-api POST "/resources/$DB/restart" >/dev/null 2>&1 && fail "a restart got through during the move"
+refused "being moved" POST "/resources/$DB/restart" '{}'
 wait_move "$DB" done
 is "rows there" "$(far docker exec pier-e2e-db psql -tAU "$user" "$base" -c "$SUM")" "$before"
 is "server" "$(api GET "/resources/$DB" | jq -r .server_id)" far
@@ -146,11 +153,15 @@ docker volume inspect "$volume" >/dev/null || fail "the original data is gone"
 
 say "Back, once the old copy is removed"
 plan=$(api POST "/resources/$DB/move/check" "{\"server_id\":\"$HOME_ID\"}")
-[ "$(jq '.blockers | length' <<<"$plan")" -gt 0 ] || fail "it would have met the old volume"
+jq -e --arg v "$volume" '.blockers | any(contains($v))' <<<"$plan" >/dev/null \
+    || fail "it would have met the old volume"
 old=$(api GET "/resources/$DB/move" | jq -r '.old_copies[0].id')
 api DELETE "/resources/$DB/move/old-data" "{\"move_id\":\"$old\",\"confirm\":\"wrong\"}" 2>/dev/null \
     && fail "removed without the name"
-api DELETE "/resources/$DB" '{}' 2>/dev/null && fail "deleted with an old copy left"
+refused "before a move" DELETE "/resources/$DB" "$(jq -n --arg p "$PASSWORD" '{password: $p}')"
+project=$(api POST /projects '{"name":"other"}' | jq -r .id)
+refused "still stands for data" POST /resources "$(jq -n --arg p "$project" \
+    '{catalog_id: "postgresql", name: "e2e-db", project_id: $p, config: {}}')"
 api DELETE "/resources/$DB/move/old-data" "{\"move_id\":\"$old\",\"confirm\":\"e2e-db\"}" >/dev/null
 docker volume inspect "$volume" >/dev/null 2>&1 && fail "the old copy is still there"
 far docker exec pier-e2e-db psql -qU "$user" "$base" -c "INSERT INTO t VALUES (0, 'written there')"

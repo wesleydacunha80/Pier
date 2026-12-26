@@ -558,7 +558,8 @@ mod tests {
                  foreign_volumes unnamed_volumes volumes_there names_there \
                  ports_there not_running busy under_way too_late confirm \
                  no_old_copy in_use_there new_copy_missing old_copy_left \
-                 warn_domains warn_ports warn_names",
+                 warn_domains warn_ports warn_names warn_attributes \
+                 image_there no_size name_held copy_left",
             ),
         ];
         let backend = crate::_rust_i18n_backend();

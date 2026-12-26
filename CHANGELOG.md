@@ -53,7 +53,10 @@ Update a running panel from **Settings → Updates**.
     Dockerfile or Railpack build is built again from the commit that runs.
   - Not moved: clusters, scaled services, services with a public port, with
     folders of the server (bind mounts), with shared or external volumes, or
-    with data in unnamed volumes. Nor from one agent straight to another.
+    with data in unnamed volumes. Nor to a server that has another version of
+    its image under the same name, or from one agent straight to another.
+  - While data of a move is left on a server, no other service can take its
+    name, and the service is only deleted from Pier when that is asked for.
   - Owners, permissions, links and file capabilities are kept. POSIX ACLs and
     other extended attributes are not: Docker does not copy them.
 - Not yet on another server: scaling your own apps, public ports, sleep when

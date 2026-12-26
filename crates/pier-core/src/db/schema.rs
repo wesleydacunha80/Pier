@@ -1735,8 +1735,8 @@ const MIGRATIONS: &[&str] = &[
     // `deploy/relocate.rs`). `phase`: working, moved, done, failed.
     // `containers` are those stopped on the old server, to start again when it
     // fails; `dirty` says the new server may hold a part of a failed copy (2: in
-    // a folder that was there before); `old_copy` that the old one still has the data. No foreign keys: what is
-    // left on a server outlives the service.
+    // a folder that was there before); `old_copy` that the old one still has the
+    // data. No foreign keys: what is left on a server outlives the service.
     r#"
     CREATE TABLE IF NOT EXISTS service_moves (
         id          TEXT PRIMARY KEY NOT NULL,

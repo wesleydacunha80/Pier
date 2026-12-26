@@ -1113,6 +1113,7 @@ async fn main() -> Result<()> {
 
     // What an earlier run left: its jobs are gone, their files are not.
     let _ = tokio::fs::remove_dir_all(format!("{}/jobs", state.data_dir)).await;
+    tokio::spawn(stack_copy::clear_holders());
     jobs::start_gc_loop(state.clone());
 
     // Periodically drop finished shell runs from the in-memory registry.

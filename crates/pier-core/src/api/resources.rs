@@ -782,6 +782,16 @@ pub(crate) fn check_stack_name(
     servers: &[&str],
     remote_app: bool,
 ) -> AppResult<()> {
+    let held = with_db(state, |db| {
+        let held = crate::deploy::relocate::holds_name(db, stack_name, service_id)?;
+        Ok(held)
+    })?;
+    if held {
+        return Err(AppError::Conflict(crate::i18n::te_args(
+            "errors.move.name_held",
+            &[("name", stack_name)],
+        )));
+    }
     let taken = with_db(state, |db| {
         let same: Vec<String> = db
             .prepare("SELECT id, name FROM services WHERE id <> ?1")?
@@ -3724,10 +3734,8 @@ pub async fn remove(
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        if crate::deploy::relocate::has_old_copy(&db, &id)? {
-            return Err(AppError::Conflict(crate::i18n::te(
-                "errors.move.old_copy_left",
-            )));
+        if let Some(key) = crate::deploy::relocate::left_behind(&db, &id)? {
+            return Err(AppError::Conflict(crate::i18n::te(key)));
         }
     }
 

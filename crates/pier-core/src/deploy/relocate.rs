@@ -31,7 +31,7 @@ use super::remote::{self, Outcome, Watch};
 use super::remote_build::{self, Temp};
 use super::{build, placement};
 use crate::api::servers::AgentConn;
-use crate::docker::stack_copy::{self, Ask, Container, Step, Survey};
+use crate::docker::stack_copy::{self, Ask, Container, Image, Mount, Step, Survey};
 use crate::docker::{self, compose};
 use crate::error::{AppError, AppResult};
 use crate::i18n::{te, te_args};
@@ -597,6 +597,9 @@ impl Move {
         {
             blockers.push(te("errors.move.no_compose"));
         }
+        if !source.containers.iter().any(|c| c.running) {
+            blockers.push(te("errors.move.not_running"));
+        }
         let volumes = examine(&source, &project, &mut blockers);
         let taken = crate::api::resources::check_stack_name(
             &self.state,
@@ -623,6 +626,13 @@ impl Move {
             )
             .await?;
         conflicts(&target, &volumes, &mut blockers);
+        let others = other_images(&source, &target, &self.project());
+        if !others.is_empty() {
+            blockers.push(te_args(
+                "errors.move.image_there",
+                &[("names", &others.join(", "))],
+            ));
+        }
 
         let folder_there = match &self.to.agent {
             Some(conn) => remote::containers(conn, &self.stack).await?["present"] == true,
@@ -636,7 +646,21 @@ impl Move {
                 (name, size)
             })
             .collect();
+        let unknown: Vec<&str> = sizes
+            .iter()
+            .filter(|(_, size)| size.is_none())
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if !unknown.is_empty() {
+            blockers.push(te_args(
+                "errors.move.no_size",
+                &[("names", &unknown.join(", "))],
+            ));
+        }
         self.room(&source, &target, &sizes, &mut blockers);
+        if !sizes.is_empty() {
+            warnings.push(te("errors.move.warn_attributes"));
+        }
 
         if !facts.domains.is_empty() {
             warnings.push(te_args(
@@ -736,8 +760,9 @@ impl Move {
                 continue;
             }
             self.still_wanted()?;
-            if plan.target.used_images.contains(image) {
-                self.say(&format!("{image} is in use there: that one is taken."));
+            let there = plan.target.images.get(image);
+            if there.is_some_and(|i| is_image_of(i, container)) {
+                self.say(&format!("{image} is there already."));
                 continue;
             }
             let built = was_built(image, &project);
@@ -745,25 +770,27 @@ impl Move {
                 self.build(image).await?;
                 continue;
             }
-            let fetch = |digest: &str| Step::ImageFetch {
-                digest: digest.to_string(),
-                reference: image.clone(),
-                arch: plan.target.arch.clone(),
-            };
             if let Some(digest) = container.digests.first().filter(|_| !built) {
                 self.say(&format!("Getting {image}..."));
-                let got = self.step(&self.to, fetch(digest), None, None, true).await;
+                let fetch = Step::ImageFetch {
+                    digest: digest.clone(),
+                    reference: image.clone(),
+                    arch: plan.target.arch.clone(),
+                };
+                let got = self.step(&self.to, fetch, None, None, true).await;
                 self.still_wanted()?;
                 let Err(e) = got else { continue };
                 self.say(&format!("Not found by its digest: {e}"));
             }
             if same_arch && container.current && !image.contains('@') {
                 whole.push(image.clone());
-            } else if built {
-                bail!("{image} is not on the old server any more. Deploy the service again first.");
             } else {
-                // The one its name means today, for the other processor.
-                self.step(&self.to, fetch(image), None, None, true).await?;
+                // Not whatever its name means today: that can be a version
+                // which converts the data, or cannot read it.
+                bail!(
+                    "the version of {image} that runs cannot be got for the new server. \
+                     Deploy the service again first."
+                );
             }
         }
         if whole.is_empty() {
@@ -893,6 +920,8 @@ impl Move {
             .containers
             .iter()
             .find(|c| c.mounts.iter().any(|m| m.name == name))
+            // Any image will do to hold it.
+            .or(plan.source.containers.first())
             .context("no container has the volume")?;
         self.say(&format!("Copying the volume {name}..."));
         let file = Temp(remote::temp_file(&self.state, ".tar")?);
@@ -933,7 +962,8 @@ impl Move {
             bail!("the copy of {name} is not the same as the original");
         }
         self.say(&format!(
-            "{name}: {} files and folders, {} bytes, the same on both servers.",
+            "{name}: {} files and folders, {} bytes. Names, owners, permissions and content are \
+             the same on both servers.",
             sent.entries, sent.bytes
         ));
         Ok(())
@@ -1124,7 +1154,22 @@ impl Move {
         };
         self.step(&self.from, halt, None, None, false).await?;
         // From now on nothing about them may change.
-        let stopped = self.containers(&self.from).await?;
+        let after = Ask {
+            project: self.project(),
+            sizes: true,
+            ..Default::default()
+        };
+        let after = self.survey(&self.from, &after).await?;
+        // The images took a while, and it ran until now.
+        let mut found = Vec::new();
+        let volumes = examine(&after, &self.project(), &mut found);
+        if !found.is_empty() {
+            bail!(found.join("\n"));
+        }
+        if !volumes.iter().eq(plan.volumes.iter().map(|(name, _)| name)) {
+            bail!("the volumes of the service changed before it was stopped");
+        }
+        let stopped = after.containers;
         let same = stopped.len() == plan.source.containers.len()
             && plan
                 .source
@@ -1147,13 +1192,15 @@ impl Move {
         self.start_copy(&yaml).await?;
         self.say("Checking that it runs...");
         let container = self.watch_copy(plan).await?;
+        // A restart of the old server can have started them again.
+        self.source_still_stopped(plan, &stopped).await?;
         self.commit(&stored, &container, plan)
     }
 
     async fn run(self, plan: Plan) {
         match self.carry(&plan).await {
             Ok(()) => self.finish().await,
-            Err(e) => self.undo(&e.to_string()).await,
+            Err(e) => self.undo(&e.to_string(), true).await,
         }
     }
 
@@ -1237,7 +1284,13 @@ impl Move {
     }
 
     async fn drop_old_route(&self) {
-        let result = match &self.from.agent {
+        if let Err(e) = self.old_route_gone().await {
+            self.say(&format!("The old route was not removed: {e}"));
+        }
+    }
+
+    async fn old_route_gone(&self) -> Result<()> {
+        match &self.from.agent {
             Some(conn) => {
                 let path = format!("traefik/dynamic/{}.yml", self.service_id);
                 crate::api::domains::agent_file_op(conn, &path, "", true)
@@ -1248,9 +1301,6 @@ impl Move {
                 &self.state.config.data_dir,
                 &self.service_id,
             ),
-        };
-        if let Err(e) = result {
-            self.say(&format!("The old route was not removed: {e}"));
         }
     }
 
@@ -1273,12 +1323,27 @@ impl Move {
         Ok(())
     }
 
-    /// Take the copy away and start the original again.
-    async fn undo(&self, reason: &str) {
+    /// Wait until the old server answers: without it nothing can be started.
+    async fn reach_source(&self) {
+        for turn in 0..360 {
+            if self.containers(&self.from).await.is_ok() {
+                return;
+            }
+            if turn == 0 {
+                self.say("The old server does not answer. Waiting for it, up to an hour...");
+            }
+            tokio::time::sleep(Duration::from_secs(10)).await;
+        }
+    }
+
+    /// Take the copy away and start the original again. `own`: by the process
+    /// that made the copy, see [`Self::clean_target`].
+    async fn undo(&self, reason: &str, own: bool) {
         self.live.settled.store(true, Ordering::SeqCst);
         self.say(&format!("Failed: {reason}"));
         self.say("Going back to the old server...");
-        if let Err(e) = self.clean_target().await {
+        self.reach_source().await;
+        if let Err(e) = self.clean_target(own).await {
             self.say(&format!(
                 "A part of the copy may still be on the new server: {e}"
             ));
@@ -1303,8 +1368,9 @@ impl Move {
     }
 
     /// Remove what this move put on the new server, and nothing else: volumes
-    /// only with its own label.
-    async fn clean_target(&self) -> Result<()> {
+    /// only with its own label. Unless `own`, the record of the move can be
+    /// older than what happened since: a restored backup of Pier.
+    async fn clean_target(&self, own: bool) -> Result<()> {
         let (dirty, volumes): (i64, String) = lock(&self.state)?.query_row(
             "SELECT dirty, volumes FROM service_moves WHERE id = ?1",
             [&self.id],
@@ -1312,6 +1378,9 @@ impl Move {
         )?;
         if dirty == 0 {
             return Ok(());
+        }
+        if !own && self.lives_there().await? {
+            bail!("the old server has no containers of it, so what runs there may be the only one");
         }
         match &self.to.agent {
             // Its folder may hold more than this move put there.
@@ -1339,6 +1408,12 @@ impl Move {
         };
         self.step(&self.to, drop, None, None, false).await?;
         self.note("dirty", &0)
+    }
+
+    /// Only the new server has containers of the service.
+    async fn lives_there(&self) -> Result<bool> {
+        Ok(self.containers(&self.from).await?.is_empty()
+            && !self.containers(&self.to).await?.is_empty())
     }
 
     async fn start_original(&self) -> Result<()> {
@@ -1437,7 +1512,7 @@ impl Move {
                 to: self.to.clone(),
                 live: self.live.clone(),
             };
-            earlier.clean_target().await?;
+            earlier.clean_target(false).await?;
         }
         Ok(())
     }
@@ -1466,15 +1541,24 @@ const SHARED_PATHS: [&str; 4] = [
 
 /// The volumes to copy, and why the service cannot be moved.
 fn examine(source: &Survey, project: &str, blockers: &mut Vec<String>) -> Vec<String> {
-    if !source.containers.iter().any(|c| c.running) {
-        blockers.push(te("errors.move.not_running"));
-    }
     let own: BTreeSet<&str> = source.containers.iter().map(|c| c.id.as_str()).collect();
     let mut volumes = BTreeSet::new();
     let mut folders = BTreeSet::new();
     let mut foreign = BTreeSet::new();
     let mut unnamed = BTreeSet::new();
-    for mount in source.containers.iter().flat_map(|c| &c.mounts) {
+    let mounts: Vec<&Mount> = source.containers.iter().flat_map(|c| &c.mounts).collect();
+    // Those of the project that no container has now.
+    let loose: Vec<Mount> = source
+        .volumes
+        .keys()
+        .filter(|name| !mounts.iter().any(|m| m.name == **name) && !is_unnamed(name))
+        .map(|name| Mount {
+            kind: "volume".into(),
+            name: name.clone(),
+            ..Default::default()
+        })
+        .collect();
+    for mount in mounts.into_iter().chain(&loose) {
         if mount.kind == "bind" {
             if !SHARED_PATHS.contains(&mount.source.as_str()) {
                 folders.insert(mount.source.as_str());
@@ -1521,6 +1605,25 @@ fn examine(source: &Survey, project: &str, blockers: &mut Vec<String>) -> Vec<St
         }
     }
     volumes.into_iter().collect()
+}
+
+/// Whether an image is the one a container on the other server was made from.
+fn is_image_of(image: &Image, container: &Container) -> bool {
+    image.id == container.image_id || image.digests.iter().any(|d| container.digests.contains(d))
+}
+
+/// Images the new server has under the same name, but not the same ones. On
+/// another version the data could be converted, and replacing it would change
+/// what other services there start with next time.
+fn other_images(source: &Survey, target: &Survey, project: &str) -> Vec<String> {
+    let mut others = BTreeSet::new();
+    for container in &source.containers {
+        let there = target.images.get(&container.image);
+        if there.is_some_and(|i| !is_image_of(i, container)) && !was_built(&container.image, project) {
+            others.insert(container.image.clone());
+        }
+    }
+    others.into_iter().collect()
 }
 
 fn is_unnamed(volume: &str) -> bool {
@@ -1570,8 +1673,7 @@ fn was_built(image: &str, project: &str) -> bool {
 /// Docker keeps its data, `passing` only passes through.
 fn short(survey: &Survey, kept: u64, passing: u64) -> Option<(u64, u64)> {
     let needs = match (survey.free_docker, survey.free_data) {
-        // The same free space down to the byte is the same disk.
-        (Some(docker), Some(data)) if docker == data => {
+        (Some(docker), Some(_)) if survey.one_disk => {
             vec![(kept.saturating_add(passing), docker)]
         }
         (docker, data) => {
@@ -1695,6 +1797,10 @@ pub(crate) async fn start(state: &SharedState, service_id: &str, to: &str) -> Ap
     let entry = Entry::first(service_id, &this.live).ok_or_else(busy)?;
     let deploying = || AppError::Conflict(te("errors.resources.service_is_deploying"));
     let guard = crate::healing::guard::try_lock(service_id).ok_or_else(deploying)?;
+    // A deploy that was cancelled goes on to its end, and starts what it built.
+    if super::pipeline_runs(service_id) {
+        return Err(deploying());
+    }
     if this.facts.status != "running" {
         return Err(if this.facts.status == "deploying" {
             deploying()
@@ -1836,13 +1942,43 @@ pub(crate) fn status(state: &SharedState, service_id: &str) -> AppResult<serde_j
     }))
 }
 
-/// Whether a server Pier still has keeps data of the service from before a
-/// move.
-pub(crate) fn has_old_copy(db: &Connection, service_id: &str) -> rusqlite::Result<bool> {
-    db.query_row(
+/// Why the service cannot be deleted yet: a server Pier still has keeps data of
+/// it from before a move, or a part of a failed one. Gives the text's key.
+pub(crate) fn left_behind(
+    db: &Connection,
+    service_id: &str,
+) -> rusqlite::Result<Option<&'static str>> {
+    let count = |sql: &str| db.query_row(sql, [service_id], |row| row.get::<_, i64>(0));
+    if count(
         "SELECT COUNT(*) FROM service_moves m JOIN servers v ON v.id = m.from_server
          WHERE m.service_id = ?1 AND m.old_copy = 1",
-        [service_id],
+    )? > 0
+    {
+        return Ok(Some("errors.move.old_copy_left"));
+    }
+    let parts = count(
+        "SELECT COUNT(*) FROM service_moves m JOIN servers v ON v.id = m.to_server
+         WHERE m.service_id = ?1 AND m.phase = 'failed' AND m.dirty <> 0",
+    )?;
+    Ok((parts > 0).then_some("errors.move.copy_left"))
+}
+
+/// Whether a stack name stands for what a move of another service left on a
+/// server, or is about to put there. Compose would give its volumes to whoever
+/// takes the name.
+pub(crate) fn holds_name(
+    db: &Connection,
+    stack: &str,
+    service_id: &str,
+) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT COUNT(*) FROM service_moves m JOIN services s ON s.id = m.service_id
+         WHERE m.stack_name = ?1 AND m.service_id <> ?2
+           AND ((m.old_copy = 1 AND m.from_server IN (SELECT id FROM servers))
+                OR m.phase IN ('working', 'moved')
+                OR (m.phase = 'failed' AND m.dirty <> 0
+                    AND m.to_server IN (SELECT id FROM servers)))",
+        params![stack, service_id],
         |row| row.get::<_, i64>(0),
     )
     .map(|n| n > 0)
@@ -1891,6 +2027,14 @@ pub(crate) async fn remove_old_copy(
         to,
     };
     let _entry = Entry::first(service_id, &this.live).ok_or_else(busy)?;
+    // By now the name, and with it the volumes, can be another service's.
+    crate::api::resources::check_stack_name(
+        state,
+        service_id,
+        &this.stack,
+        &[this.from.id.as_str()],
+        true,
+    )?;
 
     let ask = Ask {
         volumes: volumes.clone(),
@@ -1899,6 +2043,17 @@ pub(crate) async fn remove_old_copy(
     let new = this.survey(&this.to, &ask).await.map_err(failed)?;
     if volumes.iter().any(|name| !new.volumes.contains_key(name)) {
         return Err(AppError::Conflict(te("errors.move.new_copy_missing")));
+    }
+    // The move could not remove them, if any are left. They are stopped.
+    let left = this.containers(&this.from).await.map_err(failed)?;
+    if left.iter().any(|c| c.running) {
+        return Err(AppError::Conflict(te("errors.move.in_use_there")));
+    }
+    if !left.is_empty() {
+        this.down_old().await.map_err(failed)?;
+    }
+    if let Err(e) = this.old_route_gone().await {
+        tracing::warn!("The old route of {} was not removed: {e}", this.stack);
     }
     let old = this.survey(&this.from, &ask).await.map_err(failed)?;
     if old.volumes.values().any(|v| !v.used_by.is_empty()) {
@@ -1912,17 +2067,8 @@ pub(crate) async fn remove_old_copy(
         .await
         .map_err(failed)?;
     this.note("old_copy", &0)?;
-    // The compose file and the variables too, unless they are of another
-    // service by now.
-    let free = crate::api::resources::check_stack_name(
-        state,
-        service_id,
-        &this.stack,
-        &[this.from.id.as_str()],
-        true,
-    )
-    .is_ok();
-    if let (Some(conn), true) = (&this.from.agent, free) {
+    // The compose file and the variables too.
+    if let Some(conn) = &this.from.agent {
         let gone =
             crate::api::resources::agent_teardown(conn, &this.stack, service_id, false).await;
         if let Err(e) = gone {
@@ -1939,6 +2085,8 @@ pub(crate) async fn remove_old_copy(
 /// Undo the moves the previous process did not decide, and finish the others.
 /// The services are held from the first moment: see [`is_moving`].
 pub(crate) fn run_on_boot(state: SharedState) {
+    clear_files(&state.config.data_dir);
+    tokio::spawn(stack_copy::clear_holders());
     let left: Vec<(String, String, String, String, String, bool)> = {
         let Ok(db) = state.db.lock() else { return };
         db.prepare(
@@ -2012,14 +2160,80 @@ pub(crate) fn run_on_boot(state: SharedState) {
                 return;
             }
             // Its server may be starting too.
-            for _ in 0..60 {
-                if this.containers(&this.from).await.is_ok() {
-                    break;
+            this.reach_source().await;
+            let bare = this.containers(&this.from).await;
+            if bare.is_ok_and(|c| c.is_empty()) && this.lives_there().await.unwrap_or(true) {
+                // As after restoring a backup of Pier made during a move that
+                // was finished: undoing it would remove the live service.
+                this.say(
+                    "The old server has no containers of the service, and the new one may run \
+                     it. Nothing was changed on either: look at both.",
+                );
+                if let Ok(db) = this.state.db.lock() {
+                    let _ = db.execute(
+                        "UPDATE services SET status = 'stopped' WHERE id = ?1",
+                        [&this.service_id],
+                    );
                 }
-                tokio::time::sleep(Duration::from_secs(10)).await;
+                this.close("failed", Some("Pier does not know where the service runs"));
+                return;
             }
-            this.undo("Pier was restarted during the move").await;
+            this.undo("Pier was restarted during the move", false).await;
         });
+    }
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+            clean_leftovers(&state).await;
+        }
+    });
+}
+
+/// The archives of a process that ended in the middle: whole volumes.
+fn clear_files(data_dir: &Path) {
+    for entry in std::fs::read_dir(data_dir.join("tmp")).into_iter().flatten() {
+        let Ok(entry) = entry else { continue };
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".tar") {
+            let _ = std::fs::remove_file(entry.path());
+        } else if name.ends_with("-source") {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Remove the parts of failed moves from servers that did not answer then.
+async fn clean_leftovers(state: &SharedState) {
+    let rows: Vec<(String, String)> = {
+        let Ok(db) = state.db.lock() else { return };
+        db.prepare(
+            "SELECT DISTINCT m.service_id, m.to_server FROM service_moves m
+             JOIN services s ON s.id = m.service_id
+             JOIN servers v ON v.id = m.to_server
+             WHERE m.phase = 'failed' AND m.dirty <> 0
+               AND COALESCE(s.server_id, '') <> m.to_server",
+        )
+        .and_then(|mut stmt| {
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect()
+        })
+        .unwrap_or_default()
+    };
+    for (service_id, to) in rows {
+        // Not one that lives there: both ends would be the same.
+        let Ok(this) = Move::new(state, &service_id, &to) else {
+            continue;
+        };
+        let Some(_guard) = crate::healing::guard::try_lock(&service_id) else {
+            continue;
+        };
+        let Some(_entry) = Entry::first(&service_id, &this.live) else {
+            continue;
+        };
+        if let Err(e) = this.clean_failed().await {
+            tracing::warn!("A failed move of {} left something behind: {e}", this.stack);
+        }
     }
 }
 
@@ -2040,7 +2254,7 @@ impl Move {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::docker::stack_copy::{Mount, Volume};
+    use crate::docker::stack_copy::Volume;
 
     fn volume(project: &str, key: &str, used_by: &[&str]) -> Volume {
         Volume {
@@ -2099,6 +2313,73 @@ mod tests {
     }
 
     #[test]
+    fn a_volume_no_container_has_goes_too() {
+        let mut s = server();
+        let loose = "pier-db_backups".to_string();
+        s.volumes
+            .insert(loose.clone(), volume("pier-db", "backups", &[]));
+        let both = vec![loose, "pier-db_data".to_string()];
+        assert_eq!(problems(&s), (both, 0));
+        // An unnamed one nobody has is not known to be of any use.
+        s.volumes
+            .insert("a".repeat(64), volume("pier-db", "x", &[]));
+        assert_eq!(problems(&s).0.len(), 2);
+    }
+
+    #[test]
+    fn another_version_of_an_image_is_not_taken() {
+        let mut s = server();
+        s.containers[0].image = "postgres:18".into();
+        s.containers[0].image_id = "sha256:a".into();
+        s.containers[0].digests = vec!["postgres@sha256:1".into()];
+        let with = |id: &str, digest: &str| Survey {
+            images: [(
+                "postgres:18".to_string(),
+                Image {
+                    id: id.into(),
+                    digests: vec![digest.into()],
+                },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let others = |target: &Survey| other_images(&s, target, "pier-db").len();
+        assert_eq!(others(&Survey::default()), 0);
+        assert_eq!(others(&with("sha256:a", "postgres@sha256:2")), 0);
+        // The same for another processor.
+        assert_eq!(others(&with("sha256:b", "postgres@sha256:1")), 0);
+        assert_eq!(others(&with("sha256:b", "postgres@sha256:2")), 1);
+    }
+
+    #[test]
+    fn what_a_move_left_keeps_its_name_and_its_service() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE services (id TEXT); CREATE TABLE servers (id TEXT);
+             CREATE TABLE service_moves (service_id TEXT, stack_name TEXT, from_server TEXT,
+                 to_server TEXT, phase TEXT, dirty INTEGER, old_copy INTEGER);
+             INSERT INTO services VALUES ('a'), ('b'), ('c');
+             INSERT INTO servers VALUES ('here'), ('there');
+             INSERT INTO service_moves VALUES
+                 ('a', 'pier-a', 'here', 'there', 'done', 0, 1),
+                 ('b', 'pier-b', 'here', 'there', 'failed', 1, 0),
+                 ('c', 'pier-c', 'here', 'there', 'done', 0, 0),
+                 ('gone', 'pier-gone', 'here', 'there', 'done', 0, 1);",
+        )
+        .unwrap();
+        let held = |stack: &str, id: &str| holds_name(&db, stack, id).unwrap();
+        assert!(held("pier-a", ""));
+        assert!(!held("pier-a", "a"));
+        assert!(held("pier-b", ""));
+        assert!(!held("pier-c", ""));
+        assert!(!held("pier-gone", ""));
+        let left = |id: &str| left_behind(&db, id).unwrap();
+        assert_eq!(left("a"), Some("errors.move.old_copy_left"));
+        assert_eq!(left("b"), Some("errors.move.copy_left"));
+        assert_eq!(left("c"), None);
+    }
+
+    #[test]
     fn a_plain_database_can_go() {
         assert_eq!(problems(&server()), (vec!["pier-db_data".to_string()], 0));
     }
@@ -2154,14 +2435,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_service_does_not_go() {
-        let mut s = server();
-        s.containers[0].running = false;
-        assert_eq!(problems(&s).1, 1);
-        assert_eq!(problems(&Survey::default()).1, 1);
-    }
-
-    #[test]
     fn names_in_use_there_are_conflicts() {
         let volumes = ["pier-db_data".to_string()];
         let mut found = Vec::new();
@@ -2181,6 +2454,7 @@ mod tests {
         let disk = |docker, data| Survey {
             free_docker: docker,
             free_data: data,
+            one_disk: docker == data,
             ..Default::default()
         };
         // On one disk both parts have to fit together.

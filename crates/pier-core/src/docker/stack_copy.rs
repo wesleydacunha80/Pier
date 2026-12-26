@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,8 @@ use tokio::process::Command;
 /// On a volume made by a move, with the id of that move. Only those are
 /// removed when it fails.
 const MOVE_LABEL: &str = "pier.move";
+/// On the containers that only hold a volume while it is copied.
+const HOLDER_LABEL: &str = "pier.temporary.for=volume-copy";
 /// Where a volume is mounted in the container that reads or writes it.
 const INSIDE: &str = "/pier-volume";
 /// Seconds the containers get to end by themselves. A database cut off in the
@@ -58,7 +60,7 @@ pub struct Ask {
     /// TCP ports that must be free.
     #[serde(default)]
     pub ports: Vec<u16>,
-    /// Images that would be replaced by others of the same name.
+    /// Names of images to look up.
     #[serde(default)]
     pub images: Vec<String>,
     /// Measure the volumes too, which reads all of them.
@@ -71,16 +73,25 @@ pub struct Survey {
     /// Of the Docker daemon: `amd64`, `arm64`.
     pub arch: String,
     pub containers: Vec<Container>,
-    /// The volumes asked for and those the containers use, where they exist.
+    /// The volumes asked for, those the containers use and those of the project,
+    /// where they exist.
     pub volumes: BTreeMap<String, Volume>,
     pub taken_names: Vec<String>,
     pub taken_ports: Vec<u16>,
-    /// Images asked for that containers here are made from.
-    pub used_images: Vec<String>,
+    /// Images asked for that are here.
+    pub images: BTreeMap<String, Image>,
     /// Bytes free where Docker keeps volumes, and where this program keeps
-    /// its files. They can be the same disk.
+    /// its files.
     pub free_docker: Option<u64>,
     pub free_data: Option<u64>,
+    /// Both are on the same disk.
+    pub one_disk: bool,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+pub struct Image {
+    pub id: String,
+    pub digests: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
@@ -124,7 +135,8 @@ pub struct Volume {
     pub labels: BTreeMap<String, String>,
     /// To about four digits, as Docker says it.
     pub size: Option<u64>,
-    /// Ids of the containers that have it, stopped ones too.
+    /// Ids of the containers that have it, stopped ones too. Not those that
+    /// only hold it for a copy.
     pub used_by: Vec<String>,
 }
 
@@ -201,6 +213,14 @@ pub async fn survey(ask: &Ask, data_dir: &Path) -> Result<Survey, String> {
             wanted.push(mount.name.clone());
         }
     }
+    // Also what no container has now: one of a profile that is not active, or
+    // of a task that runs now and then.
+    if !ask.project.is_empty() {
+        let filter = format!("label=com.docker.compose.project={}", ask.project);
+        wanted.extend(lines(
+            &docker(&["volume", "ls", "-q", "--filter", &filter]).await?,
+        ));
+    }
     wanted.sort();
     wanted.dedup();
     let there = lines(&docker(&["volume", "ls", "-q"]).await?);
@@ -210,11 +230,14 @@ pub async fn survey(ask: &Ask, data_dir: &Path) -> Result<Survey, String> {
     } else {
         BTreeMap::new()
     };
+    let holders = holders(None).await?;
     let mut volumes = BTreeMap::new();
     for info in inspect("volume", &wanted).await? {
         let name = info["Name"].as_str().unwrap_or_default().to_string();
         let filter = format!("volume={name}");
-        let used_by = docker(&["ps", "-a", "-q", "--no-trunc", "--filter", &filter]).await?;
+        let mut used_by =
+            lines(&docker(&["ps", "-a", "-q", "--no-trunc", "--filter", &filter]).await?);
+        used_by.retain(|id| !holders.contains(id));
         volumes.insert(
             name.clone(),
             Volume {
@@ -222,29 +245,28 @@ pub async fn survey(ask: &Ask, data_dir: &Path) -> Result<Survey, String> {
                 options: map(&info["Options"]),
                 labels: map(&info["Labels"]),
                 size: sizes.get(&name).copied(),
-                used_by: lines(&used_by),
+                used_by,
             },
         );
     }
 
-    let mut used_images = Vec::new();
-    for image in &ask.images {
-        let there = inspect("image", std::slice::from_ref(image)).await;
-        let there = there.unwrap_or_default();
-        let Some(id) = there.first().and_then(|i| i["Id"].as_str()) else {
-            continue;
-        };
-        let filter = format!("ancestor={id}");
-        if !docker(&["ps", "-a", "-q", "--filter", &filter])
-            .await?
-            .is_empty()
-        {
-            used_images.push(image.clone());
+    let mut images = BTreeMap::new();
+    for name in &ask.images {
+        let there = inspect("image", std::slice::from_ref(name)).await;
+        if let Some(image) = there.unwrap_or_default().first() {
+            images.insert(
+                name.clone(),
+                Image {
+                    id: image["Id"].as_str().unwrap_or_default().to_string(),
+                    digests: strings(&image["RepoDigests"]),
+                },
+            );
         }
     }
 
     let names = lines(&docker(&["ps", "-a", "--format", "{{.Names}}"]).await?);
     let root = docker(&["info", "--format", "{{.DockerRootDir}}"]).await?;
+    let (docker_disk, data_disk) = disks_of(Path::new(&root), data_dir);
     Ok(Survey {
         arch,
         containers,
@@ -256,9 +278,11 @@ pub async fn survey(ask: &Ask, data_dir: &Path) -> Result<Survey, String> {
             .cloned()
             .collect(),
         taken_ports: ask.ports.iter().copied().filter(|p| in_use(*p)).collect(),
-        used_images,
-        free_docker: free_space(Path::new(&root)),
-        free_data: free_space(data_dir),
+        images,
+        one_disk: docker_disk.is_some()
+            && docker_disk.as_ref().map(|d| &d.0) == data_disk.as_ref().map(|d| &d.0),
+        free_docker: docker_disk.map(|d| d.1),
+        free_data: data_disk.map(|d| d.1),
     })
 }
 
@@ -350,13 +374,20 @@ fn in_use(port: u16) -> bool {
         .is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse)
 }
 
-fn free_space(dir: &Path) -> Option<u64> {
-    let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
-    disks
-        .iter()
-        .filter(|d| dir.starts_with(d.mount_point()))
-        .max_by_key(|d| d.mount_point().as_os_str().len())
-        .map(|d| d.available_space())
+/// Where the disk of each folder is mounted, and the bytes free on it.
+fn disks_of(a: &Path, b: &Path) -> (Option<(PathBuf, u64)>, Option<(PathBuf, u64)>) {
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+        return (None, None);
+    };
+    let of = |dir: &Path| {
+        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        disks
+            .iter()
+            .filter(|d| dir.starts_with(d.mount_point()))
+            .max_by_key(|d| d.mount_point().as_os_str().len())
+            .map(|d| (d.mount_point().to_path_buf(), d.available_space()))
+    };
+    (of(a), of(b))
 }
 
 // ---------------------------------------------------------------------------
@@ -446,9 +477,22 @@ pub async fn carry_out(
             }
         }
         Step::Resume { containers } => {
+            // Of a volume that was being read.
+            clear_holders().await;
+            // A stop that was asked for goes on without whoever asked: started
+            // before it ends, they would end right after.
+            let mut stop = Command::new("docker");
+            stop.args(["stop", "-t", STOP_TIMEOUT]).args(containers);
+            runner.run(&mut stop, None, None).await?;
             let mut cmd = Command::new("docker");
             cmd.arg("start").args(containers);
             runner.run(&mut cmd, None, None).await?;
+            for info in inspect("container", containers).await? {
+                let container = read_container(&info);
+                if !container.running && !container.restarting {
+                    return Err(format!("{} did not start", container.name));
+                }
+            }
         }
         Step::VolumeOut { volume, image } => {
             volume_out(runner, volume, image, desk.output).await?;
@@ -541,7 +585,7 @@ async fn holder(volume: &str, image: &str, write: bool) -> Result<String, String
         "--network",
         "none",
         "--label",
-        "pier.temporary.for=volume-copy",
+        HOLDER_LABEL,
         "--mount",
         &mount,
         "--entrypoint",
@@ -556,6 +600,24 @@ async fn holder(volume: &str, image: &str, write: bool) -> Result<String, String
 /// empty. A volume with a name always stays.
 async fn drop_holder(id: &str) {
     let _ = docker(&["rm", "-f", "-v", id]).await;
+}
+
+/// The containers that hold a volume, or any.
+async fn holders(volume: Option<&str>) -> Result<Vec<String>, String> {
+    let label = format!("label={HOLDER_LABEL}");
+    let mut args = vec!["ps", "-a", "-q", "--no-trunc", "--filter", &label];
+    let of_volume = volume.map(|name| format!("volume={name}"));
+    if let Some(filter) = &of_volume {
+        args.extend(["--filter", filter.as_str()]);
+    }
+    Ok(lines(&docker(&args).await?))
+}
+
+/// Remove what a copy that was cut off left. They keep its volume in use.
+pub async fn clear_holders() {
+    for id in holders(None).await.unwrap_or_default() {
+        drop_holder(&id).await;
+    }
 }
 
 async fn volume_out(
@@ -596,6 +658,11 @@ async fn volume_in(
     args.extend(["--label".to_string(), format!("{MOVE_LABEL}={move_id}")]);
     args.push(volume.to_string());
     docker(&args).await?;
+    // Made by somebody else in between, it has not got the label.
+    let made = inspect("volume", &[volume.to_string()]).await?;
+    if made.first().and_then(|v| v["Labels"][MOVE_LABEL].as_str()) != Some(move_id) {
+        return Err(format!("the volume {volume} already exists on this server"));
+    }
 
     let id = holder(volume, image, true).await?;
     let mut cmd = Command::new("docker");
@@ -621,18 +688,7 @@ async fn volumes_drop(volumes: &[String], move_id: Option<&str>) -> Result<(), S
             continue;
         }
         // Of a copy that was cut off.
-        let of_volume = format!("volume={name}");
-        let holders = docker(&[
-            "ps",
-            "-a",
-            "-q",
-            "--filter",
-            &of_volume,
-            "--filter",
-            "label=pier.temporary.for=volume-copy",
-        ])
-        .await?;
-        for id in lines(&holders) {
+        for id in holders(Some(name)).await? {
             drop_holder(&id).await;
         }
         // Without force: refused while a container has it.

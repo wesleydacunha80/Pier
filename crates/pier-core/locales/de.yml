@@ -2732,6 +2732,11 @@ errors:
     warn_domains: "Richten Sie den DNS dieser Domains auf den neuen Server: %{domains}. Bis dahin funktionieren sie nicht."
     warn_ports: "Diese Ports nehmen auf dem neuen Server Verbindungen von außen an: %{ports}. Schützen Sie sie bei Bedarf mit einer Firewall."
     warn_names: "Andere Dienste, die diesen über seinen Containernamen erreichen, finden ihn nicht mehr: Die Server teilen dieses Netzwerk nicht."
+    warn_attributes: "Zugriffslisten (ACLs) und andere erweiterte Attribute von Dateien werden nicht kopiert. Wenn der Dienst davon abhängt, verschieben Sie ihn nicht."
+    image_there: "Der neue Server hat eine andere Version dieser Images unter demselben Namen: %{names}. Ein anderer Dienst dort kann sie verwenden. Sorgen Sie für dieselbe Version auf beiden Servern oder entfernen Sie sie dort, wenn nichts sie braucht."
+    no_size: "Docker nennt die Größe dieser Volumes nicht, daher kann Pier nicht prüfen, ob sie passen: %{names}"
+    name_held: "Der Name %{name} steht noch für Daten, die der Umzug eines anderen Dienstes auf einem Server gelassen hat. Entfernen Sie zuerst diese Daten oder wählen Sie einen anderen Namen."
+    copy_left: "Ein Teil eines fehlgeschlagenen Umzugs liegt noch auf einem anderen Server. Pier entfernt ihn, sobald dieser Server antwortet. Warten Sie darauf oder löschen Sie den Dienst nur aus Pier."
   resources:
     not_removed_there: "Der andere Server hat den Dienst nicht entfernt, daher bleibt er in Pier: %{error}"
     agent_too_old: "Der Agent auf %{host} ist eine ältere Version, die das nicht kann. Aktualisieren Sie den Agent auf diesem Server und versuchen Sie es erneut."

@@ -2419,7 +2419,7 @@ NODE_ENV=production"></textarea>
                                class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-red-600 focus:ring-red-500">
                         <span class="text-sm text-gray-600 dark:text-gray-400">{{ t('resources_detail.delete_s3_backups') }}</span>
                     </label>
-                    <label x-show="deleteFailed && (resource.elsewhere || resource.server_id || move?.old_copies.length)" class="flex items-center gap-2 mt-2 cursor-pointer">
+                    <label x-show="deleteFailed && (resource.elsewhere || resource.server_id || move?.last)" class="flex items-center gap-2 mt-2 cursor-pointer">
                         <input type="checkbox" x-model="deleteForce"
                                class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-red-600 focus:ring-red-500">
                         <span class="text-sm text-gray-600 dark:text-gray-400">{{ t('resources_detail.delete_only_here') }}</span>

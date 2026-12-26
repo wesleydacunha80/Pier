@@ -95,6 +95,8 @@ pub async fn run_pipeline_with_id(
     no_cache: bool,
 ) {
     let start = Instant::now();
+    // Before the look at moves: one that begins now sees this.
+    let _running = Pipeline::of(&service_id);
 
     // Its files and its image are on their way to another server.
     if relocate::is_moving(&service_id) {
@@ -3515,6 +3517,11 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
         );
 
         for (id, name, yaml) in candidates {
+            // It gets the names where it arrives.
+            if relocate::is_moving(&id) {
+                continue;
+            }
+            let _guard = crate::healing::guard::lock(&id).await;
             if let Some(placement) = placement::of(&state, &id) {
                 let stack_name = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
                 match placement.up(&state, &id, &stack_name, false).await {
@@ -3537,6 +3544,34 @@ pub fn spawn_redeploy_all_compose(state: crate::state::SharedState) {
             }
         }
     });
+}
+
+/// Service ids of the pipelines that run, also of cancelled deploys: those go
+/// on to their end.
+static PIPELINES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+struct Pipeline(String);
+
+impl Pipeline {
+    fn of(service_id: &str) -> Self {
+        let mut list = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+        list.push(service_id.to_string());
+        Self(service_id.to_string())
+    }
+}
+
+impl Drop for Pipeline {
+    fn drop(&mut self) {
+        let mut list = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(at) = list.iter().position(|id| *id == self.0) {
+            list.swap_remove(at);
+        }
+    }
+}
+
+pub(crate) fn pipeline_runs(service_id: &str) -> bool {
+    let list = PIPELINES.lock().unwrap_or_else(|e| e.into_inner());
+    list.iter().any(|id| id == service_id)
 }
 
 fn normalize_mesh_hostname(name: &str) -> String {
