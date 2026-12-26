@@ -498,6 +498,7 @@ async fn put_to_sleep(state: &SharedState, ask: Sleep) -> Result<Option<Stays>, 
         docker
             .stop_container(&entry.container, Some(options))
             .await
+            .map(|_| ())
     };
     if let Err(e) = stopped {
         healing.end(id, None);

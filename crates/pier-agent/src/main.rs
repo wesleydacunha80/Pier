@@ -23,10 +23,10 @@ mod tls;
 
 // One source for both binaries: what the agent sends here is what the core
 // reads there.
-#[path = "../../pier-core/src/docker/stack_copy.rs"]
-mod stack_copy;
 #[path = "../../pier-core/src/healing/gate.rs"]
 mod gate;
+#[path = "../../pier-core/src/docker/stack_copy.rs"]
+mod stack_copy;
 #[path = "../../pier-core/src/traffic/counter.rs"]
 mod traffic_counter;
 #[path = "../../pier-core/src/healing/usage.rs"]

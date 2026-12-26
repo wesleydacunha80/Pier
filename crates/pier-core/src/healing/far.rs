@@ -736,8 +736,7 @@ pub(super) mod tests {
 
         let mut woken = answer();
         woken["sleeping"] = serde_json::json!([]);
-        woken["woken"] =
-            serde_json::json!({"web": {"token": TOKEN, "seconds": "0.4", "port": 80}});
+        woken["woken"] = serde_json::json!({"web": {"token": TOKEN, "seconds": "0.4", "port": 80}});
         let mut look = Look::read(Utc::now(), woken).unwrap();
         // Asked before the service went to sleep: says nothing about it.
         look.at = Utc::now() - chrono::Duration::seconds(120);

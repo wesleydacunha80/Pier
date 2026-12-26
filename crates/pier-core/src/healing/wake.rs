@@ -120,7 +120,8 @@ async fn wake(state: &SharedState, id: &str) -> Phase {
     }
 
     let mut at = None;
-    while at.is_none() && started.elapsed() < gate::START_DEADLINE && !super::is_stopped(state, id) {
+    while at.is_none() && started.elapsed() < gate::START_DEADLINE && !super::is_stopped(state, id)
+    {
         at = gate::listening(&state.docker, &container, entry.port).await;
         if at.is_none() {
             tokio::time::sleep(gate::step(started.elapsed())).await;
@@ -139,7 +140,10 @@ async fn wake(state: &SharedState, id: &str) -> Phase {
     // a problem, and visitors get its own error.
     sleep::mark_awake(state, id);
     let note = if answers {
-        Note::new("wake_done", &[("seconds", &gate::seconds(started.elapsed()))])
+        Note::new(
+            "wake_done",
+            &[("seconds", &gate::seconds(started.elapsed()))],
+        )
     } else {
         Note::new("wake_silent", &[("port", &entry.port.to_string())])
     };

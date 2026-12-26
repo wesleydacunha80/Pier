@@ -105,7 +105,9 @@ pub(crate) async fn docker(
 /// The same for a server whose Docker Pier did not choose.
 fn script(args: &[&str]) -> String {
     let quoted = |args: &[&str]| -> String {
-        let args = args.iter().map(|a| format!("'{}'", a.replace('\'', r"'\''")));
+        let args = args
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', r"'\''")));
         args.collect::<Vec<_>>().join(" ")
     };
     let run = format!("docker {}", quoted(args));
@@ -123,7 +125,13 @@ fn script(args: &[&str]) -> String {
     // Its name before Docker 28.
     let older: Vec<&str> = args
         .iter()
-        .map(|a| if *a == "--reserved-space" { "--keep-storage" } else { *a })
+        .map(|a| {
+            if *a == "--reserved-space" {
+                "--keep-storage"
+            } else {
+                *a
+            }
+        })
         .collect();
     format!(
         "if docker builder prune --help 2>&1 | grep -q -- --reserved-space; then\n{run}\n\
@@ -425,7 +433,10 @@ mod tests {
 
     #[test]
     fn a_command_for_another_server_is_quoted() {
-        assert_eq!(script(&["image", "prune", "-f"]), "docker 'image' 'prune' '-f'");
+        assert_eq!(
+            script(&["image", "prune", "-f"]),
+            "docker 'image' 'prune' '-f'"
+        );
         assert_eq!(script(&["rmi", "a'; x"]), r"docker 'rmi' 'a'\''; x'");
     }
 
@@ -485,7 +496,10 @@ mod tests {
         let out = "deleted: sha256:abc\ndeleted: sha256:def\n\nTotal reclaimed space: 6.2GB";
         assert_eq!(parse_reclaimed(out), 6_200_000_000);
         assert_eq!(parse_reclaimed("Total reclaimed space: 0B"), 0);
-        assert_eq!(parse_reclaimed("ID\tSIZE\nabc\t1GB\nTotal:\t1.5GB"), 1_500_000_000);
+        assert_eq!(
+            parse_reclaimed("ID\tSIZE\nabc\t1GB\nTotal:\t1.5GB"),
+            1_500_000_000
+        );
         // A table without its total.
         assert_eq!(parse_reclaimed("ID\tRECLAIMABLE\tSIZE\n"), 0);
         assert_eq!(parse_reclaimed(""), 0);

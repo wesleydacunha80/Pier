@@ -416,7 +416,7 @@ pub async fn start(docker: &Docker, container: &str, paused: bool) -> Result<(),
         }
     }
     match docker.start_container(container, None).await {
-        Ok(()) => Ok(()),
+        Ok(_) => Ok(()),
         Err(e) if is_not_found(&e) => Err(StartError::Gone),
         Err(e) => Err(StartError::Failed(e.to_string())),
     }
