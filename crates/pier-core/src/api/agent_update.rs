@@ -32,9 +32,42 @@ use crate::state::SharedState;
 const SWAP_TIMEOUT: Duration = Duration::from_secs(150);
 const STAGE_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Whether the agent runs nothing. A restart ends whatever it started (a
+/// deploy, a build, a task) and removes the files of its jobs, such as a dump
+/// the panel is still fetching. `$1` its data, `$2` the job of this update.
+const IDLE: &str = r#"set -u
+idle() {
+    local main group root file pid
+    main=$(systemctl show -p MainPID --value pier-agent)
+    group=$(systemctl show -p ControlGroup --value pier-agent)
+    for file in "$1"/jobs/*/input.part "$1"/jobs/*/input "$1"/jobs/*/output; do
+        if [ -e "$file" ] && [ "$file" != "$1/jobs/$2/input" ]; then return 1; fi
+    done
+    [ -n "$group" ] || return 1
+    # cgroup v2, both together, and v1. Only builtins from here on: a command
+    # would find itself.
+    for root in /sys/fs/cgroup /sys/fs/cgroup/unified /sys/fs/cgroup/systemd; do
+        [ -r "$root$group/cgroup.procs" ] || continue
+        while read -r pid; do
+            [ "$pid" = "$main" ] || [ "$pid" = "$$" ] || return 1
+        done < "$root$group/cgroup.procs"
+        return 0
+    done
+    return 1
+}
+# Looking at a container takes the agent a moment, too.
+wait_idle() {
+    for _ in 1 2 3 4 5; do
+        if idle "$1" "$2"; then return 0; fi
+        sleep 1
+    done
+    return 1
+}
+"#;
+
 /// Checks the file the panel sent and starts [`SWAP`]. Changes nothing before
 /// that. Runs as a child of the agent, with the agent's environment.
-const STAGE: &str = r#"set -u
+const STAGE: &str = r#"
 fail() { echo "pier_update=$1"; exit 1; }
 BIN=/opt/pier/bin/pier-agent
 # One this panel no longer knows of, as it restarted: its files are in use.
@@ -46,35 +79,24 @@ data=${PIER_AGENT_DATA_DIR:-/var/lib/pier-agent}
 cp "$data/jobs/$PIER_UPDATE_JOB/input" "$BIN.new" && chmod 755 "$BIN.new" || fail not_written
 [ "$(sha256sum < "$BIN.new" | cut -d' ' -f1)" = "$PIER_UPDATE_SHA256" ] || fail not_written
 cp -p "$BIN" "$BIN.old" || fail not_written
-# Whatever else the agent runs ends with it: a deploy, a build, a task. Only
-# builtins here, as a command would find itself.
-group=
-while IFS=: read -r _ _ path; do group=$path; done < /proc/self/cgroup
-idle() {
-    if compgen -G "$data/jobs/*/input.part" >/dev/null; then return 1; fi
-    [ -n "$group" ] && [ -r "/sys/fs/cgroup$group/cgroup.procs" ] || return 0
-    while read -r pid; do
-        [ "$pid" = "$PPID" ] || [ "$pid" = "$$" ] || return 1
-    done < "/sys/fs/cgroup$group/cgroup.procs"
-}
-# Looking at a container takes a moment, too.
-for _ in 1 2 3 4 5; do
-    if idle; then break; fi
-    sleep 2
-done
-idle || fail busy
-echo "running $PIER_UPDATE_SHA256" > "$BIN.result" || fail not_written
+wait_idle "$data" "$PIER_UPDATE_JOB" || fail busy
+echo "running $PIER_UPDATE_JOB" > "$BIN.result" || fail not_written
+# In a file: systemd would replace what looks like a variable in an argument.
+printf '%s\n' "$PIER_UPDATE_SWAP" > "$BIN.swap" || fail not_written
 case "${PIER_AGENT_BIND:-}" in ''|'[::]'|0.0.0.0) host=localhost ;; *) host=$PIER_AGENT_BIND ;; esac
 systemd-run --quiet --collect --unit=pier-agent-update \
-    bash -c "$PIER_UPDATE_SWAP" pier-agent-update \
-    "$BIN" "$PIER_UPDATE_SHA256" "https://$host:${PIER_AGENT_PORT:-3001}/health" || fail busy
+    bash "$BIN.swap" "$BIN" "$PIER_UPDATE_SHA256" "https://$host:${PIER_AGENT_PORT:-3001}/health" \
+    "$data" "$PIER_UPDATE_JOB" || fail busy
 "#;
 
-/// `$1` the agent's file, `$2` SHA-256 of the new one, `$3` where it answers.
-const SWAP: &str = r#"set -u
+/// `$1` the agent's file, `$2` SHA-256 of the new one, `$3` where it answers,
+/// `$4` and `$5` as for [`IDLE`].
+const SWAP: &str = r#"
+trap 'rm -f "$1.swap"' EXIT
 up() {
     good=0
-    for _ in $(seq 45); do
+    end=$((SECONDS + 45))
+    while [ "$SECONDS" -lt "$end" ]; do
         sleep 1
         pid=$(systemctl show -p MainPID --value pier-agent)
         if [ "${pid:-0}" != 0 ] \
@@ -89,11 +111,17 @@ up() {
     return 1
 }
 sleep 1
+# Again, right before: something may have started meanwhile.
+if ! wait_idle "$4" "$5"; then
+    rm -f "$1.new" "$1.old"
+    echo "busy $5" > "$1.result"
+    exit 1
+fi
 mv -f "$1.new" "$1"
 systemctl restart pier-agent
 if up "$2" "$3"; then
     rm -f "$1.old"
-    echo "ok $2" > "$1.result"
+    echo "ok $5" > "$1.result"
     exit 0
 fi
 old=$(sha256sum < "$1.old" | cut -d' ' -f1)
@@ -101,7 +129,7 @@ mv -f "$1.old" "$1"
 systemctl reset-failed pier-agent
 systemctl restart pier-agent
 up "$old" "$3"
-echo "back $2" > "$1.result"
+echo "back $5" > "$1.result"
 "#;
 
 const RESULT: &str = "cat /opt/pier/bin/pier-agent.result";
@@ -155,14 +183,15 @@ fn stage_failure(run: &remote::ShellRun) -> Failure {
     }
 }
 
-/// How the swap to `sha256` ended, from what [`RESULT`] prints. `None` while
+/// How the swap of `job` ended, from what [`RESULT`] prints. `None` while
 /// it goes on.
-fn swap_result(text: &str, sha256: &str) -> Option<Result<(), Failure>> {
+fn swap_result(text: &str, job: &str) -> Option<Result<(), Failure>> {
     let (word, of) = text.trim().split_once(' ')?;
     match word {
-        _ if of != sha256 => None,
+        _ if of != job => None,
         "ok" => Some(Ok(())),
         "back" => Some(Err(Failure::new("put_back"))),
+        "busy" => Some(Err(Failure::new("busy"))),
         _ => None,
     }
 }
@@ -292,12 +321,15 @@ async fn update(conn: &AgentConn) -> Result<(), Failure> {
     let env = serde_json::json!({
         "PIER_UPDATE_JOB": job.id(),
         "PIER_UPDATE_SHA256": sha256,
-        "PIER_UPDATE_SWAP": SWAP,
+        "PIER_UPDATE_SWAP": format!("{IDLE}{SWAP}"),
     });
-    let staged = remote::shell(conn, STAGE, env, STAGE_TIMEOUT).await?;
-    if !staged.success {
-        return Err(stage_failure(&staged));
-    }
+    let stage = format!("{IDLE}{STAGE}");
+    let lost = match remote::shell(conn, &stage, env, STAGE_TIMEOUT).await {
+        Ok(staged) if !staged.success => return Err(stage_failure(&staged)),
+        Ok(_) => None,
+        // The agent may be restarting already: the result tells.
+        Err(e) => Some(Failure::from(e)),
+    };
 
     let started = Instant::now();
     while started.elapsed() < SWAP_TIMEOUT {
@@ -305,12 +337,12 @@ async fn update(conn: &AgentConn) -> Result<(), Failure> {
         // No answer: it is restarting.
         let asked = remote::shell(conn, RESULT, serde_json::json!({}), Duration::from_secs(10));
         if let Ok(run) = asked.await {
-            if let Some(end) = swap_result(&run.stdout, &sha256) {
+            if let Some(end) = swap_result(&run.stdout, job.id()) {
                 return end;
             }
         }
     }
-    Err(Failure::new("no_answer"))
+    Err(lost.unwrap_or_else(|| Failure::new("no_answer")))
 }
 
 // ── Handlers (behind `require_global_admin`) ────────────────
@@ -416,6 +448,10 @@ mod tests {
         assert_eq!(
             swap_result("back abc", "abc"),
             Some(Err(Failure::new("put_back")))
+        );
+        assert_eq!(
+            swap_result("busy abc", "abc"),
+            Some(Err(Failure::new("busy")))
         );
         for text in ["", "running abc", "ok other", "back other", "ok"] {
             assert_eq!(swap_result(text, "abc"), None, "{text}");

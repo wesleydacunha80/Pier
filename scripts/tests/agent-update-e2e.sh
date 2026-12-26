@@ -126,6 +126,14 @@ agent error | grep -q "Something is running" || fail "not refused: $(agent error
 is "running file" "$(running)" "$before"
 sleep 25
 
+say "And for a file the panel is yet to fetch"
+sudo mkdir -p /var/lib/pier-agent/jobs/dump
+sudo touch /var/lib/pier-agent/jobs/dump/output
+api POST /servers/far/agent-update
+wait_update
+agent error | grep -q "Something is running" || fail "not refused: $(agent error)"
+sudo rm -r /var/lib/pier-agent/jobs/dump
+
 say "Then it goes"
 api POST /servers/far/agent-update
 wait_update
@@ -146,5 +154,5 @@ say "The audit log has each"
 is outcomes "$(sqlite3 "$WORK/data/pier.db" \
     "SELECT group_concat(json_extract(details, '\$.outcome'), ' ') FROM
      (SELECT details FROM auth_events WHERE event_type = 'server.agent_update' ORDER BY rowid)")" \
-    "updated busy updated put_back"
+    "updated busy busy updated put_back"
 echo; echo "All good."

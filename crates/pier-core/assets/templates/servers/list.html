@@ -820,7 +820,7 @@ function serversData() {
                     await api('/api/v1/servers/' + id + '/agent-update', { method: 'POST' });
                     this.agents[id] = { state: 'updating', error: null };
                 } catch (e) {
-                    this.agents[id] = { ...this.agents[id], error: e.message };
+                    toast(e.message, 'error');
                 }
             }
             clearTimeout(this.agentsTimer);
