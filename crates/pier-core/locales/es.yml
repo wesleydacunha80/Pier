@@ -3116,6 +3116,7 @@ errors:
     agent_unreachable: "agente inaccesible: %{v}"
     agent_rejected: "agente: %{v}"
     shared_services: "Estos servicios están solo en parte en este servidor, por lo que no puede salir de este panel: %{names}. Deje antes cada uno en un único servidor, o promueva sin desvincular."
+    old_copies: "%{name} se trasladó a este servidor y sus datos antiguos siguen en otro, de donde ya no se podrían eliminar desde aquí. Elimínelos primero en la página del servicio o promueva sin desvincular."
   transfer:
     password_required: "Introduzca la contraseña de transferencia"
     wrong_password: "Contraseña de transferencia incorrecta"

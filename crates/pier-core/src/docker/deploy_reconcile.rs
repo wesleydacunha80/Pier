@@ -65,7 +65,9 @@ fn left_over(state: &crate::state::SharedState) -> Result<LeftOver> {
     let mut stmt = db.prepare(
         // One that was being moved is settled by `deploy::relocate`.
         "SELECT id, name FROM services
-         WHERE status = 'deploying' AND COALESCE(migration_in_progress, 0) = 0",
+         WHERE status = 'deploying'
+           AND id NOT IN (SELECT service_id FROM service_moves
+                          WHERE phase IN ('working', 'moved'))",
     )?;
     let rows = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?

@@ -2008,7 +2008,7 @@ pub(crate) fn status(state: &SharedState, service_id: &str) -> AppResult<serde_j
     let mut stmt = db.prepare(
         "SELECT m.id, v.name, m.volumes, m.finished_at FROM service_moves m
          JOIN servers v ON v.id = m.from_server
-         WHERE m.service_id = ?1 AND m.old_copy = 1 AND m.phase = 'done'
+         WHERE m.service_id = ?1 AND m.old_copy = 1 AND m.phase IN ('done', 'failed')
          ORDER BY m.started_at",
     )?;
     let copies: Vec<serde_json::Value> = stmt
@@ -2082,7 +2082,8 @@ pub(crate) async fn remove_old_copy(
         db.query_row(
             "SELECT m.stack_name, m.from_server, m.volumes, COALESCE(s.server_id, '')
              FROM service_moves m JOIN services s ON s.id = m.service_id
-             WHERE m.id = ?1 AND m.service_id = ?2 AND m.old_copy = 1 AND m.phase = 'done'",
+             WHERE m.id = ?1 AND m.service_id = ?2 AND m.old_copy = 1
+               AND m.phase IN ('done', 'failed')",
             params![move_id, service_id],
             |row| {
                 Ok((

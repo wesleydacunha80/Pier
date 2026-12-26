@@ -3134,6 +3134,7 @@ errors:
     agent_unreachable: "agent unreachable: %{v}"
     agent_rejected: "agent: %{v}"
     shared_services: "These services are only partly on this server, so it cannot leave this panel: %{names}. Put each one on a single server first, or promote without detaching."
+    old_copies: "%{name} was moved to this server and its old data is still on another one, where it could no longer be removed from here. Remove it on the service page first, or promote without detaching."
   transfer:
     password_required: "Enter the transfer password"
     wrong_password: "Wrong transfer password"

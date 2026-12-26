@@ -3142,6 +3142,7 @@ errors:
     agent_unreachable: "agent injoignable : %{v}"
     agent_rejected: "agent : %{v}"
     shared_services: "Ces services ne sont qu’en partie sur ce serveur, il ne peut donc pas quitter ce panneau : %{names}. Placez d’abord chacun sur un seul serveur, ou promouvez sans détacher."
+    old_copies: "%{name} a été déplacé vers ce serveur et ses anciennes données sont encore sur un autre, d’où elles ne pourraient plus être supprimées d’ici. Supprimez-les d’abord sur la page du service, ou promouvez sans détacher."
   transfer:
     password_required: "Saisissez le mot de passe de transfert"
     wrong_password: "Mot de passe de transfert incorrect"

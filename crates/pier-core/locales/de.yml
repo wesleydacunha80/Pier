@@ -3187,6 +3187,7 @@ errors:
     agent_unreachable: "Agent nicht erreichbar: %{v}"
     agent_rejected: "Agent: %{v}"
     shared_services: "Diese Dienste liegen nur teilweise auf diesem Server, daher kann er dieses Panel nicht verlassen: %{names}. Legen Sie jeden zuerst auf einen einzigen Server oder stufen Sie ohne Abkoppeln hoch."
+    old_copies: "%{name} wurde auf diesen Server umgezogen und die alten Daten liegen noch auf einem anderen, wo sie von hier aus nicht mehr entfernt werden könnten. Entfernen Sie sie zuerst auf der Seite des Dienstes, oder befördern Sie den Server, ohne ihn zu trennen."
   transfer:
     password_required: "Geben Sie das Übertragungspasswort ein"
     wrong_password: "Falsches Übertragungspasswort"
