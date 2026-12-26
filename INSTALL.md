@@ -257,19 +257,18 @@ have it, and the panel has to be open over HTTPS.
    If they differ, stop: something else answers at that address.
 3. Follow the output. You can close the window; the install goes on and its result
    stays on the Servers page until Pier restarts, and in the audit log. If Pier
-   itself restarts during an install, start again.
+   itself restarts during an install, remove the pending server and start again.
 
 What happens to the key: it is sent to Pier over HTTPS, kept in memory until Pier
 has logged in, and then dropped. It is never written to the database, a file, a
-log or a command line. The install script and its one-time token go to the server
-through the SSH connection, not on a command line.
+log or a command line.
 
 | Message | What to do |
 |---------|------------|
 | Cannot run sudo without a password | Log in as `root`, or run `echo "USER ALL=(ALL) NOPASSWD:ALL" \| sudo tee /etc/sudoers.d/pier-install` on the server and delete that file after the install |
 | Pier cannot connect to the agent on port 3001 | Open TCP port 3001 for Pier's address in the provider's rules and on the server, then press *Test*. Oracle Cloud images also block it in the server's own `iptables` |
-| This server already has a Pier agent | `sudo systemctl disable --now pier-agent && sudo rm /etc/systemd/system/pier-agent.service`, then try again |
-| This Pier has no agent for the server's processor | Put `pier-agent-linux-amd64` (or `-arm64`) and `pier-net-helper-linux-amd64` (or `-arm64`) from the release in `/opt/pier/bin` on Pier's server; on ARM, *Settings → Updates* does it |
+| This server already has a Pier agent | If the server is in this Pier's list, leave it: a new install would cut it off. See [Updating the agents](#updating-the-agents). Otherwise run `sudo systemctl disable --now pier-agent && sudo rm /etc/systemd/system/pier-agent.service` on it, then try again |
+| This Pier has no agent for the server's processor | Put `pier-agent-linux-amd64` (or `-arm64`) and `pier-net-helper-linux-amd64` (or `-arm64`) from the release in `/opt/pier/bin` on Pier's server. For the same processor as Pier's server, name them just `pier-agent` and `pier-net-helper`. If Pier was installed with the one-liner on ARM, *Settings → Updates* does all this |
 
 ---
 

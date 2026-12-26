@@ -2,8 +2,8 @@
 //!
 //! Optional, next to the command an admin can still copy and run by hand. Both
 //! run the same script ([`servers::render_install_script`]). Here it travels
-//! over the SSH connection as the input of `bash`, so neither the script nor
-//! its bootstrap token shows up in the server's process list or on its disk.
+//! over the SSH connection as the input of `bash`: it is not saved on the
+//! server's disk. The script itself hands its tokens to `curl` as arguments.
 //!
 //! Two requests, so that a person decides whether to trust the server:
 //!
@@ -59,18 +59,19 @@ const MAX_KEY_BYTES: usize = 64 * 1024;
 const MAX_PASSPHRASE_BYTES: usize = 1024;
 
 /// Looks around on the server and changes nothing. The same text for every
-/// server: nothing an admin typed is ever part of a command.
-const PROBE: &str = r#"sh -c '
-echo "pier_arch=$(uname -m)"
-if [ "$(id -u)" = 0 ]; then echo pier_root=user
-elif sudo -n true >/dev/null 2>&1; then echo pier_root=sudo
-else echo pier_root=no; fi
-if [ -e /etc/systemd/system/pier.service ]; then echo pier_found=panel; fi
-if [ -e /etc/systemd/system/pier-agent.service ]; then echo pier_found=agent; fi
-for tool in bash curl openssl systemctl; do
-  command -v "$tool" >/dev/null 2>&1 || echo "pier_missing=$tool"
-done
-echo pier_end=1'"#;
+/// server: nothing an admin typed is ever part of a command. In one line, as
+/// the user's own shell reads it first and not every shell takes more.
+const PROBE: &str = concat!(
+    r#"sh -c 'echo "pier_arch=$(uname -m)"; "#,
+    r#"if [ "$(id -u)" = 0 ]; then echo pier_root=user; "#,
+    r#"elif sudo -n true >/dev/null 2>&1; then echo pier_root=sudo; "#,
+    r#"else echo pier_root=no; fi; "#,
+    r#"if [ -e /etc/systemd/system/pier.service ]; then echo pier_found=panel; fi; "#,
+    r#"if [ -e /etc/systemd/system/pier-agent.service ]; then echo pier_found=agent; fi; "#,
+    r#"for tool in bash curl openssl systemctl; do "#,
+    r#"command -v "$tool" >/dev/null 2>&1 || echo "pier_missing=$tool"; done; "#,
+    r#"echo pier_end=1'"#,
+);
 
 const RUN_AS_ROOT: &str = "bash -s";
 const RUN_WITH_SUDO: &str = "sudo -n bash -s";
@@ -536,12 +537,16 @@ async fn install(
     session.close().await;
     // A server that never connected leaves no row behind, so trying again
     // starts clean. If its script still runs, its token is worthless now.
-    let discarded = result.is_err() && servers::discard_pending_agent(state, &agent.id)?;
-    if !discarded {
-        with_job(job, |job| job.server_id = Some(agent.id.clone()));
+    if result.is_err() {
+        servers::discard_pending_agent(state, &agent.id)?;
+        // Gone now, or removed by an admin while the script ran.
+        if servers::get_server_kind(state, &agent.id).is_err() {
+            return result;
+        }
     }
-    result?;
+    with_job(job, |job| job.server_id = Some(agent.id.clone()));
 
+    // After a failure too: the handshake already marked the server online.
     set_step(job, Step::Verifying);
     for attempt in 0..REACH_TRIES {
         if attempt > 0 {
@@ -549,10 +554,11 @@ async fn install(
         }
         let test = servers::test_connection(State(state.clone()), Path(agent.id.clone()));
         if test.await.is_ok() {
-            return Ok(());
+            return result;
         }
     }
     servers::mark_agent_unreachable(state, &agent.id)?;
+    result?;
     Err(Failure::with("agent_unreachable", &AGENT_PORT.to_string()))
 }
 
@@ -950,23 +956,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_server_that_never_connected_is_discarded() {
+    async fn only_an_unused_server_that_never_connected_is_discarded() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::healing::wake::layer_tests::state(dir.path());
         let add = || servers::insert_agent(&state, "a", "192.0.2.7", 3001, Some("root"), 22);
-        let (pending, connected) = (add().unwrap(), add().unwrap());
-        state
-            .db
-            .lock()
-            .unwrap()
-            .execute(
+        let (pending, connected, used) = (add().unwrap(), add().unwrap(), add().unwrap());
+        for (sql, id) in [
+            (
                 "UPDATE servers SET agent_token = 'x' WHERE id = ?1",
-                [&connected.id],
-            )
-            .unwrap();
+                &connected.id,
+            ),
+            (
+                "INSERT INTO services (id, name, service_type, server_id)
+                 VALUES ('s', 'pg', 'database', ?1)",
+                &used.id,
+            ),
+        ] {
+            state.db.lock().unwrap().execute(sql, [id]).unwrap();
+        }
         assert!(servers::discard_pending_agent(&state, &pending.id).unwrap());
         assert!(!servers::discard_pending_agent(&state, &pending.id).unwrap());
         assert!(!servers::discard_pending_agent(&state, &connected.id).unwrap());
+        assert!(!servers::discard_pending_agent(&state, &used.id).unwrap());
     }
 
     /// Runs an install against `answer` and returns its final view and what

@@ -94,7 +94,7 @@
                     <div class="bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-200 dark:border-yellow-500/30 rounded-lg p-4 space-y-2">
                         <p class="text-sm font-medium text-yellow-800 dark:text-yellow-400">{{ t('quick_install.confirm_title') }}</p>
                         <p class="text-xs text-yellow-800 dark:text-yellow-400">{{ t('quick_install.confirm_desc') }}</p>
-                        <div class="text-xs text-gray-500 font-mono" x-text="form.host + ' : ' + form.ssh_port + ' (' + hostKey.algorithm + ')'"></div>
+                        <div class="text-xs text-gray-500 font-mono" x-text="hostKey.host + ' : ' + hostKey.port + ' (' + hostKey.algorithm + ')'"></div>
                         <div class="text-sm font-mono break-all select-all text-gray-900 dark:text-white" x-text="hostKey.fingerprint"></div>
                     </div>
                     <p class="text-xs text-gray-500">{{ t('quick_install.confirm_howto') }}</p>
@@ -155,7 +155,7 @@ function quickInstall() {
     return {
         stage: '',          // '' closed, form, confirm, progress
         form: empty(),
-        hostKey: { algorithm: '', fingerprint: '' },
+        hostKey: { algorithm: '', fingerprint: '', host: '', port: 0 },
         confirmed: false,
         busy: false,
         error: '',
@@ -190,15 +190,17 @@ function quickInstall() {
         },
         async askHostKey() {
             if (this.busy) return;
+            const form = this.form, host = form.host, port = form.ssh_port;
             this.busy = true;
             this.error = '';
             try {
                 const hostKey = await api('/api/v1/servers/quick-install/host-key', {
                     method: 'POST',
-                    body: JSON.stringify({ host: this.form.host, ssh_port: this.form.ssh_port }),
+                    body: JSON.stringify({ host, ssh_port: port }),
                 });
-                if (this.stage !== 'form') return;
-                this.hostKey = hostKey;
+                // Closed, or another address typed meanwhile.
+                if (this.stage !== 'form' || this.form !== form || form.host !== host || form.ssh_port !== port) return;
+                this.hostKey = { ...hostKey, host, port };
                 this.confirmed = false;
                 this.stage = 'confirm';
             } catch (e) {
@@ -227,8 +229,8 @@ function quickInstall() {
                 else await this.refreshJobs();
             } catch (e) {
                 // Most often the key or its passphrase: back to where they are.
-                this.error = e.message;
-                if (this.stage === 'confirm') this.stage = 'form';
+                if (this.stage === 'confirm') { this.stage = 'form'; this.error = e.message; }
+                else toast(e.message, 'error');
             } finally {
                 this.busy = false;
             }

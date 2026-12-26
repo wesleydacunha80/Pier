@@ -284,9 +284,11 @@ impl Session {
         Ok(exit)
     }
 
-    /// Say goodbye instead of just hanging up.
+    /// Say goodbye instead of just hanging up. A server that stopped reading
+    /// is not waited for.
     pub async fn close(self) {
-        let _ = self.0.disconnect(Disconnect::ByApplication, "", "en").await;
+        let goodbye = self.0.disconnect(Disconnect::ByApplication, "", "en");
+        let _ = tokio::time::timeout(DRAIN_TIMEOUT, goodbye).await;
     }
 }
 

@@ -264,7 +264,8 @@ pub(crate) fn insert_agent(
 }
 
 /// Remove an agent row whose install never got to `/handshake`. Returns false
-/// when it did: that server holds a live agent token and stays listed.
+/// when it did, as that server holds a live agent token, and when a service was
+/// put on it meanwhile, for the reason given in [`remove`].
 pub(crate) fn discard_pending_agent(state: &SharedState, id: &str) -> AppResult<bool> {
     let db = state
         .db
@@ -272,7 +273,12 @@ pub(crate) fn discard_pending_agent(state: &SharedState, id: &str) -> AppResult<
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
     let rows = db.execute(
         "DELETE FROM servers
-         WHERE id = ?1 AND kind = 'agent' AND is_local = 0 AND agent_token = ''",
+         WHERE id = ?1 AND kind = 'agent' AND is_local = 0 AND agent_token = ''
+           AND NOT EXISTS (SELECT 1 FROM service_replicas r WHERE r.server_id = ?1)
+           AND NOT EXISTS (
+               SELECT 1 FROM services s
+               WHERE s.server_id = ?1
+                  OR instr(COALESCE(s.cluster_config_json, ''), '\"' || ?1 || '\"') > 0)",
         [id],
     )?;
     Ok(rows > 0)
@@ -1023,7 +1029,7 @@ pub fn spawn_heartbeat_task(state: SharedState) {
     });
 }
 
-fn get_server_kind(state: &SharedState, id: &str) -> AppResult<String> {
+pub(crate) fn get_server_kind(state: &SharedState, id: &str) -> AppResult<String> {
     let db = state
         .db
         .lock()
