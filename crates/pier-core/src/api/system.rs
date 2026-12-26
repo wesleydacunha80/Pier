@@ -57,10 +57,10 @@ pub async fn metrics() -> AppResult<impl IntoResponse> {
 
 /// GET /api/v1/system/metrics/history
 pub async fn metrics_history() -> AppResult<impl IntoResponse> {
-    let (points, last_age_secs) = crate::sysmetrics::history();
+    let (points, ages_secs) = crate::sysmetrics::history();
     Ok(Json(serde_json::json!({
         "interval_secs": crate::sysmetrics::HISTORY_INTERVAL_SECS,
-        "last_age_secs": last_age_secs,
+        "ages_secs": ages_secs,
         "points": points,
     })))
 }
