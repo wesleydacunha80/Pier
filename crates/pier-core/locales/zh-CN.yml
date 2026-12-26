@@ -1312,6 +1312,7 @@ resources_detail:
   toast_name_required: 名称为必填项
   confirm_rename: 重命名将重启容器。是否继续？
   toast_service_renamed: 服务已重命名
+  random_domain_no_ip: "该服务器是用一个无法解析为 IPv4 地址的名称添加的，而生成的域名需要 IPv4 地址。请手动输入域名。"
   enabled: 已启用
   disabled: 已禁用
   confirm_cancel_deploy: 取消此部署？构建任务可能仍会在后台完成，但该部署将被标记为已取消。

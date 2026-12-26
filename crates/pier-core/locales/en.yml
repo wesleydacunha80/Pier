@@ -1335,6 +1335,7 @@ resources_detail:
   toast_name_required: Name is required
   confirm_rename: Rename will restart the container. Continue?
   toast_service_renamed: Service renamed
+  random_domain_no_ip: "That server was added by a name that resolves to no IPv4 address, which a generated domain needs. Type the domain instead."
   enabled: enabled
   disabled: disabled
   confirm_cancel_deploy: Cancel this deployment? The build task may still finish in the background, but the deployment will be marked cancelled.

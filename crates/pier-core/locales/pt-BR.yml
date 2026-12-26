@@ -1330,6 +1330,7 @@ resources_detail:
   toast_name_required: Informe o nome
   confirm_rename: Renomear vai reiniciar o contêiner. Continuar?
   toast_service_renamed: Serviço renomeado
+  random_domain_no_ip: "Esse servidor foi cadastrado com um nome que não resolve para um endereço IPv4, e o domínio gerado precisa de um. Digite o domínio."
   enabled: ativado
   disabled: desativado
   confirm_cancel_deploy: Cancelar este deploy? A tarefa de build ainda pode terminar em segundo plano, mas o deploy será marcado como cancelado.

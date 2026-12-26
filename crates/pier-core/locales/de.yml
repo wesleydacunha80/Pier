@@ -1329,6 +1329,7 @@ resources_detail:
   toast_name_required: Gib einen Namen an
   confirm_rename: Beim Umbenennen wird der Container neu gestartet. Fortfahren?
   toast_service_renamed: Service umbenannt
+  random_domain_no_ip: "Dieser Server wurde mit einem Namen hinzugefügt, der zu keiner IPv4-Adresse auflöst; die generierte Domain braucht eine. Geben Sie die Domain ein."
   enabled: aktiviert
   disabled: deaktiviert
   confirm_cancel_deploy: Dieses Deployment abbrechen? Der Build-Task kann im Hintergrund trotzdem noch fertig werden, das Deployment wird aber als abgebrochen markiert.

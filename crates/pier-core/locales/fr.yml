@@ -1330,6 +1330,7 @@ resources_detail:
   toast_name_required: Le nom est obligatoire
   confirm_rename: Le renommage redémarrera le conteneur. Continuer ?
   toast_service_renamed: Service renommé
+  random_domain_no_ip: "Ce serveur a été ajouté avec un nom qui ne correspond à aucune adresse IPv4, alors que le domaine généré en a besoin. Saisissez le domaine."
   enabled: activé
   disabled: désactivé
   confirm_cancel_deploy: Annuler ce déploiement ? Le build peut encore se terminer en arrière-plan, mais le déploiement sera marqué comme annulé.

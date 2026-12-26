@@ -1325,6 +1325,7 @@ resources_detail:
   toast_name_required: El nombre es obligatorio
   confirm_rename: El renombrado reiniciará el contenedor. ¿Continuar?
   toast_service_renamed: Servicio renombrado
+  random_domain_no_ip: "Ese servidor se añadió con un nombre que no resuelve a una dirección IPv4, y el dominio generado necesita una. Escribe el dominio."
   enabled: habilitado
   disabled: deshabilitado
   confirm_cancel_deploy: ¿Cancelar este despliegue? La tarea de construcción puede que aún termine en segundo plano, pero el despliegue se marcará como cancelado.

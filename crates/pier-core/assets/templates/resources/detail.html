@@ -4202,8 +4202,10 @@ function resourceDetail(id) {
         generateRandomDomain() {
             const name = (this.resource.name || 'svc').toLowerCase().replace(/[^a-z0-9]/g, '-').substring(0, 20);
             const rand = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('');
-            const ip = this.resource.public_ip || '127.0.0.1';
-            this.newDomainName = name + '-' + rand + '.' + ip + '.sslip.io';
+            // Of the server the service runs on, which is not always this one.
+            const ip = this.resource.sslip_ip;
+            if (!ip && this.resource.public_ip) { toast({{ t('resources_detail.random_domain_no_ip') | tojson }}, 'error'); return; }
+            this.newDomainName = name + '-' + rand + '.' + (ip || '127.0.0.1') + '.sslip.io';
         },
         async addDomain() {
             if(!this.newDomainName.trim()){toast('{{ t('resources_detail.toast_domain_required') }}','error');return;}
