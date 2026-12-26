@@ -3080,7 +3080,7 @@ errors:
     agent_unreachable: "无法访问 agent：%{v}"
     agent_rejected: "agent：%{v}"
     shared_services: "以下服务只有一部分在此服务器上，因此它不能脱离本面板：%{names}。请先将每个服务放到单台服务器上，或在不分离的情况下升级。"
-    old_copies: "%{name} 已迁移到此服务器，但其旧数据仍在另一台服务器上，之后将无法从此处删除。请先在服务页面删除旧数据，或在不分离的情况下提升。"
+    old_copies: "%{name} 已迁移到此服务器，但其旧数据仍在另一台服务器上，之后将无法从此处删除。请先在服务页面删除旧数据，或在不分离的情况下升级。"
   transfer:
     password_required: "请输入迁移密码"
     wrong_password: "迁移密码错误"
