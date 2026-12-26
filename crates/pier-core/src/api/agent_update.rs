@@ -349,7 +349,7 @@ pub async fn list(State(state): State<SharedState>) -> AppResult<impl IntoRespon
 /// POST /api/v1/servers/{id}/agent-update: starts it, [`list`] tells the rest.
 pub async fn start(
     State(state): State<SharedState>,
-    user: AuthUser,
+    axum::Extension(user): axum::Extension<AuthUser>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(id): Path<String>,
