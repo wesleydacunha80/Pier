@@ -89,6 +89,9 @@ Update a running panel from **Settings → Updates**.
   put in `/opt/pier/bin`.
 
 ### Changed
+- The card of an agent server on the Servers page has the layout of the local
+  one: live CPU, memory and disk bars, hostname and uptime. The last heartbeat
+  reads as time elapsed, with the full local date on hover.
 - Releases carry no new amd64 build of Pier itself for now, arm64 only
   (`pier-agent` and `pier-net-helper` come for both). On an x86_64 server the
   *Update* button reinstalls the last amd64 build; update from source there.

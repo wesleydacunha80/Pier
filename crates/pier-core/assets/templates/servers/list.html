@@ -516,13 +516,35 @@
                     </div>
                 </template>
 
-                <!-- Remote agent: static info -->
+                <!-- Remote agent: live metrics + details, same layout as the
+                     local card. Reads its own entry in `remoteMetrics`,
+                     filled by refreshRemoteMetrics(). While there is no
+                     reading (agent offline, or first poll still running)
+                     the bars stay empty and show "--". -->
                 <template x-if="srv.kind === 'agent'">
-                    <div class="space-y-2 text-xs">
-                        <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.host') }}</span><span class="text-gray-700 dark:text-gray-300 font-mono" x-text="srv.host + ':' + srv.port"></span></div>
-                        <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.os') }}</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.os_info || '--'"></span></div>
-                        <div class="flex justify-between"><span class="text-gray-500">Docker</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.docker_version || '--'"></span></div>
-                        <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.last_heartbeat') }}</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.last_heartbeat || '{{ t('servers_list.never') }}'"></span></div>
+                    <div>
+                        <div class="space-y-3" :class="mOf(srv) ? '' : 'opacity-50'">
+                            <div>
+                                <div class="flex items-center justify-between text-xs mb-1"><span class="text-gray-500">{{ t('servers_list.cpu') }}</span><span class="text-gray-700 dark:text-gray-300 font-medium" x-text="pctLabel(mOf(srv)?.cpu_usage)"></span></div>
+                                <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden"><div class="h-full bg-blue-500 rounded-full transition-all" :style="'width:' + pctWidth(mOf(srv)?.cpu_usage) + '%'"></div></div>
+                            </div>
+                            <div>
+                                <div class="flex items-center justify-between text-xs mb-1"><span class="text-gray-500">{{ t('servers_list.ram') }}</span><span class="text-gray-700 dark:text-gray-300 font-medium" x-text="pctLabel(mOf(srv)?.memory_percent)"></span></div>
+                                <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden"><div class="h-full bg-green-500 rounded-full transition-all" :style="'width:' + pctWidth(mOf(srv)?.memory_percent) + '%'"></div></div>
+                            </div>
+                            <div>
+                                <div class="flex items-center justify-between text-xs mb-1"><span class="text-gray-500">{{ t('servers_list.disk') }}</span><span class="text-gray-700 dark:text-gray-300 font-medium" x-text="pctLabel(agentDisk(srv))"></span></div>
+                                <div class="h-1.5 bg-gray-200 dark:bg-gray-800 rounded-full overflow-hidden"><div class="h-full bg-yellow-500 rounded-full transition-all" :style="'width:' + pctWidth(agentDisk(srv)) + '%'"></div></div>
+                            </div>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2 text-xs">
+                            <div class="flex justify-between gap-3"><span class="text-gray-500">{{ t('servers_list.hostname') }}</span><span class="text-gray-700 dark:text-gray-300 truncate" x-text="mOf(srv)?.hostname || '--'"></span></div>
+                            <div class="flex justify-between gap-3"><span class="text-gray-500">{{ t('servers_list.host') }}</span><span class="text-gray-700 dark:text-gray-300 font-mono truncate" x-text="srv.host + ':' + srv.port"></span></div>
+                            <div class="flex justify-between gap-3"><span class="text-gray-500">{{ t('servers_list.os') }}</span><span class="text-gray-700 dark:text-gray-300 truncate" :title="srv.os_info || ''" x-text="srv.os_info || '--'"></span></div>
+                            <div class="flex justify-between gap-3"><span class="text-gray-500">Docker</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.docker_version || '--'"></span></div>
+                            <div class="flex justify-between gap-3"><span class="text-gray-500">{{ t('servers_list.uptime') }}</span><span class="text-gray-700 dark:text-gray-300" x-text="formatUptime(mOf(srv)?.uptime)"></span></div>
+                            <div class="flex justify-between gap-3"><span class="text-gray-500">{{ t('servers_list.last_heartbeat') }}</span><span class="text-gray-700 dark:text-gray-300" :title="heartbeatFull(srv.last_heartbeat)" x-text="heartbeatAgo(srv.last_heartbeat) || '{{ t('servers_list.never') }}'"></span></div>
+                        </div>
                     </div>
                 </template>
 
@@ -530,7 +552,7 @@
                 <template x-if="srv.kind === 'peer'">
                     <div class="space-y-2 text-xs">
                         <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.url') }}</span><span class="text-gray-700 dark:text-gray-300 font-mono truncate ml-2" x-text="srv.url"></span></div>
-                        <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.last_heartbeat') }}</span><span class="text-gray-700 dark:text-gray-300" x-text="srv.last_heartbeat || '{{ t('servers_list.never') }}'"></span></div>
+                        <div class="flex justify-between"><span class="text-gray-500">{{ t('servers_list.last_heartbeat') }}</span><span class="text-gray-700 dark:text-gray-300" :title="heartbeatFull(srv.last_heartbeat)" x-text="heartbeatAgo(srv.last_heartbeat) || '{{ t('servers_list.never') }}'"></span></div>
                         <template x-if="srv.last_error">
                             <div class="bg-red-50 dark:bg-red-500/10 rounded px-2 py-1 text-red-700 dark:text-red-400" x-text="srv.last_error"></div>
                         </template>
@@ -666,6 +688,9 @@
 function serversData() {
     return {
         metrics: {}, docker: {}, servers: [],
+        // Live metrics of each remote agent, keyed by server id. An id is
+        // absent while the agent is offline or has not answered yet.
+        remoteMetrics: {},
         showAdd: false, addKind: 'agent',
         // Set by addServer() when an agent is created; cleared on dialog close.
         // { id, token, expires_at } — the plaintext bootstrap exists only in
@@ -714,7 +739,7 @@ function serversData() {
 
         async init() {
             await this.refresh();
-            this.servers = await fetch('/api/v1/servers').then(r => r.ok ? r.json() : []).catch(() => []);
+            await this.refreshServers();
             // One-shot pull of primary's network stack so the Add
             // Server form can warn about v4↔v6 reachability mismatch.
             try {
@@ -766,7 +791,53 @@ function serversData() {
             } catch {}
         },
         async refreshServers() {
-            try { this.servers = await fetch('/api/v1/servers').then(r => r.json()); } catch {}
+            try {
+                const r = await fetch('/api/v1/servers');
+                if (r.ok) this.servers = await r.json();
+            } catch {}
+            this.refreshRemoteMetrics();
+        },
+        // One request per online agent, in parallel and not awaited by the
+        // caller: a slow agent must not hold back the list or the others.
+        refreshRemoteMetrics() {
+            const live = new Set(this.servers
+                .filter(s => s.kind === 'agent' && s.status === 'online' && !s.detached_at)
+                .map(s => s.id));
+            for (const id of Object.keys(this.remoteMetrics)) {
+                if (!live.has(id)) delete this.remoteMetrics[id];
+            }
+            for (const id of live) {
+                fetch('/api/v1/servers/' + id + '/metrics')
+                    .then(r => r.ok ? r.json() : null)
+                    .then(m => { if (m) this.remoteMetrics[id] = m; else delete this.remoteMetrics[id]; })
+                    .catch(() => { delete this.remoteMetrics[id]; });
+            }
+        },
+        mOf(srv) { return this.remoteMetrics[srv.id] || null; },
+        agentDisk(srv) {
+            const m = this.mOf(srv);
+            return m && m.disks && m.disks.length > 0 ? this.diskPercent(m.disks[0]) : null;
+        },
+        pctLabel(v) { return v == null || v === '' ? '--' : v + '%'; },
+        pctWidth(v) { const n = parseFloat(v); return isNaN(n) ? 0 : Math.min(100, Math.max(0, n)); },
+        // last_heartbeat comes from SQLite datetime('now'): UTC, no zone.
+        heartbeatDate(ts) {
+            if (!ts) return null;
+            const d = new Date(ts.replace(' ', 'T') + 'Z');
+            return isNaN(d) ? null : d;
+        },
+        heartbeatFull(ts) { const d = this.heartbeatDate(ts); return d ? d.toLocaleString() : ''; },
+        heartbeatAgo(ts) {
+            const d = this.heartbeatDate(ts);
+            if (!d) return ts || '';
+            const secs = Math.max(0, Math.round((Date.now() - d.getTime()) / 1000));
+            let rtf;
+            try { rtf = new Intl.RelativeTimeFormat(document.documentElement.lang || undefined, { numeric: 'auto' }); }
+            catch { rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }); }
+            if (secs < 60) return rtf.format(-secs, 'second');
+            if (secs < 3600) return rtf.format(-Math.floor(secs / 60), 'minute');
+            if (secs < 86400) return rtf.format(-Math.floor(secs / 3600), 'hour');
+            return rtf.format(-Math.floor(secs / 86400), 'day');
         },
         async addServer() {
             if (!this.form.name) { toast('{{ t('servers_list.toast_name_required') }}', 'error'); return; }
