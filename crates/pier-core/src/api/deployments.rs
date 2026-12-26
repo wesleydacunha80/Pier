@@ -241,7 +241,7 @@ pub async fn rollback(
     let state_clone = Arc::clone(&state);
     let sid = id.clone();
 
-    match rollback::rollback_service(state_clone, sid).await {
+    match crate::i18n::to_the_end(rollback::rollback_service(state_clone, sid)).await? {
         Ok(deploy_id) => Ok(Json(serde_json::json!({
             "ok": true,
             "deployment_id": deploy_id,

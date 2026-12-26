@@ -698,6 +698,7 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  delete_only_here: "Удалить из Pier, даже если другой сервер не отвечает. Контейнеры и тома останутся там."
   runs_on: "Работает на %{server}"
   remote_containers: "Контейнеры"
   remote_no_containers: "На этом сервере нет контейнеров"
@@ -2711,12 +2712,13 @@ errors:
     setup_already_completed: Настройка уже выполнена
     invalid_credentials: Неверные учётные данные
   resources:
+    not_removed_there: "Другой сервер не удалил сервис, поэтому он остаётся в Pier: %{error}"
     agent_too_old: "Агент на %{host} старой версии и не умеет этого. Обновите агент на этом сервере и повторите попытку."
     agent_restarted: "Агент на %{host} перезапустился до завершения работы. Повторите попытку."
     remote_compose_build: "У сервиса %{service} есть раздел build, а во вставленном compose-файле нет файлов для сборки. Укажите образ или разверните из Git-репозитория."
     remote_port_taken: "Другой сервис этой панели уже использует эти порты хоста: %{ports}. Укажите другие в compose-файле."
     remote_compose_rollback: "У compose-сервиса на другом сервере нет предыдущей версии для отката. Разверните старый коммит."
-    remote_requires_admin: "Только администратор может разместить приложение на другом сервере"
+    remote_requires_admin: "Только администратор может разместить приложение на другом сервере или изменить то, что оно там запускает"
     server_not_an_agent: "Этот сервер — другая панель Pier, а не агент. Создайте приложение в той панели."
     remote_name_taken: "На этом сервере уже есть сервис с именем %{name}. Выберите другое имя."
     remote_dockerfile_name: "На другом сервере файл должен называться Dockerfile. Он может быть в любой папке репозитория."

@@ -660,6 +660,7 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  delete_only_here: "他のサーバーが応答しなくても Pier から削除します。コンテナとボリュームはそのサーバーに残ります。"
   runs_on: "%{server} で実行中"
   remote_containers: "コンテナ"
   remote_no_containers: "このサーバーにコンテナはありません"
@@ -2601,12 +2602,13 @@ errors:
     setup_already_completed: セットアップはすでに完了しています
     invalid_credentials: 認証情報が正しくありません
   resources:
+    not_removed_there: "他のサーバーがサービスを削除しなかったため、Pier に残ります: %{error}"
     agent_too_old: "%{host} のエージェントは古いバージョンのため、この操作に対応していません。そのサーバーのエージェントを更新してから再試行してください。"
     agent_restarted: "%{host} のエージェントが作業の完了前に再起動しました。もう一度お試しください。"
     remote_compose_build: "サービス %{service} に build セクションがありますが、貼り付けた compose にはビルドするファイルが含まれません。イメージを使うか、Git リポジトリからデプロイしてください。"
     remote_port_taken: "このパネルの別のサービスが次のホストポートをすでに使用しています：%{ports}。compose ファイルで別のポートを指定してください。"
     remote_compose_rollback: "他のサーバー上の compose サービスには戻せる以前のバージョンがありません。古いコミットをデプロイしてください。"
-    remote_requires_admin: "他のサーバーにアプリを配置できるのは管理者だけです"
+    remote_requires_admin: "他のサーバーにアプリを配置したり、そこで実行する内容を変更したりできるのは管理者だけです"
     server_not_an_agent: "このサーバーはエージェントではなく別の Pier パネルです。そのパネルでアプリを作成してください。"
     remote_name_taken: "そのサーバーには名前 %{name} を使うサービスがすでにあります。別の名前を選んでください。"
     remote_dockerfile_name: "他のサーバーでは、ファイル名は Dockerfile である必要があります。リポジトリ内のどのフォルダーでもかまいません。"

@@ -1154,7 +1154,7 @@ async fn restore_to_the_end(
     fmt: UploadFormat,
     blob: Vec<u8>,
 ) -> AppResult<()> {
-    tokio::spawn(async move {
+    crate::i18n::to_the_end(async move {
         apply_restore(
             &container,
             &catalog_id,
@@ -1166,8 +1166,7 @@ async fn restore_to_the_end(
         )
         .await
     })
-    .await
-    .map_err(|e| AppError::Internal(anyhow::anyhow!("restore: {e}")))?
+    .await?
 }
 
 /// Shared dispatcher: take a downloaded/uploaded backup blob plus its

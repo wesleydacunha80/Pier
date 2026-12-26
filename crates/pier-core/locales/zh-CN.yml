@@ -655,6 +655,7 @@ catalog_info_modal:
   deploy_this_service: 部署此服务
 
 resources_detail:
+  delete_only_here: "即使其他服务器没有响应，也从 Pier 中删除。其容器和卷会保留在该服务器上。"
   runs_on: "运行于 %{server}"
   remote_containers: "容器"
   remote_no_containers: "此服务器上没有容器"
@@ -2576,12 +2577,13 @@ errors:
     setup_already_completed: 安装设置已完成
     invalid_credentials: 凭据无效
   resources:
+    not_removed_there: "其他服务器未删除该服务，因此它仍保留在 Pier 中：%{error}"
     agent_too_old: "%{host} 上的 agent 版本过旧，不支持此操作。请更新该服务器上的 agent 后重试。"
     agent_restarted: "%{host} 上的 agent 在工作完成前重启了。请重试。"
     remote_compose_build: "服务 %{service} 含有 build 部分，但粘贴的 compose 不包含构建所需的文件。请使用镜像，或从 Git 仓库部署。"
     remote_port_taken: "此面板的另一个服务已使用这些主机端口：%{ports}。请在 compose 文件中选择其他端口。"
     remote_compose_rollback: "其他服务器上的 compose 服务没有可回退的旧版本。请改为部署旧的提交。"
-    remote_requires_admin: "只有管理员可以将应用放到其他服务器"
+    remote_requires_admin: "只有管理员可以将应用放到其他服务器，或更改它在那里运行的内容"
     server_not_an_agent: "此服务器是另一个 Pier 面板，而不是 agent。请在该面板中创建应用。"
     remote_name_taken: "该服务器上已有使用名称 %{name} 的服务。请选择其他名称。"
     remote_dockerfile_name: "在其他服务器上，文件名必须是 Dockerfile，可以位于仓库的任何文件夹中。"

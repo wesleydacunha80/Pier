@@ -120,6 +120,14 @@ pub async fn update(
     Path(id): Path<String>,
     Json(body): Json<UpdateStackRequest>,
 ) -> AppResult<impl IntoResponse> {
+    crate::i18n::to_the_end(update_stack(state, id, body)).await?
+}
+
+async fn update_stack(
+    state: SharedState,
+    id: String,
+    body: UpdateStackRequest,
+) -> AppResult<Json<serde_json::Value>> {
     // Fetch the target compose service first, so we have its name (for the stack
     // dir) and catalog_id (for label injection), and a clean 404 if it doesn't
     // exist or isn't a compose service.
@@ -228,6 +236,10 @@ pub async fn deploy(
     State(state): State<SharedState>,
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
+    crate::i18n::to_the_end(deploy_stored(state, id)).await?
+}
+
+async fn deploy_stored(state: SharedState, id: String) -> AppResult<Json<serde_json::Value>> {
     let (name, yaml) = {
         let db = state
             .db

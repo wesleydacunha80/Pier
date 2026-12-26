@@ -2186,7 +2186,7 @@ NODE_ENV=production"></textarea>
             <div class="border-t border-red-100 dark:border-red-900/30 pt-4">
                 <h4 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('resources_detail.delete_resource') }}</h4>
                 <p class="text-sm text-gray-500 dark:text-gray-400 mb-3">{{ t('resources_detail.delete_resource_desc') }}</p>
-                <button @click="showDeleteModal = true; deleteConfirmName = ''; deleteVolumes = false; deleteBackups = false; deletePassword = ''"
+                <button @click="showDeleteModal = true; deleteConfirmName = ''; deleteVolumes = false; deleteBackups = false; deleteForce = false; deleteFailed = false; deletePassword = ''"
                         class="px-4 py-2 text-sm font-medium bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors">
                     {{ t('resources_detail.delete') }}
                 </button>
@@ -2324,6 +2324,11 @@ NODE_ENV=production"></textarea>
                         <input type="checkbox" x-model="deleteBackups"
                                class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-red-600 focus:ring-red-500">
                         <span class="text-sm text-gray-600 dark:text-gray-400">{{ t('resources_detail.delete_s3_backups') }}</span>
+                    </label>
+                    <label x-show="deleteFailed && resource.elsewhere" class="flex items-center gap-2 mt-2 cursor-pointer">
+                        <input type="checkbox" x-model="deleteForce"
+                               class="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-red-600 focus:ring-red-500">
+                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ t('resources_detail.delete_only_here') }}</span>
                     </label>
 
                     <div class="flex justify-end gap-2 mt-5">
@@ -2535,7 +2540,7 @@ function resourceDetail(id) {
         containerLogs: '', logsLoading: false, logsRequest: 0, composeServicesLoad: null, deploymentLogs: [], logLines: 100, logFontSize: parseInt(localStorage.getItem('pierLogFontSize') || '12'),
         logSearch: '', logStreaming: false, logFollow: true, logFullscreen: false, logSocket: null, logSearchCount: 0, buildLogFollow: true,
         logReconnecting: false, logRetries: 0, logStreamStopped: false, _logReconnectTimer: null,
-        showDeleteModal: false, deleteConfirmName: '', deleteVolumes: false, deleteBackups: false, deletePassword: '', deleting: false, requirePwOnDelete: true,
+        showDeleteModal: false, deleteConfirmName: '', deleteVolumes: false, deleteBackups: false, deleteForce: false, deleteFailed: false, deletePassword: '', deleting: false, requirePwOnDelete: true,
         showDeleteDbModal: false, deleteDbName: '', deleteDbConfirm: '', deleteDbPassword: '', deleteDbBackups: false, deletingDb: false,
         showCompose: false, editingName: false, editName: '', loadingCompose: false, gitComposeContent: '',
         gitConfig: { git_repo_url: '', git_branch: 'main', git_source_id: '', build_strategy: 'dockerfile', webhook_secret: '', root_path: '', watch_paths: '', compose_path: '' },
@@ -3406,14 +3411,16 @@ function resourceDetail(id) {
                 this.remoteServers = found.servers || [];
             } catch { return; }
             const list = this.remoteContainers;
-            if (!list.some(c => c.key === this.remoteContainer)) {
+            // None at all while the service restarts.
+            if (list.length && !list.some(c => c.key === this.remoteContainer)) {
                 // One whose server did not answer may still be there.
                 const away = this.remoteServers.some(s => s.error && this.remoteContainer.startsWith(s.server_id + '/'));
                 if (!away) {
-                    const streaming = this.logStreaming;
+                    const streaming = this.logStreaming, before = this.remoteContainer;
                     if (streaming) this.stopLogStream();
-                    this.remoteContainer = list[0]?.key || '';
-                    if (streaming && this.remoteContainer) { this.containerLogs = ''; this.startLogStream(); }
+                    this.remoteContainer = list[0].key;
+                    if (streaming) { this.containerLogs = ''; this.startLogStream(); }
+                    else if (before) { this.containerLogs = ''; if (this.tab === 'logs') this.loadContainerLogs(); }
                 }
             }
             const failed = list.find(c => c.state === 'restarting') || list.find(c => (c.state === 'exited' && c.exit_code !== 0) || c.state === 'dead');
@@ -3774,6 +3781,7 @@ function resourceDetail(id) {
             const qs = new URLSearchParams();
             if (this.deleteVolumes) qs.set('delete_volumes', 'true');
             if (this.deleteBackups) qs.set('delete_backups', 'true');
+            if (this.deleteForce) qs.set('force', 'true');
             const suffix = qs.toString() ? '?' + qs.toString() : '';
             try {
                 await api('/api/v1/resources/' + this.id + suffix, {
@@ -3784,6 +3792,7 @@ function resourceDetail(id) {
                 toast('{{ t('resources_detail.toast_resource_deleted') }}');
                 window.location.href = '/projects';
             } catch(e) {
+                this.deleteFailed = true;
                 toast(e.message, 'error');
             }
             this.deleting = false;

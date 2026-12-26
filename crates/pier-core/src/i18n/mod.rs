@@ -97,6 +97,15 @@ pub async fn locale_layer(req: Request, next: Next) -> Response {
     CURRENT_LOCALE.scope(locale, next.run(req)).await
 }
 
+/// Run `work` to its end even when the request it belongs to is dropped, as
+/// happens when the browser goes away, and in the request's language.
+pub async fn to_the_end<T: Send + 'static>(
+    work: impl std::future::Future<Output = T> + Send + 'static,
+) -> anyhow::Result<T> {
+    let locale = current_locale();
+    Ok(tokio::spawn(CURRENT_LOCALE.scope(locale, work)).await?)
+}
+
 /// Translate an error-message key for the current request locale.
 ///
 /// Used at `AppError` construction sites so error responses are localizable:

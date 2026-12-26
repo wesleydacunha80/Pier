@@ -564,10 +564,6 @@ pub async fn delete_database(
         (Vec::new(), Vec::new())
     };
 
-    if delete_backups && !backup_blobs.is_empty() {
-        purge_backup_blobs(&state, &backup_blobs).await;
-    }
-
     let container = format!("pier-{}", name.to_lowercase().replace(' ', "-"));
     let agent = agent_of(&state, &id)?;
     let on = On::new(&state.docker, agent.as_ref());
@@ -595,7 +591,7 @@ pub async fn delete_database(
             let owner = owner_output.trim().to_string();
 
             // Drop database
-            exec_in_container(
+            exec_checked(
                 on,
                 &container,
                 &[
@@ -625,7 +621,7 @@ pub async fn delete_database(
             }
         }
         "mysql" | "mariadb" => {
-            exec_in_container(
+            exec_checked(
                 on,
                 &container,
                 &[
@@ -676,6 +672,11 @@ pub async fn delete_database(
                 "errors.databases.unsupported_type",
             )));
         }
+    }
+
+    // Only now: a database that could not be dropped keeps its backups.
+    if delete_backups && !backup_blobs.is_empty() {
+        purge_backup_blobs(&state, &backup_blobs).await;
     }
 
     // Remove stored credentials, DB-scoped backup rows, and DB-scoped

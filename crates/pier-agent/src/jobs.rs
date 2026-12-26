@@ -910,7 +910,8 @@ pub fn busy(state: &SharedState) -> bool {
         let inner = job.lock();
         match inner.phase {
             Phase::Running => true,
-            Phase::Waiting => inner.touched.elapsed() < Duration::from_secs(300),
+            // Done: its output may still be on the way to the panel.
+            Phase::Waiting | Phase::Done => inner.touched.elapsed() < Duration::from_secs(300),
             _ => false,
         }
     })

@@ -26,7 +26,12 @@ Update a running panel from **Settings → Updates**.
   creating the service. Pier clones the repository and sends the source; the
   chosen server builds it for its own processor. Git keys never leave Pier.
   Registry logins and the `.env` go along. Only global admins can put an app
-  there or change its repository; project editors can redeploy it.
+  there, change its repository or, when it has a docker-compose file, its
+  variables; project editors can redeploy it.
+- Deleting a service on a server that does not answer now fails and keeps the
+  service, instead of forgetting containers that go on running. The dialog then
+  offers to delete it from Pier only.
+- Deleting a database removes its backups only after the database is gone.
 - A server that still has services can no longer be removed from Pier: they
   would have counted as services of Pier's own server.
 - The service page lists the containers of a service on another server and shows

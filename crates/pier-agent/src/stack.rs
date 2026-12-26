@@ -246,6 +246,27 @@ fn real_parents(dir: &FsPath, rel: &FsPath) -> bool {
     })
 }
 
+/// Remove a folder that holds nothing but empty folders.
+fn remove_empty(dir: &FsPath) -> bool {
+    fn holds_nothing(dir: &FsPath) -> bool {
+        std::fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                entry.is_ok_and(|e| {
+                    e.file_type().is_ok_and(|t| t.is_dir()) && holds_nothing(&e.path())
+                })
+            })
+        })
+    }
+    fn remove(dir: &FsPath) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(dir)? {
+            remove(&entry?.path())?;
+        }
+        // Refuses one that got a file meanwhile.
+        std::fs::remove_dir(dir)
+    }
+    holds_nothing(dir) && remove(dir).is_ok()
+}
+
 fn merge_dir(from: &FsPath, to: &FsPath) -> std::io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -260,7 +281,7 @@ fn merge_dir(from: &FsPath, to: &FsPath) -> std::io::Result<()> {
             if there.is_some() {
                 std::fs::remove_file(&target)?;
             }
-        } else if there_dir {
+        } else if there_dir && !remove_empty(&target) {
             return Err(std::io::Error::other(format!(
                 "{} is a folder on the server and a file in the repository",
                 target.display()
@@ -519,6 +540,26 @@ mod tests {
         assert!(dir.join("src/new.js").exists());
         assert!(!dir.join("src/old.js").exists());
         assert!(dir.join("src/upload.bin").exists());
+        assert!(dir.join("data/db").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_folder_can_become_a_file() {
+        let root = temp("folder");
+        let (one, two, dir) = (root.join("one"), root.join("two"), root.join("stack"));
+        std::fs::create_dir_all(&dir).unwrap();
+        put(&one, "config/a/b.conf", "1");
+        merge_source(&one, &dir, &root.join("list")).unwrap();
+        put(&two, "config", "2");
+        merge_source(&two, &dir, &root.join("list")).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("config")).unwrap(), "2");
+
+        // Not one the app wrote to.
+        let three = root.join("three");
+        put(&dir, "data/db", "data");
+        put(&three, "data", "3");
+        assert!(merge_source(&three, &dir, &root.join("list")).is_err());
         assert!(dir.join("data/db").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }

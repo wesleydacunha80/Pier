@@ -813,15 +813,44 @@ fn check_stack_name(
 
 /// Refuse to have an app on another server run something else: its agent does
 /// what it is told as root.
-fn require_admin_elsewhere(state: &SharedState, user: &AuthUser, id: &str) -> AppResult<()> {
+fn require_admin_elsewhere(
+    db: &rusqlite::Connection,
+    user: &AuthUser,
+    id: &str,
+) -> AppResult<()> {
     if !user.global_role.at_least(GlobalRole::Admin)
-        && !crate::deploy::placement::remote_servers(state, id).is_empty()
+        && !crate::deploy::placement::remote_servers_in(db, id).is_empty()
     {
         return Err(AppError::Forbidden(crate::i18n::te(
             "errors.resources.remote_requires_admin",
         )));
     }
     Ok(())
+}
+
+/// The same for the variables of an app with a compose file of the user's own:
+/// the file can take anything from them, also an image or a mount.
+pub(crate) fn require_admin_for_compose(
+    state: &SharedState,
+    user: &AuthUser,
+    id: &str,
+) -> AppResult<()> {
+    with_db(state, |db| {
+        let own_compose = db
+            .query_row(
+                "SELECT COALESCE(catalog_id, '') = 'docker-compose'
+                     OR (COALESCE(git_repo_url, '') <> ''
+                         AND COALESCE(build_strategy, 'docker-compose') = 'docker-compose')
+                 FROM services WHERE id = ?1",
+                [id],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap_or(false);
+        if own_compose {
+            require_admin_elsewhere(db, user, id)?;
+        }
+        Ok(())
+    })
 }
 
 /// Record where a service just inserted runs.
@@ -3390,12 +3419,12 @@ pub async fn get(
     // "restarting" / "exited" — see `live_container_problems`.
     result["live_problem"] = serde_json::json!(live_problem);
     // Where the service runs, for what the page offers.
-    let server: Option<(String, String)> = db
+    let server: Option<String> = db
         .query_row(
-            "SELECT v.id, v.name FROM services s JOIN servers v ON v.id = s.server_id
+            "SELECT v.id FROM services s JOIN servers v ON v.id = s.server_id
              WHERE s.id = ?1 AND v.is_local = 0",
             [&id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .ok();
     result["remote"] = serde_json::json!(only_elsewhere);
@@ -3408,8 +3437,21 @@ pub async fn get(
                     .as_str()
                     .is_some_and(crate::deploy::remote::is_app_kind))
     );
-    result["server_id"] = serde_json::json!(server.as_ref().map(|s| &s.0));
-    result["server_name"] = serde_json::json!(server.as_ref().map(|s| &s.1));
+    result["server_id"] = serde_json::json!(server);
+    // Scaled services have left the server they were created on.
+    let there = crate::deploy::placement::remote_servers_in(&db, &id);
+    let names: Vec<String> = there
+        .iter()
+        .filter_map(|sid| {
+            db.query_row("SELECT name FROM servers WHERE id = ?1", [sid], |row| {
+                row.get(0)
+            })
+            .ok()
+        })
+        .collect();
+    result["server_name"] =
+        serde_json::json!((only_elsewhere && !names.is_empty()).then(|| names.join(", ")));
+    result["elsewhere"] = serde_json::json!(!there.is_empty());
     Ok(Json(result))
 }
 
@@ -3483,27 +3525,20 @@ pub(crate) async fn purge_backup_blobs(state: &SharedState, blobs: &[(String, St
 
 /// Tear down a service's stack on a remote agent: `docker compose down`
 /// (stops + removes containers and the stack network) plus removal of the
-/// agent's Traefik dynamic config for this service. Best-effort — failures are
-/// logged, not fatal, so a partially-reachable agent can't block deletion of
-/// the core's DB record.
+/// agent's Traefik dynamic config for this service. An error means its
+/// containers may still be there.
 async fn agent_teardown(
     conn: &crate::api::servers::AgentConn,
     stack_name: &str,
     service_id: &str,
     delete_volumes: bool,
-) {
+) -> anyhow::Result<()> {
     let base = crate::network::address::authority(&conn.host, conn.port);
-    let client = match crate::network::agent_client::build_agent_client(
+    let client = crate::network::agent_client::build_agent_client(
         conn.tls_fingerprint.as_deref(),
-        std::time::Duration::from_secs(60),
-    ) {
-        Ok(c) => c,
-        Err(e) => {
-            tracing::warn!("agent_teardown {stack_name}: client build failed: {e}");
-            return;
-        }
-    };
-    match client
+        crate::deploy::placement::DOWN_TIMEOUT,
+    )?;
+    let answer = client
         .post(format!("https://{base}/api/v1/agent/stop"))
         .header("Authorization", format!("Bearer {}", conn.token))
         // The service is being deleted: remove the agent's stack dir too, and
@@ -3514,12 +3549,15 @@ async fn agent_teardown(
             "remove_dir": true,
         }))
         .send()
-        .await
-    {
-        Ok(r) if r.status().is_success() => tracing::info!("agent stack {stack_name} down"),
-        Ok(r) => tracing::warn!("agent stop {stack_name}: HTTP {}", r.status()),
-        Err(e) => tracing::warn!("agent stop {stack_name} unreachable: {e}"),
+        .await?;
+    let status = answer.status();
+    if !status.is_success() {
+        let text = answer.text().await.unwrap_or_default();
+        if !crate::deploy::placement::nothing_to_stop(&text) {
+            anyhow::bail!("{status}: {}", crate::deploy::placement::agent_error(&text));
+        }
     }
+    tracing::info!("agent stack {stack_name} down");
     let _ = client
         .post(format!("https://{base}/api/v1/agent/files"))
         .header("Authorization", format!("Bearer {}", conn.token))
@@ -3529,6 +3567,7 @@ async fn agent_teardown(
         }))
         .send()
         .await;
+    Ok(())
 }
 
 /// Whether a deploy of the service is running. Same two hours as the updates
@@ -3737,25 +3776,32 @@ pub async fn remove(
     // Tear down the stack on every server the service occupies. Remote agents
     // get agent_teardown (compose down [-v] + stack dir + Traefik file); a local
     // node gets the in-process docker teardown.
+    // Asked for when that server is gone for good.
+    let force = params.get("force").is_some_and(|v| v == "true");
     let mut had_local = false;
     for sid in &server_ids {
         let conn: Option<crate::api::servers::AgentConn> = if sid == "local" || sid.is_empty() {
             None
         } else {
-            let is_remote = {
+            let (is_remote, known) = {
                 let db = state
                     .db
                     .lock()
                     .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-                db.query_row("SELECT is_local FROM servers WHERE id = ?1", [sid], |r| {
-                    r.get::<_, bool>(0)
-                })
-                .map(|local| !local)
-                .unwrap_or(false)
+                let known = db.query_row(
+                    "SELECT COUNT(*) FROM servers WHERE id = ?1",
+                    [sid],
+                    |r| r.get::<_, i64>(0),
+                )? > 0;
+                (crate::deploy::placement::is_remote(&db, sid), known)
             };
+            // Never on to this server instead: its stack of that name is
+            // another service's.
+            if is_remote && !known {
+                tracing::warn!("{stack_name} was on server {sid}, which Pier no longer has");
+                continue;
+            }
             if is_remote {
-                // Never on to this server instead: its stack of that name is
-                // another service's.
                 Some(crate::api::servers::get_server_info(&state, sid)?)
             } else {
                 None
@@ -3763,7 +3809,16 @@ pub async fn remove(
         };
         match conn {
             Some(c) => {
-                agent_teardown(&c, &stack_name, &id, delete_volumes).await;
+                if let Err(e) = agent_teardown(&c, &stack_name, &id, delete_volumes).await {
+                    if !force {
+                        return Err(AppError::OperationFailed(crate::i18n::te_args(
+                            "errors.resources.not_removed_there",
+                            &[("error", &e.to_string())],
+                        )));
+                    }
+                    tracing::warn!("{stack_name} stays on {}: {e}", c.host);
+                    continue;
+                }
                 // The images built there have no other use. An agent that
                 // knows no jobs built none.
                 if let Err(e) = crate::deploy::remote::run_quietly(
@@ -3959,6 +4014,10 @@ pub async fn start(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    crate::i18n::to_the_end(start_service(state, id)).await?
+}
+
+async fn start_service(state: SharedState, id: String) -> AppResult<Json<serde_json::Value>> {
     let _guard = crate::healing::guard::lock(&id).await;
     let (name, yaml) = {
         let db = state
@@ -4059,6 +4118,10 @@ pub async fn restart(
     Path(id): Path<String>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
+    crate::i18n::to_the_end(restart_service(state, id)).await?
+}
+
+async fn restart_service(state: SharedState, id: String) -> AppResult<Json<serde_json::Value>> {
     let _guard = crate::healing::guard::lock(&id).await;
     let (name, yaml) = {
         let db = state
@@ -5029,7 +5092,11 @@ pub async fn load_balance(
 
     // A built image exists only on the main server, where the pipeline built
     // it; another server could not start a replica of it.
-    if matches!(source, ScaleSource::Built(_)) && server_info.values().any(|info| !info.3) {
+    let from_git = git_repo_url
+        .as_deref()
+        .is_some_and(|u| !u.trim().is_empty());
+    let elsewhere = server_info.values().any(|info| !info.3);
+    if (from_git || matches!(source, ScaleSource::Built(_))) && elsewhere {
         return Err(AppError::BadRequest(crate::i18n::te(
             "errors.resources.built_scale_local_only",
         )));
@@ -5267,6 +5334,18 @@ pub async fn load_balance(
             .db
             .lock()
             .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        // Asked again: with a repository set meanwhile, this would put an app
+        // on another server without an administrator.
+        let from_git = db.query_row(
+            "SELECT COALESCE(git_repo_url, '') <> '' FROM services WHERE id = ?1",
+            [&id],
+            |row| row.get::<_, bool>(0),
+        )?;
+        if from_git && elsewhere {
+            return Err(AppError::Conflict(crate::i18n::te(
+                "errors.resources.built_scale_local_only",
+            )));
+        }
         db.execute(
             "UPDATE services SET replicas = ?1, lb_strategy = ?2, lb_sticky_cookie = ?3,
                                  updated_at = datetime('now')
@@ -5799,7 +5878,6 @@ pub async fn update_git_config(
     Json(body): Json<UpdateGitConfigRequest>,
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
-    require_admin_elsewhere(&state, &user, &id)?;
     // Webhook secret. A blank value means "not provided" — writing `Some("")`
     // here would land an empty secret in the DB, which the webhook handler
     // treats as "no secret configured" and stops verifying pushes entirely.
@@ -5827,6 +5905,8 @@ pub async fn update_git_config(
         .db
         .lock()
         .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+
+    require_admin_elsewhere(&db, &user, &id)?;
 
     // Normalize blank → NULL so an empty root/watch means "repo root" and
     // "watch everything" (the back-compat defaults), not a literal empty path.

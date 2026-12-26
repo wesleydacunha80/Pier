@@ -22,9 +22,15 @@ use bollard::query_parameters::ListContainersOptions;
 /// swallowed rather than blocking startup. A stale row is bad; refusing to
 /// boot over one is worse.
 pub fn run_on_boot(state: crate::state::SharedState) {
+    // Before anything can start a new deploy: those are not left over.
+    let left = left_over(&state);
     tokio::spawn(async move {
         crate::deploy::start_first::recover(&state).await;
-        match reconcile(&state).await {
+        let settled = match left {
+            Ok(left) => reconcile(&state, left).await,
+            Err(e) => Err(e),
+        };
+        match settled {
             Ok(0) => {}
             Ok(n) => tracing::info!("Settled {n} service(s) left mid-deploy by a previous process"),
             Err(e) => tracing::warn!("Deploy reconcile failed: {e}"),
@@ -48,24 +54,29 @@ async fn runs_on(state: &crate::state::SharedState, server_id: &str, name: &str)
         })
 }
 
-async fn reconcile(state: &crate::state::SharedState) -> Result<usize> {
-    // Lock is taken and dropped before any await — the guard is !Send.
-    let (stuck, last): (Vec<(String, String)>, i64) = {
-        let db = state
-            .db
-            .lock()
-            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
-        let mut stmt = db.prepare("SELECT id, name FROM services WHERE status = 'deploying'")?;
-        let rows = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .filter_map(|r| r.ok())
-            .collect();
-        // Asking the agents takes time, and deploys start meanwhile.
-        let last = db.query_row("SELECT COALESCE(MAX(rowid), 0) FROM deployments", [], |r| {
-            r.get(0)
-        })?;
-        (rows, last)
-    };
+/// Id and name of the services left mid-deploy, and the last deployment then.
+type LeftOver = (Vec<(String, String)>, i64);
+
+fn left_over(state: &crate::state::SharedState) -> Result<LeftOver> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+    let mut stmt = db.prepare("SELECT id, name FROM services WHERE status = 'deploying'")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .filter_map(|r| r.ok())
+        .collect();
+    let last = db.query_row("SELECT COALESCE(MAX(rowid), 0) FROM deployments", [], |r| {
+        r.get(0)
+    })?;
+    Ok((rows, last))
+}
+
+async fn reconcile(
+    state: &crate::state::SharedState,
+    (stuck, last): LeftOver,
+) -> Result<usize> {
     if stuck.is_empty() {
         return Ok(0);
     }

@@ -673,6 +673,7 @@ catalog_info_modal:
 
 # Resource detail (resources/detail.html). Large multi-tab screen.
 resources_detail:
+  delete_only_here: "Le supprimer de Pier même si l’autre serveur ne répond pas. Ses conteneurs et volumes y restent."
   runs_on: "S’exécute sur %{server}"
   remote_containers: "Conteneurs"
   remote_no_containers: "Aucun conteneur sur ce serveur"
@@ -2638,12 +2639,13 @@ errors:
     setup_already_completed: Configuration initiale déjà effectuée
     invalid_credentials: Identifiants invalides
   resources:
+    not_removed_there: "L’autre serveur n’a pas supprimé le service, il reste donc dans Pier : %{error}"
     agent_too_old: "L’agent sur %{host} est une ancienne version qui ne sait pas faire cela. Mettez l’agent à jour sur ce serveur et réessayez."
     agent_restarted: "L’agent sur %{host} a redémarré avant la fin du travail. Réessayez."
     remote_compose_build: "Le service %{service} a une section build, et un fichier compose collé ne contient pas les fichiers à construire. Utilisez une image ou déployez depuis un dépôt Git."
     remote_port_taken: "Un autre service de ce panneau utilise déjà ces ports de l’hôte : %{ports}. Choisissez-en d’autres dans le fichier compose."
     remote_compose_rollback: "Un service compose sur un autre serveur n’a pas de version antérieure à restaurer. Déployez plutôt l’ancien commit."
-    remote_requires_admin: "Seul un administrateur peut placer une application sur un autre serveur"
+    remote_requires_admin: "Seul un administrateur peut placer une application sur un autre serveur ou changer ce qu’elle y exécute"
     server_not_an_agent: "Ce serveur est un autre panneau Pier, pas un agent. Créez l’application dans ce panneau."
     remote_name_taken: "Ce serveur a déjà un service qui utilise le nom %{name}. Choisissez un autre nom."
     remote_dockerfile_name: "Sur un autre serveur, le fichier doit s’appeler Dockerfile. Il peut être dans n’importe quel dossier du dépôt."

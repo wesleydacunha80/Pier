@@ -24,7 +24,7 @@ const PART: &str = "# ---- server ";
 
 /// `compose up` on an agent pulls the image first.
 const UP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-const DOWN_TIMEOUT: Duration = Duration::from_secs(120);
+pub(crate) const DOWN_TIMEOUT: Duration = Duration::from_secs(120);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Where a node's compose file comes from.
@@ -86,6 +86,36 @@ pub(crate) fn single_remote(state: &SharedState, service_id: &str) -> Option<Str
     (nodes.is_empty() && node.remote).then_some(node.server_id)
 }
 
+/// The other server the service's one container is on, or `None` for this one.
+/// Refused when there is none to speak of: `pier-<name>` here would then be
+/// another service's.
+pub(crate) fn container_server(
+    state: &SharedState,
+    service_id: &str,
+) -> AppResult<Option<String>> {
+    if let Some(server_id) = single_remote(state, service_id) {
+        return Ok(Some(server_id));
+    }
+    let Some(placement) = of(state, service_id) else {
+        return Ok(None);
+    };
+    let cluster = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|e| anyhow::anyhow!("DB lock: {e}"))?;
+        db.query_row(
+            "SELECT COALESCE(cluster_mode, '') = 'cluster' FROM services WHERE id = ?1",
+            [service_id],
+            |row| row.get::<_, bool>(0),
+        )?
+    };
+    if cluster || placement.nodes.iter().all(|n| n.remote) {
+        require_here(state, service_id)?;
+    }
+    Ok(None)
+}
+
 /// The remote server of a service that is a user's own stack or build.
 pub(crate) fn app_server(state: &SharedState, service_id: &str) -> Option<String> {
     single_remote(state, service_id).filter(|_| super::remote::is_app(state, service_id))
@@ -138,7 +168,7 @@ pub(crate) fn only_elsewhere(db: &Connection, service_id: &str) -> bool {
 
 /// A cluster keeps the ids of servers that were removed. Those are not this
 /// one: its nodes must not start here with empty volumes.
-fn is_remote(db: &Connection, server_id: &str) -> bool {
+pub(crate) fn is_remote(db: &Connection, server_id: &str) -> bool {
     if matches!(server_id, "" | "local" | "localhost") {
         return false;
     }
@@ -288,8 +318,10 @@ impl Placement {
     ) -> anyhow::Result<String> {
         let (this, state) = (self.clone(), state.clone());
         let (service_id, stack_name) = (service_id.to_string(), stack_name.to_string());
-        tokio::spawn(async move { this.bring_up(&state, &service_id, &stack_name, fresh).await })
-            .await?
+        crate::i18n::to_the_end(async move {
+            this.bring_up(&state, &service_id, &stack_name, fresh).await
+        })
+        .await?
     }
 
     async fn bring_up(
@@ -338,7 +370,7 @@ impl Placement {
         self.check(state, service_id, stack_name).await?;
         let (this, state) = (self.clone(), state.clone());
         let (service_id, stack_name) = (service_id.to_string(), stack_name.to_string());
-        tokio::spawn(async move {
+        crate::i18n::to_the_end(async move {
             this.down(&state, &stack_name).await?;
             this.bring_up(&state, &service_id, &stack_name, fresh).await
         })
@@ -695,7 +727,7 @@ async fn agent_post(
 }
 
 /// The reason in an agent's error answer.
-pub(super) fn agent_error(text: &str) -> String {
+pub(crate) fn agent_error(text: &str) -> String {
     serde_json::from_str::<serde_json::Value>(text)
         .ok()
         .and_then(|v| Some(v["error"].as_str()?.trim().to_string()))
@@ -703,7 +735,7 @@ pub(super) fn agent_error(text: &str) -> String {
 }
 
 /// The stack was never on that server, or its folder is gone.
-fn nothing_to_stop(text: &str) -> bool {
+pub(crate) fn nothing_to_stop(text: &str) -> bool {
     let text = text.to_lowercase();
     text.contains("docker-compose.yml") && text.contains("no such file")
 }

@@ -16,7 +16,7 @@ use crate::state::SharedState;
 
 /// The agent of the server the service runs on, or `None` for this one.
 pub(crate) fn agent_of(state: &SharedState, service_id: &str) -> AppResult<Option<AgentConn>> {
-    crate::deploy::placement::single_remote(state, service_id)
+    crate::deploy::placement::container_server(state, service_id)?
         .map(|server_id| crate::api::servers::get_server_info(state, &server_id))
         .transpose()
 }
