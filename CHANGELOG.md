@@ -46,6 +46,14 @@ Update a running panel from **Settings → Updates**.
   *Update* button covers only the server it runs on: see
   [Updating the agents](INSTALL.md#updating-the-agents). An older agent works as
   before, without the traffic and what is listed above for other servers.
+- **Quick Install** (optional) puts the agent on a server from the Servers page.
+  A global admin enters the address, SSH port, user and private key, compares the
+  server's fingerprint, and Pier connects over SSH and runs the same script as
+  the install command, showing its output. The key is used in memory for that
+  install only and is not saved. The user has to be root or have sudo without a
+  password. The install goes on when the page is closed; its start and outcome
+  are in the audit log (`server.quick_install`). The command to copy and run by
+  hand works as before. See [Adding a server](INSTALL.md#adding-a-server).
 - Pier on ARM can manage x86_64 servers too. The install command used to hand
   every server the agent of Pier's own architecture, which could not start on
   the other one. A Pier installed with the one-liner has the x86_64 agent from

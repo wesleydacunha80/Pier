@@ -22,6 +22,7 @@ mod request_log;
 mod s3;
 mod safe_path;
 mod scheduler;
+mod ssh;
 mod state;
 mod supervise;
 mod sysmetrics;
