@@ -775,11 +775,47 @@ async fn auth_rotate(
 
 // ---------------------------------------------------------------------------
 // GET /api/v1/agent/status
+//
+// The containers of one stack, or every container on this server when no stack
+// is named: what the server's page in the panel shows.
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
 struct StatusQuery {
-    stack_name: String,
+    stack_name: Option<String>,
+}
+
+/// A container as the panel's list shows it.
+fn listed(c: bollard::models::ContainerSummary) -> serde_json::Value {
+    let name = c.names.unwrap_or_default().into_iter().next();
+    serde_json::json!({
+        "id": c.id.unwrap_or_default(),
+        "name": name.unwrap_or_default().trim_start_matches('/'),
+        "image": c.image.unwrap_or_default(),
+        "state": c
+            .state
+            .map(|s| format!("{s:?}").to_lowercase())
+            .unwrap_or_else(|| "unknown".into()),
+        "status": c.status.unwrap_or_default(),
+    })
+}
+
+async fn every_container(docker: &Docker) -> axum::response::Response {
+    let options = bollard::query_parameters::ListContainersOptions {
+        all: true,
+        ..Default::default()
+    };
+    match docker.list_containers(Some(options)).await {
+        Ok(list) => {
+            let containers: Vec<_> = list.into_iter().map(listed).collect();
+            Json(serde_json::json!({"ok": true, "containers": containers})).into_response()
+        }
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": format!("docker: {e}")})),
+        )
+            .into_response(),
+    }
 }
 
 async fn stack_status(
@@ -789,17 +825,17 @@ async fn stack_status(
 ) -> impl IntoResponse {
     require_auth!(headers, state);
 
-    let compose_path = format!(
-        "{}/stacks/{}/docker-compose.yml",
-        state.data_dir, q.stack_name
-    );
+    let Some(stack_name) = q.stack_name else {
+        return every_container(&state.docker).await;
+    };
+    let compose_path = format!("{}/stacks/{stack_name}/docker-compose.yml", state.data_dir);
 
     let yaml = tokio::fs::read_to_string(&compose_path)
         .await
         .unwrap_or_default();
     let output = tokio::process::Command::new("docker")
         .arg("compose")
-        .args(stack::project_args(&q.stack_name, &yaml))
+        .args(stack::project_args(&stack_name, &yaml))
         .args(["-f", &compose_path, "ps", "--format", "json"])
         .output()
         .await;
@@ -1219,6 +1255,44 @@ mod tests {
         // A bare token with no `Bearer ` prefix is accepted too — the
         // `strip_prefix(..).unwrap_or(v)` fallback. Kept deliberately.
         assert!(token_matches(&hdrs(Some(TOK)), TOK));
+    }
+
+    #[test]
+    fn status_needs_no_stack_name() {
+        let ask = |uri: &str| {
+            let uri: axum::http::Uri = uri.parse().unwrap();
+            axum::extract::Query::<StatusQuery>::try_from_uri(&uri)
+                .unwrap()
+                .0
+                .stack_name
+        };
+        assert_eq!(ask("/api/v1/agent/status"), None);
+        assert_eq!(
+            ask("/api/v1/agent/status?stack_name=web").as_deref(),
+            Some("web")
+        );
+    }
+
+    #[test]
+    fn a_container_is_listed_as_the_panel_reads_it() {
+        let c: bollard::models::ContainerSummary = serde_json::from_value(serde_json::json!({
+            "Id": "abc",
+            "Names": ["/pier-web"],
+            "Image": "nginx",
+            "State": "running",
+            "Status": "Up 2 minutes",
+        }))
+        .unwrap();
+        assert_eq!(
+            listed(c),
+            serde_json::json!({
+                "id": "abc",
+                "name": "pier-web",
+                "image": "nginx",
+                "state": "running",
+                "status": "Up 2 minutes",
+            })
+        );
     }
 
     #[test]

@@ -117,6 +117,29 @@ pub(crate) async fn survey(
     Ok(serde_json::from_value(answer(conn, request).await?)?)
 }
 
+/// Every container on the agent's server, stopped ones too.
+pub(crate) async fn all_containers(conn: &AgentConn) -> Result<Value> {
+    let resp = request(conn, reqwest::Method::GET, "status", ASK)?
+        .send()
+        .await
+        .map_err(|e| unreachable(conn, &e))?;
+    let status = resp.status();
+    let text = resp.text().await.map_err(|e| unreachable(conn, &e))?;
+    if wants_a_stack(status, &text) {
+        return Err(too_old(conn));
+    }
+    if !status.is_success() {
+        bail!("{}", super::placement::agent_error(&text));
+    }
+    serde_json::from_str(&text).context("the agent's answer is not JSON")
+}
+
+/// An older agent lists one stack at a time, and refuses a request that names
+/// none in plain text: "missing field `stack_name`".
+fn wants_a_stack(status: reqwest::StatusCode, text: &str) -> bool {
+    status == reqwest::StatusCode::BAD_REQUEST && text.contains("stack_name")
+}
+
 fn too_old(conn: &AgentConn) -> anyhow::Error {
     anyhow::anyhow!(crate::i18n::te_args(
         "errors.resources.agent_too_old",
@@ -879,6 +902,15 @@ mod tests {
         assert!(is_app_kind("git-github-app"));
         assert!(!is_app_kind("docker-image"));
         assert!(!is_app_kind("postgresql"));
+    }
+
+    #[test]
+    fn an_agent_that_lists_one_stack_at_a_time_is_old() {
+        use reqwest::StatusCode;
+        let refusal = "Failed to deserialize query string: missing field `stack_name`";
+        assert!(wants_a_stack(StatusCode::BAD_REQUEST, refusal));
+        assert!(!wants_a_stack(StatusCode::OK, "{\"containers\":[]}"));
+        assert!(!wants_a_stack(StatusCode::UNAUTHORIZED, ""));
     }
 
     #[test]

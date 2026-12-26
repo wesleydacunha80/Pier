@@ -120,6 +120,12 @@ Update a running panel from **Settings → Updates**.
   update is seen without clearing the browser cache.
 
 ### Fixed
+- The page of a server connected by an agent lists its containers. The panel
+  asked for all of them, the agent only answered for one service, and the page
+  said there were none while the log filled with "error decoding response body".
+  The agent on each server has to be updated for this
+  ([Updating the agents](INSTALL.md#updating-the-agents)); until then the page
+  says so.
 - The agent installs on a server when Pier's own server is behind NAT, as on
   Oracle Cloud and AWS. The certificate of such a panel does not name its public
   address, and the install script stopped with "no alternative certificate
