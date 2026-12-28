@@ -9,6 +9,8 @@ Update a running panel from **Settings → Updates**.
 
 ## [Unreleased]
 
+## [1.9.107] - 2026-12-28
+
 ### Added
 - **Settings → Image updates**: one token by which CI jobs tell Pier that an image
   has a new version. Pier pulls it and redeploys the services that use it, and
