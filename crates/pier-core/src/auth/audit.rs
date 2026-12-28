@@ -49,6 +49,8 @@ pub enum AuthEvent {
     ServerQuickInstall,
     // The agent of a server brought to the panel's version (outcome)
     ServerAgentUpdate,
+    // The token for image notices, created, replaced or removed
+    ImageNoticeToken,
 }
 
 impl AuthEvent {
@@ -79,6 +81,7 @@ impl AuthEvent {
             Self::SecretsExported => "secrets.exported",
             Self::ServerQuickInstall => "server.quick_install",
             Self::ServerAgentUpdate => "server.agent_update",
+            Self::ImageNoticeToken => "image_notice.token",
         }
     }
 }

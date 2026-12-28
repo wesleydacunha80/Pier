@@ -26,6 +26,7 @@ pub mod federation;
 pub mod federation_agent;
 pub mod federation_tokens;
 pub mod grants;
+pub mod image_notice;
 pub mod images;
 pub mod install;
 pub mod invitations;
@@ -158,6 +159,15 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
             .expect("webhook governor config"),
     );
 
+    // Image notices all arrive through Traefik, so they share one address.
+    let image_notice_governor = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(2)
+            .burst_size(10)
+            .finish()
+            .expect("image notice governor config"),
+    );
+
     let public = Router::new()
         .route(
             "/auth/login",
@@ -201,6 +211,11 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route(
             "/webhooks/gitlab",
             post(webhooks::gitlab).layer(GovernorLayer::new(webhook_governor)),
+        )
+        // A CI job says an image has a new version (own token, see the module).
+        .route(
+            "/webhooks/image",
+            post(image_notice::receive).layer(GovernorLayer::new(image_notice_governor)),
         )
         // GitHub App manifest callback (public — GitHub redirects here)
         .route("/sources/github/callback", get(sources::github_callback))
@@ -606,6 +621,13 @@ pub fn api_router(state: SharedState) -> Router<SharedState> {
         .route("/resources/{id}/move/check", post(moves::check))
         .route("/resources/{id}/move/cancel", post(moves::cancel))
         .route("/resources/{id}/move/old-data", delete(moves::remove_old))
+        // The one token by which CI jobs announce new images.
+        .route(
+            "/settings/image-notice",
+            get(image_notice::status)
+                .post(image_notice::rotate)
+                .delete(image_notice::disable),
+        )
         // Audit log — admin-only (was leaking to any authenticated user).
         .route("/audit/events", get(audit::list_events))
         // Docker daemon endpoints — not project-bound.

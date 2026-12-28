@@ -1930,6 +1930,26 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_image_notice: "Atualização de imagens"
+  notice_title: "Avisos de imagem nova"
+  notice_desc: "O GitHub avisa o Pier quando uma imagem nova fica pronta, e o Pier atualiza os serviços que a usam. Um token só serve para todos os repositórios."
+  notice_none: "Ainda não há token. Os avisos são recusados até você criar um."
+  notice_active: "Token ativo"
+  notice_created: "Criado em"
+  notice_last_used: "Último aviso"
+  notice_never: "nunca"
+  notice_create: "Criar token"
+  notice_rotate: "Trocar token"
+  notice_disable: "Desligar"
+  notice_rotate_confirm: "Trocar o token? O atual para de funcionar na hora, e todos os repositórios vão precisar do novo."
+  notice_disable_confirm: "Desligar os avisos? Os serviços deixam de atualizar sozinhos."
+  notice_copy_now: "Copie agora: ele não aparece de novo. Se perder, troque por outro aqui."
+  notice_done: "Já copiei"
+  notice_github_title: "Em cada repositório do GitHub"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret: o token acima"
+  notice_variable: "Variável: para onde vai o aviso"
+  notice_no_domain: "Antes, adicione a algum serviço um domínio com certificado ativo."
   tab_auto_healing: "Autorrecuperação"
   healing_title: "Autorrecuperação"
   healing_desc: "Problemas que o Pier resolve sozinho."
@@ -3069,6 +3089,10 @@ errors:
     only_owner_can_delete_admins: Apenas o Proprietário pode excluir outros Administradores
     cannot_demote_last_owner: Não é possível rebaixar o último Proprietário ativo
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "Nenhum serviço em uso tem a imagem %{image}"
+    pull_failed: "Não foi possível baixar %{image}. A versão atual continua no ar. Confira o login do registro e o nome da imagem."
+    deploy_failed: "%{name} não subiu com a imagem nova. Veja os logs dele no Pier."
   webhooks:
     missing_repo_or_sha: URL do repositório ou SHA do commit ausente
     invalid_json: "JSON inválido: %{error}"

@@ -653,6 +653,75 @@
         </div>
     </div>
 
+    <!-- ── Tab: Image updates ────────────────────────────────── -->
+    <div x-show="tab === 'image-notice'" x-cloak x-data="imageNotice()" x-init="load()" class="space-y-6">
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
+            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('settings_index.notice_title') }}</h3>
+            <p class="text-xs text-gray-500 mt-1 mb-4">{{ t('settings_index.notice_desc') }}</p>
+
+            <p x-show="loaded && !info.configured" x-cloak class="text-sm text-gray-900 dark:text-white mb-4">{{ t('settings_index.notice_none') }}</p>
+            <div x-show="info.configured" x-cloak class="space-y-2 text-sm mb-4">
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-gray-500">{{ t('settings_index.notice_active') }}</span>
+                    <span class="font-mono text-gray-900 dark:text-white" x-text="info.prefix + '…'"></span>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-gray-500">{{ t('settings_index.notice_created') }}</span>
+                    <span class="text-gray-900 dark:text-white" x-text="when(info.created_at)"></span>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-gray-500">{{ t('settings_index.notice_last_used') }}</span>
+                    <span class="text-gray-900 dark:text-white" x-text="when(info.last_used_at)"></span>
+                </div>
+            </div>
+
+            <div x-show="issued" x-cloak class="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-xl p-4 space-y-2 mb-4">
+                <p class="text-sm font-medium text-amber-900 dark:text-amber-200">{{ t('settings_index.notice_copy_now') }}</p>
+                <div class="flex items-center gap-2">
+                    <input type="text" readonly :value="issued" aria-label="PIER_NOTICE_TOKEN" class="flex-1 text-xs font-mono bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-gray-900 dark:text-white">
+                    <button @click="copy('token', issued)" class="px-3 py-2 text-xs font-medium bg-amber-500 hover:bg-amber-600 text-white rounded-lg">
+                        <span x-text="copied === 'token' ? '{{ t('common.copied') }}' : '{{ t('common.copy') }}'"></span>
+                    </button>
+                    <button @click="issued = ''" class="text-xs text-amber-700 hover:text-amber-900 dark:hover:text-amber-300">{{ t('settings_index.notice_done') }}</button>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button @click="rotate()" :disabled="busy || !loaded"
+                        class="px-3 py-1.5 text-xs font-medium bg-blue-500 hover:bg-blue-600 text-white rounded disabled:opacity-50">
+                    <span x-text="info.configured ? '{{ t('settings_index.notice_rotate') }}' : '{{ t('settings_index.notice_create') }}'"></span>
+                </button>
+                <button x-show="info.configured" x-cloak @click="disable()" :disabled="busy"
+                        class="px-3 py-1.5 text-xs font-medium bg-red-100 dark:bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-500/20 rounded disabled:opacity-50">
+                    {{ t('settings_index.notice_disable') }}
+                </button>
+            </div>
+            <p x-show="error" x-cloak role="alert" class="text-xs text-red-500 mt-2" x-text="error"></p>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800/50 rounded-xl p-5">
+            <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('settings_index.notice_github_title') }}</h3>
+            <p class="text-xs text-gray-500 mt-1 mb-4">{{ t('settings_index.notice_github_desc') }}</p>
+            <div class="space-y-4">
+                <div>
+                    <p class="text-sm font-mono text-gray-900 dark:text-white">PIER_NOTICE_TOKEN</p>
+                    <p class="text-xs text-gray-500 mt-0.5">{{ t('settings_index.notice_secret') }}</p>
+                </div>
+                <div>
+                    <p class="text-sm font-mono text-gray-900 dark:text-white">PIER_NOTICE_URL</p>
+                    <p class="text-xs text-gray-500 mt-0.5 mb-1">{{ t('settings_index.notice_variable') }}</p>
+                    <div x-show="info.url" x-cloak class="flex items-center gap-2">
+                        <input type="text" readonly :value="info.url" aria-label="PIER_NOTICE_URL" class="flex-1 text-xs font-mono bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 text-gray-900 dark:text-white">
+                        <button @click="copy('url', info.url)" class="px-3 py-2 text-xs font-medium bg-blue-500 hover:bg-blue-600 text-white rounded-lg">
+                            <span x-text="copied === 'url' ? '{{ t('common.copied') }}' : '{{ t('common.copy') }}'"></span>
+                        </button>
+                    </div>
+                    <p x-show="loaded && !info.url" x-cloak class="text-xs text-red-500">{{ t('settings_index.notice_no_domain') }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ── Tab: Danger ───────────────────────────────────────── -->
     <div x-show="tab === 'danger'" x-cloak
          class="bg-white dark:bg-gray-900 border border-red-200 dark:border-red-500/20 rounded-xl p-5">
@@ -680,6 +749,7 @@ function settingsPage() {
             { id: 'auto-healing',    label: '{{ t('settings_index.tab_auto_healing') }}' },
             { id: 'railpack',        label: '{{ t('settings_index.tab_railpack') }}' },
             { id: 'external-access', label: '{{ t('settings_index.tab_external_access') }}' },
+            { id: 'image-notice',    label: '{{ t('settings_index.tab_image_notice') }}' },
             { id: 'account',         label: '{{ t('settings_index.tab_account') }}' },
             { id: 'security',        label: '{{ t('settings_index.tab_security') }}' },
             { id: 'danger',          label: '{{ t('settings_index.tab_danger') }}' },
@@ -951,6 +1021,54 @@ function healingApp() {
                 this.message = r.result || '{{ t('settings_index.healing_nothing') }}';
             } catch (e) { this.message = e.message; this.failed = true; }
             this.running = false;
+        },
+    };
+}
+
+function imageNotice() {
+    return {
+        info: { configured: false, prefix: '', url: '' },
+        loaded: false,
+        busy: false,
+        issued: '',
+        copied: '',
+        error: '',
+
+        async load() {
+            try {
+                this.info = await api('/api/v1/settings/image-notice');
+                this.loaded = true;
+            } catch (e) {
+                this.error = e.message;
+            }
+        },
+        async rotate() {
+            if (this.info.configured && !confirm('{{ t('settings_index.notice_rotate_confirm') }}')) return;
+            await this.change('POST');
+        },
+        async disable() {
+            if (!confirm('{{ t('settings_index.notice_disable_confirm') }}')) return;
+            await this.change('DELETE');
+        },
+        async change(method) {
+            this.busy = true;
+            this.error = '';
+            try {
+                const r = await api('/api/v1/settings/image-notice', { method });
+                this.issued = r.token || '';
+                await this.load();
+            } catch (e) {
+                this.error = e.message;
+            }
+            this.busy = false;
+        },
+        async copy(what, text) {
+            await navigator.clipboard.writeText(text);
+            this.copied = what;
+            setTimeout(() => this.copied = '', 1500);
+        },
+        when(seconds) {
+            return seconds ? new Date(seconds * 1000).toLocaleString() : '{{ t('settings_index.notice_never') }}';
         },
     };
 }

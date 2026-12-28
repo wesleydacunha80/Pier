@@ -4262,6 +4262,16 @@ pub async fn redeploy(
 ) -> AppResult<impl IntoResponse> {
     enforce_resource_role(&state, &user, &id, ProjectRole::Editor)?;
     let no_cache = params.get("no_cache").map(|v| v == "true").unwrap_or(false);
+    start_redeploy(state, id, no_cache).await
+}
+
+/// Start the redeploy of a service; it goes on in the background. The caller
+/// has checked that whoever asks may do it.
+pub(crate) async fn start_redeploy(
+    state: SharedState,
+    id: String,
+    no_cache: bool,
+) -> AppResult<Json<serde_json::Value>> {
     let (name, yaml, git_repo_url, git_branch, catalog_id) = {
         let db = state
             .db

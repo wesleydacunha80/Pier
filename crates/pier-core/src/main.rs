@@ -600,6 +600,9 @@ async fn main() -> Result<()> {
             // Handle the Traefik deploy outcome (status persistence + platform
             // domain wiring) — must run regardless of migration so we don't
             // lose error visibility on a deploy failure.
+            if let Err(e) = api::image_notice::sync_route(&proxy_state) {
+                tracing::warn!("Image notice route: {e}");
+            }
             match traefik_result {
                 Ok(_) => {
                     if proxy_enabled {

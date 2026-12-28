@@ -1899,6 +1899,26 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_image_notice: "イメージ更新"
+  notice_title: "新しいイメージの通知"
+  notice_desc: "新しいイメージの準備ができると GitHub が Pier に通知し、Pier がそれを使うサービスを更新します。1 つのトークンをすべてのリポジトリで使えます。"
+  notice_none: "トークンはまだありません。作成するまで通知は拒否されます。"
+  notice_active: "有効なトークン"
+  notice_created: "作成日時"
+  notice_last_used: "最後の通知"
+  notice_never: "なし"
+  notice_create: "トークンを作成"
+  notice_rotate: "トークンを交換"
+  notice_disable: "無効にする"
+  notice_rotate_confirm: "トークンを交換しますか？現在のトークンはすぐに使えなくなり、すべてのリポジトリに新しいトークンが必要です。"
+  notice_disable_confirm: "通知を無効にしますか？サービスは自動で更新されなくなります。"
+  notice_copy_now: "今すぐコピーしてください。再表示はできません。紛失した場合はここで交換してください。"
+  notice_done: "コピーしました"
+  notice_github_title: "各 GitHub リポジトリで"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret：上のトークン"
+  notice_variable: "Variable：通知の送信先"
+  notice_no_domain: "先に、有効な証明書のあるドメインをいずれかのサービスに追加してください。"
   tab_auto_healing: "自動修復"
   healing_title: "自動修復"
   healing_desc: "Pier が自分で解決する問題です。"
@@ -3032,6 +3052,10 @@ errors:
     only_owner_can_delete_admins: 他の管理者を削除できるのはオーナーのみです
     cannot_demote_last_owner: 最後の有効なオーナーは降格できません
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "イメージ %{image} を使う稼働中のサービスはありません"
+    pull_failed: "%{image} を取得できませんでした。現在のバージョンは稼働中です。レジストリのログインとイメージ名を確認してください。"
+    deploy_failed: "%{name} は新しいイメージで起動しませんでした。Pier でログを確認してください。"
   webhooks:
     missing_repo_or_sha: リポジトリURLまたはコミットSHAがありません
     invalid_json: "JSONが不正です：%{error}"

@@ -1921,6 +1921,26 @@ compose_editor:
   toast_deployed: Stack desplegado
 
 settings_index:
+  tab_image_notice: "Actualización de imágenes"
+  notice_title: "Avisos de imagen nueva"
+  notice_desc: "GitHub avisa a Pier cuando hay una imagen nueva y Pier actualiza los servicios que la usan. Un solo token sirve para todos los repositorios."
+  notice_none: "Aún no hay token. Los avisos se rechazan hasta que crees uno."
+  notice_active: "Token activo"
+  notice_created: "Creado"
+  notice_last_used: "Último aviso"
+  notice_never: "nunca"
+  notice_create: "Crear token"
+  notice_rotate: "Reemplazar token"
+  notice_disable: "Desactivar"
+  notice_rotate_confirm: "¿Reemplazar el token? El actual deja de funcionar al instante y todos los repositorios necesitarán el nuevo."
+  notice_disable_confirm: "¿Desactivar los avisos? Los servicios dejarán de actualizarse solos."
+  notice_copy_now: "Cópialo ahora: no se muestra de nuevo. Si lo pierdes, reemplázalo aquí."
+  notice_done: "Ya lo copié"
+  notice_github_title: "En cada repositorio de GitHub"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret: el token de arriba"
+  notice_variable: "Variable: adónde va el aviso"
+  notice_no_domain: "Primero añade a algún servicio un dominio con certificado activo."
   tab_auto_healing: "Autorreparación"
   healing_title: "Autorreparación"
   healing_desc: "Problemas que Pier resuelve por sí solo."
@@ -3043,6 +3063,10 @@ errors:
     only_owner_can_delete_admins: solo Owner puede eliminar a otros Admins
     cannot_demote_last_owner: no se puede degradar al último Owner activo
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "Ningún servicio en uso tiene la imagen %{image}"
+    pull_failed: "No se pudo descargar %{image}. La versión actual sigue en marcha. Revisa el acceso al registro y el nombre de la imagen."
+    deploy_failed: "%{name} no arrancó con la imagen nueva. Consulta sus registros en Pier."
   webhooks:
     missing_repo_or_sha: Falta la URL del repositorio o el SHA del commit
     invalid_json: "JSON no válido: %{error}"

@@ -1991,6 +1991,26 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_image_notice: "Обновление образов"
+  notice_title: "Уведомления о новых образах"
+  notice_desc: "GitHub сообщает Pier, когда готов новый образ, и Pier обновляет сервисы, которые его используют. Один токен подходит для всех репозиториев."
+  notice_none: "Токена пока нет. Уведомления отклоняются, пока вы его не создадите."
+  notice_active: "Активный токен"
+  notice_created: "Создан"
+  notice_last_used: "Последнее уведомление"
+  notice_never: "никогда"
+  notice_create: "Создать токен"
+  notice_rotate: "Заменить токен"
+  notice_disable: "Отключить"
+  notice_rotate_confirm: "Заменить токен? Текущий сразу перестанет работать, и новый понадобится в каждом репозитории."
+  notice_disable_confirm: "Отключить уведомления? Сервисы перестанут обновляться сами."
+  notice_copy_now: "Скопируйте сейчас: больше он не будет показан. Если потеряете, замените его здесь."
+  notice_done: "Скопировано"
+  notice_github_title: "В каждом репозитории GitHub"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret: токен выше"
+  notice_variable: "Variable: куда отправлять уведомление"
+  notice_no_domain: "Сначала добавьте любому сервису домен с активным сертификатом."
   tab_auto_healing: "Самовосстановление"
   healing_title: "Самовосстановление"
   healing_desc: "Проблемы, которые Pier устраняет сам."
@@ -3142,6 +3162,10 @@ errors:
     only_owner_can_delete_admins: Удалять других администраторов может только владелец
     cannot_demote_last_owner: Нельзя понизить последнего активного владельца
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "Нет работающих сервисов с образом %{image}"
+    pull_failed: "Не удалось загрузить %{image}. Текущая версия продолжает работать. Проверьте доступ к реестру и имя образа."
+    deploy_failed: "%{name} не запустился с новым образом. Посмотрите его логи в Pier."
   webhooks:
     missing_repo_or_sha: Не указан URL репозитория или SHA коммита
     invalid_json: "Некорректный JSON: %{error}"

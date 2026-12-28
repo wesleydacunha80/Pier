@@ -1929,6 +1929,26 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_image_notice: "Image-Updates"
+  notice_title: "Hinweise auf neue Images"
+  notice_desc: "GitHub meldet Pier, wenn ein neues Image bereit ist, und Pier aktualisiert die Dienste, die es nutzen. Ein Token gilt für alle Repositorys."
+  notice_none: "Noch kein Token. Hinweise werden abgelehnt, bis Sie eines erstellen."
+  notice_active: "Aktives Token"
+  notice_created: "Erstellt"
+  notice_last_used: "Letzter Hinweis"
+  notice_never: "nie"
+  notice_create: "Token erstellen"
+  notice_rotate: "Token ersetzen"
+  notice_disable: "Ausschalten"
+  notice_rotate_confirm: "Token ersetzen? Das aktuelle gilt sofort nicht mehr, und jedes Repository braucht das neue."
+  notice_disable_confirm: "Hinweise ausschalten? Dienste aktualisieren sich dann nicht mehr selbst."
+  notice_copy_now: "Jetzt kopieren: Es wird nicht erneut angezeigt. Bei Verlust hier ersetzen."
+  notice_done: "Kopiert"
+  notice_github_title: "In jedem GitHub-Repository"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret: das Token oben"
+  notice_variable: "Variable: Ziel des Hinweises"
+  notice_no_domain: "Fügen Sie zuerst einem Dienst eine Domain mit aktivem Zertifikat hinzu."
   tab_auto_healing: "Selbstheilung"
   healing_title: "Selbstheilung"
   healing_desc: "Probleme, die Pier selbst behebt."
@@ -3114,6 +3134,10 @@ errors:
     only_owner_can_delete_admins: Nur der Eigentümer kann andere Admins löschen
     cannot_demote_last_owner: Der letzte aktive Eigentümer kann nicht herabgestuft werden
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "Kein laufender Dienst nutzt das Image %{image}"
+    pull_failed: "%{image} konnte nicht geladen werden. Die aktuelle Version läuft weiter. Prüfen Sie die Registry-Anmeldung und den Image-Namen."
+    deploy_failed: "%{name} ist mit dem neuen Image nicht gestartet. Siehe die Logs in Pier."
   webhooks:
     missing_repo_or_sha: Repository-URL oder Commit-SHA fehlt
     invalid_json: "Ungültiges JSON: %{error}"
