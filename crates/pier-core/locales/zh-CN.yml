@@ -1891,6 +1891,26 @@ compose_editor:
   toast_deployed: 堆栈已部署
 
 settings_index:
+  tab_image_notice: "镜像更新"
+  notice_title: "新镜像通知"
+  notice_desc: "新镜像就绪时，GitHub 会通知 Pier，由 Pier 更新使用该镜像的服务。一个令牌可用于所有仓库。"
+  notice_none: "尚无令牌。创建之前，所有通知都会被拒绝。"
+  notice_active: "有效令牌"
+  notice_created: "创建时间"
+  notice_last_used: "上次通知"
+  notice_never: "从未"
+  notice_create: "创建令牌"
+  notice_rotate: "更换令牌"
+  notice_disable: "关闭"
+  notice_rotate_confirm: "要更换令牌吗？当前令牌会立即失效，每个仓库都需要新令牌。"
+  notice_disable_confirm: "要关闭通知吗？服务将不再自动更新。"
+  notice_copy_now: "请立即复制：之后不再显示。如果丢失，可在此更换。"
+  notice_done: "我已复制"
+  notice_github_title: "在每个 GitHub 仓库中"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret：上面的令牌"
+  notice_variable: "Variable：通知发送地址"
+  notice_no_domain: "请先为任一服务添加证书有效的域名。"
   tab_auto_healing: "自动修复"
   healing_title: "自动修复"
   healing_desc: "Pier 会自行解决的问题。"
@@ -3007,6 +3027,10 @@ errors:
     only_owner_can_delete_admins: 只有 Owner 才能删除其他 Admin
     cannot_demote_last_owner: 无法降级最后一个活动的 Owner
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "没有正在使用镜像 %{image} 的服务"
+    pull_failed: "无法拉取 %{image}。当前版本仍在运行。请检查镜像仓库登录和镜像名称。"
+    deploy_failed: "%{name} 未能使用新镜像启动。请在 Pier 中查看其日志。"
   webhooks:
     missing_repo_or_sha: 缺少仓库 URL 或提交 SHA
     invalid_json: "无效的 JSON：%{error}"

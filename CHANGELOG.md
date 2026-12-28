@@ -10,6 +10,10 @@ Update a running panel from **Settings → Updates**.
 ## [Unreleased]
 
 ### Added
+- **Settings → Image updates**: one token by which CI jobs tell Pier that an image
+  has a new version. Pier pulls it and redeploys the services that use it, and
+  the job sees a failure. The notice goes to `/.well-known/pier/image` on any
+  domain Pier serves, so the panel port can stay closed.
 - **Vaultwarden** in the catalog: a password manager for the Bitwarden apps, with
   its data in a named volume. It can be created on a remote server.
 - The dashboard and each server's page show the server's network traffic over

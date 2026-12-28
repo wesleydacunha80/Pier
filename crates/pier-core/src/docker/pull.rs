@@ -510,6 +510,25 @@ async fn pull_one(
     Ok(())
 }
 
+/// Get the newest version of `image`, even when the host already has one.
+pub(crate) async fn pull_newest(
+    config: &PierConfig,
+    image: &str,
+    auth: &ComposeAuth,
+) -> anyhow::Result<()> {
+    let docker = docker_client(config).ok_or_else(|| anyhow::anyhow!("Docker is not reachable"))?;
+    let target = PullTarget {
+        image: image.to_string(),
+        platform: None,
+        always: true,
+    };
+    let creds = credentials_for(auth, image);
+    pull_one(&docker, &target, creds, &mut |line| {
+        tracing::debug!("{line}")
+    })
+    .await
+}
+
 /// Pull the images a compose stack needs before `docker compose up` runs.
 ///
 /// `compose_args` are the `-p`/`-f` arguments the caller's `up` uses, run in

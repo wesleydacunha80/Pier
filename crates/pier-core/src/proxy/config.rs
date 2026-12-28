@@ -839,6 +839,61 @@ http:
     Ok(())
 }
 
+/// Write the route that lets image notices in, or remove it without a target.
+///
+/// It answers on every domain Traefik serves, with that domain's certificate,
+/// and passes on that one path and method only: the panel stays unreachable.
+/// `target` is the panel's address and whether its certificate is self-signed.
+pub fn write_image_notice_config(
+    data_dir: &Path,
+    target: Option<(&str, bool)>,
+    public_path: &str,
+    api_path: &str,
+) -> Result<()> {
+    let dynamic_dir = data_dir.join("traefik").join("dynamic");
+    let file = dynamic_dir.join("_pier-image-notice.yml");
+    let Some((url, insecure)) = target else {
+        if file.exists() {
+            std::fs::remove_file(file)?;
+        }
+        return Ok(());
+    };
+    std::fs::create_dir_all(&dynamic_dir)?;
+    let (transports, transport_ref) = if insecure {
+        (
+            "  serversTransports:\n    pier-image-notice:\n      insecureSkipVerify: true\n",
+            "        serversTransport: pier-image-notice\n",
+        )
+    } else {
+        ("", "")
+    };
+    let config = format!(
+        r#"# Image notices from CI jobs
+http:
+{transports}  routers:
+    pier-image-notice:
+      rule: "Path(`{public_path}`) && Method(`POST`)"
+      priority: 100000
+      entryPoints:
+        - websecure
+      middlewares:
+        - pier-image-notice
+      tls: {{}}
+      service: pier-image-notice
+  middlewares:
+    pier-image-notice:
+      replacePath:
+        path: "{api_path}"
+  services:
+    pier-image-notice:
+      loadBalancer:
+{transport_ref}        servers:
+          - url: "{url}"
+"#
+    );
+    write_route_file(&file, &config)
+}
+
 /// Remove the platform domain config.
 pub fn remove_platform_domain_config(data_dir: &Path) -> Result<()> {
     let path = data_dir
@@ -1021,6 +1076,31 @@ mod strip_prefix_tests {
 #[cfg(test)]
 mod platform_domain_config_tests {
     use super::write_platform_domain_config;
+
+    #[test]
+    fn image_notice_route_opens_one_path_and_goes_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |target| {
+            super::write_image_notice_config(
+                dir.path(),
+                target,
+                "/.well-known/pier/image",
+                "/api/v1/webhooks/image",
+            )
+            .unwrap()
+        };
+        let file = dir.path().join("traefik/dynamic/_pier-image-notice.yml");
+        write(None);
+        assert!(!file.exists());
+        write(Some(("https://host.docker.internal:8443", true)));
+        let yaml = std::fs::read_to_string(&file).unwrap();
+        assert!(yaml.contains("rule: \"Path(`/.well-known/pier/image`) && Method(`POST`)\""));
+        assert!(yaml.contains("path: \"/api/v1/webhooks/image\""));
+        assert!(yaml.contains("insecureSkipVerify: true"));
+        assert!(yaml.contains("tls: {}"));
+        write(None);
+        assert!(!file.exists());
+    }
     use tempfile::TempDir;
 
     fn read_written(tmp: &TempDir) -> String {

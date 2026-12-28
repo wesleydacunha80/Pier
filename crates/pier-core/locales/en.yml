@@ -1935,6 +1935,26 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_image_notice: "Image updates"
+  notice_title: "Image update notices"
+  notice_desc: "GitHub tells Pier when a new image is ready, and Pier updates the services that use it. One token serves every repository."
+  notice_none: "No token yet. Notices are refused until you create one."
+  notice_active: "Active token"
+  notice_created: "Created"
+  notice_last_used: "Last notice"
+  notice_never: "never"
+  notice_create: "Create token"
+  notice_rotate: "Replace token"
+  notice_disable: "Turn off"
+  notice_rotate_confirm: "Replace the token? The current one stops working at once, and every repository needs the new one."
+  notice_disable_confirm: "Turn off notices? Services will no longer update on their own."
+  notice_copy_now: "Copy it now: it is not shown again. If you lose it, replace it here."
+  notice_done: "I copied it"
+  notice_github_title: "In each GitHub repository"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret: the token above"
+  notice_variable: "Variable: where the notice goes"
+  notice_no_domain: "Add a domain with an active certificate to any service first."
   tab_auto_healing: "Auto-healing"
   healing_title: "Auto-healing"
   healing_desc: "Problems Pier fixes on its own."
@@ -3061,6 +3081,10 @@ errors:
     only_owner_can_delete_admins: only Owner can delete other Admins
     cannot_demote_last_owner: cannot demote the last active Owner
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "No running service uses the image %{image}"
+    pull_failed: "Could not pull %{image}. The current version is still running. Check the registry login and the image name."
+    deploy_failed: "%{name} did not come up with the new image. See its logs in Pier."
   webhooks:
     missing_repo_or_sha: Missing repo URL or commit SHA
     invalid_json: "Invalid JSON: %{error}"

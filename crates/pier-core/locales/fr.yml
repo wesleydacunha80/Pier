@@ -1930,6 +1930,26 @@ compose_editor:
 
 # Settings — main (settings/index.html).
 settings_index:
+  tab_image_notice: "Mise à jour des images"
+  notice_title: "Avis de nouvelle image"
+  notice_desc: "GitHub prévient Pier quand une nouvelle image est prête, et Pier met à jour les services qui l’utilisent. Un seul jeton sert à tous les dépôts."
+  notice_none: "Pas encore de jeton. Les avis sont refusés tant que vous n’en créez pas."
+  notice_active: "Jeton actif"
+  notice_created: "Créé le"
+  notice_last_used: "Dernier avis"
+  notice_never: "jamais"
+  notice_create: "Créer un jeton"
+  notice_rotate: "Remplacer le jeton"
+  notice_disable: "Désactiver"
+  notice_rotate_confirm: "Remplacer le jeton ? L’actuel cesse aussitôt de fonctionner et chaque dépôt aura besoin du nouveau."
+  notice_disable_confirm: "Désactiver les avis ? Les services ne se mettront plus à jour seuls."
+  notice_copy_now: "Copiez-le maintenant : il ne sera plus affiché. En cas de perte, remplacez-le ici."
+  notice_done: "Je l’ai copié"
+  notice_github_title: "Dans chaque dépôt GitHub"
+  notice_github_desc: "Settings → Secrets and variables → Actions"
+  notice_secret: "Secret : le jeton ci-dessus"
+  notice_variable: "Variable : la destination de l’avis"
+  notice_no_domain: "Ajoutez d’abord à un service un domaine avec un certificat actif."
   tab_auto_healing: "Auto-réparation"
   healing_title: "Auto-réparation"
   healing_desc: "Les problèmes que Pier corrige tout seul."
@@ -3069,6 +3089,10 @@ errors:
     only_owner_can_delete_admins: seul le Propriétaire peut supprimer d’autres Administrateurs
     cannot_demote_last_owner: impossible de rétrograder le dernier Propriétaire actif
   # Git push webhook receivers (api/webhooks.rs).
+  image_notice:
+    no_service: "Aucun service en cours n’utilise l’image %{image}"
+    pull_failed: "Impossible de télécharger %{image}. La version actuelle tourne toujours. Vérifiez l’accès au registre et le nom de l’image."
+    deploy_failed: "%{name} n’a pas démarré avec la nouvelle image. Consultez ses journaux dans Pier."
   webhooks:
     missing_repo_or_sha: URL du dépôt ou SHA du commit manquant
     invalid_json: "JSON invalide : %{error}"
